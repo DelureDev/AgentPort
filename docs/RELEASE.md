@@ -47,7 +47,7 @@ The v1 signing identity is a non-exportable, signing-only Windows CNG key in the
 
 ## Owner-operated check
 
-The live check is optional for offline engineering and outstanding before a public launch. Use an eligible account you control. Review [usage and credit settings](https://chatgpt.com/settings/usage) before and after the test. The script installs only the matching verified wheel in a temporary environment. It uses a fresh app profile and never asks for account secrets.
+The live check is optional for offline engineering. See the [verification report](VERIFICATION.md#results) for the tested release and scope. Use an eligible account you control. Review [usage and credit settings](https://chatgpt.com/settings/usage) before and after the test. The script installs only the matching verified wheel in a temporary environment. It uses a fresh app profile and never asks for account secrets.
 
 From a trusted checkout with the [verified draft files](SIGNING.md), run the following in a terminal.
 
