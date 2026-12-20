@@ -1,0 +1,61 @@
+name: Native
+on:
+  push:
+    branches: [main]
+    paths: ['core/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['core/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            suffix: .exe
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-22.04
+            rid: linux-x64
+          - os: ubuntu-22.04-arm
+            rid: linux-arm64
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - name: Install Secret Service for the vault test
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends dbus-x11 gnome-keyring
+      - run: cargo build --release --locked --manifest-path core/Cargo.toml
+      - run: cargo test --release --locked --manifest-path core/Cargo.toml
+      - name: Reopen a temporary OS credential
+        if: runner.os != 'Linux'
+        run: cargo test --release --locked --manifest-path core/Cargo.toml native_vault_reopens -- --ignored
+      - name: Reopen a temporary Secret Service credential
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -euc '
+            export XDG_RUNTIME_DIR="$(mktemp -d)"
+            printf "%s" "throwaway-test-only" | gnome-keyring-daemon --unlock --components=secrets
+            cargo test --release --locked --manifest-path core/Cargo.toml native_vault_reopens -- --ignored
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.rid }}
+          path: core/target/release/agentport-core${{ matrix.suffix }}
+          if-no-files-found: error
+          retention-days: 7

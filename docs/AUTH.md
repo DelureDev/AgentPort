@@ -1,0 +1,17 @@
+# Native authentication core
+
+`Auth` is a serialized session owner. Construct it once per application and profile. It holds an exclusive profile file lock until dropped. The supplied reqwest client must disable redirects and allow only HTTPS; redirects can otherwise forward credentials before a final-origin check. Never expose `access_token()` or browser authorization/callback URLs over IPC. `session()` returns state, optional email, and a safe warning only.
+
+The implementation follows the repository TypeScript OAuth contract: dynamic `dynamic_agent_client` registration, installation host UUID, resource-bound scopes, browser-opened authorization, 256-bit PKCE/state/nonce, IPv4 loopback callback, and RS256 identity verification against issuer JWKS. Signed identity requires issuer, audience, expiry, issued-at, subject, initial nonce and freshness, authorized party for multiple audiences, and stable subject for an existing registration.
+
+Credentials are serialized only inside AES-256-GCM ciphertext under the local application data directory: `AgentPort/oauth/<SHA-256 app/profile>/session.enc`. The random encryption key is held by keyring 3's Windows Credential Manager, macOS Keychain, or Linux Secret Service backend. Windows credential size limits therefore apply only to a short key. Session writes use a same-directory temporary file, synchronization and atomic replacement. Unix profile directories have mode 0700. No plaintext token file or private callback URL is written. RSA signing keys are generated transiently in memory by tests; no private key fixture is stored.
+
+Signed-out startup creates no keyring credential. Fresh storage without an available OS vault runs in memory with a warning once saving is attempted. An existing ciphertext that cannot be unlocked fails closed without deletion or fallback. Storage errors never include OS messages or secret values.
+
+Before refresh, the durable predecessor is retired. A lost response or malformed success cannot replay a potentially consumed refresh token. Explicit nonterminal HTTP refusals restore the predecessor; terminal refresh errors require sign-in. A successful response is checkpointed as pending before identity verification and activation, allowing recovery after a temporary JWKS failure or interrupted final save. A pending token never authorizes inference. Local logout is persisted first with an unconfirmed-revocation warning, then uses issuer-discovered, same-origin revocation with two bounded attempts.
+
+Synthetic tests use temporary directories and test-only keys; they never read real profiles, call real authentication services, open a browser, or access the OS vault. Coverage includes signed JWT validation and tampering, callback host/path/state and duplicate parameters, grant shape and scope inheritance, pending recovery and expiry, plan enforcement, cancellation, encrypted storage integrity and atomic replacement, memory fallback, and profile locking.
+
+Run the synthetic suite with `cargo test --release --locked --manifest-path core/Cargo.toml`. A separate vault test uses a random temporary key in the local OS vault, reopens a synthetic record, and removes both. Run it explicitly with `cargo test --release --locked --manifest-path core/Cargo.toml native_vault_reopens -- --ignored`. It never uses an account.
+
+The Rust core does not migrate Electron credential files. Use a fresh registration when upgrading. The host app must provide consent and usage disclosures. See the [integration notes](../INTEGRATION.md).

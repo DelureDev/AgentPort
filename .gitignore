@@ -21,3 +21,13 @@ credentials.json
 /SHA256SUMS
 .agentport/
 coverage/
+target/
+/artifacts/
+/out/
+**/__pycache__/
+*.pyc
+**/obj/
+**/bin/Debug/
+**/bin/Release/
+*.nupkg
+*.whl
