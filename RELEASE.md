@@ -27,6 +27,8 @@ To test a real connection, the owner runs the following command outside CI.
 npm run verify:live
 ```
 
+Keep the terminal open. Consent prompts appear in a separate **AgentPort Release Check** window. If the terminal says it is waiting for approval, use **Alt+Tab** to switch to that window. The first prompt must appear both at sign-in and after the restart. The simulated flow skips these prompts.
+
 - **Connect.** Review the disclosure and select **Continue with ChatGPT**. Check the browser origin, app name **AgentPort Release Check**, workspace and permissions. Never share a sign-in URL. The test stores credentials in a disposable OS-protected profile.
 - **Exercise.** After a restart, the check requests the catalog and offers its first visible model. It asks for approval before each model request. The expected five calls cover a streamed turn, a follow-up that should return 42, one read-only time conversion and its result of 720 seconds, and a stream cancelled on first text. Even cancelled requests can consume usage. The tool has no file or network access. The check attempts sign-out on completion or cancellation.
 - **Confirm.** A successful run requires a revocation acknowledgment, a second restart with no active session and local refusal of a catalog request. The check never replays a revoked credential. Verify the app's status in ChatGPT settings. Disconnect it there if necessary, particularly after any error or forced termination.

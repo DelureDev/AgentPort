@@ -73,7 +73,8 @@ try {
     execFileSync(electron, [host, stage, simulate ? "synthetic" : "owner"], {
       cwd: dir,
       env: { ...env, APPDATA: dir },
-      windowsHide: true,
+      // On Windows a hidden process also hides its first native consent dialog.
+      windowsHide: simulate,
       stdio: "inherit",
       ...(simulate ? { timeout: 45000 } : {}),
     });

@@ -12,6 +12,9 @@ let stopped = false;
 
 async function approve(message, detail, action) {
   if (fake) return;
+  console.info(
+    "Waiting for your approval in the AgentPort Release Check window.",
+  );
   const { response } = await dialog.showMessageBox({
     type: "question",
     title,
@@ -82,6 +85,10 @@ async function check() {
         "This local check opens auth.openai.com in your browser and requests profile, email, offline access and use of your ChatGPT plan. OpenAI receives your sign-in and catalog requests. Credentials are kept in a temporary OS-protected profile for a restart test. After testing, the check requests revocation and removes the profile.\n\nEach model request requires separate approval. Review chatgpt.com/settings/usage first. No project files are sent. Never paste passwords or callback links here.",
         "Continue with ChatGPT",
       );
+      if (!fake)
+        console.info(
+          "Complete sign-in in your browser. Keep this terminal open.",
+        );
       assert.equal((await client.signIn()).state, "connected");
       keep = true;
       return;
