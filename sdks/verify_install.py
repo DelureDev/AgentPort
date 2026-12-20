@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import uuid
 from xml.sax.saxutils import escape
@@ -23,6 +24,12 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def host_target(system=None, machine=None):
+    # Windows WMI machine queries can fail transiently. Use the interpreter's
+    # build platform for a native Windows process; explicit inputs remain testable.
+    if system is None and machine is None and os.name == "nt":
+        if sysconfig.get_platform() == "win-amd64":
+            return "win_amd64"
+        raise ValueError("unsupported verification host")
     system = system or platform.system()
     machine = (machine or platform.machine()).lower()
     arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
@@ -75,12 +82,16 @@ def main():
         raise SystemExit("Python 3.11+ is required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", type=Path)
+    parser.add_argument("--local", action="store_true", help="verify a complete three-SDK build for this host")
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
-    from package_release import verify
+    from package_release import verify, verify_local
     from mcp_smoke import run_smoke
     from example_smoke import run_examples
-    verify(packages)
+    if args.local:
+        verify_local(packages, host_rid())
+    else:
+        verify(packages)
     wheel, tgz, nupkg = select_artifacts(packages)
     rid = host_rid()
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")

@@ -106,3 +106,67 @@ class ReleaseTests(unittest.TestCase):
         core = self.cores / 'win-x64/agentport-core.exe'; core.write_bytes(core.read_bytes() + b'changed')
         (self.output / 'SHA256SUMS').unlink()
         with self.assertRaisesRegex(ValueError, 'Source mismatch'): release.verify(self.output, self.cores)
+
+
+class LocalReleaseTests(unittest.TestCase):
+    checksum = ReleaseTests.checksum
+    archives = ReleaseTests.archives
+
+    def setUp(self):
+        ReleaseTests.setUp(self)
+        for rid in release.TARGETS:
+            if rid != 'win-x64':
+                for name in (release.wheel(rid), release.npm_archive(rid), release.nuget_archive(rid)):
+                    (self.output / name).unlink()
+        (self.output / 'LICENSE').write_bytes(self.license)
+        self.checksum()
+
+    def test_complete_local_accepted_default_release_rejected(self):
+        release.verify_local(self.output, 'win-x64')
+        with self.assertRaisesRegex(ValueError, 'release file set'):
+            release.verify(self.output)
+        with self.assertRaisesRegex(ValueError, 'local file set'):
+            release.verify_local(self.output, 'linux-x64')
+
+    def test_local_rejects_missing_extra_and_tampered_files(self):
+        license = self.output / 'LICENSE'
+        license.write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError, 'Checksum'):
+            release.verify_local(self.output, 'win-x64')
+        self.checksum()
+        with self.assertRaisesRegex(ValueError, 'License'):
+            release.verify_local(self.output, 'win-x64')
+        license.unlink()
+        with self.assertRaisesRegex(ValueError, 'local file set'):
+            release.verify_local(self.output, 'win-x64')
+        license.write_bytes(self.license)
+        (self.output / 'extra').write_bytes(b'extra')
+        with self.assertRaisesRegex(ValueError, 'local file set'):
+            release.verify_local(self.output, 'win-x64')
+
+    def test_local_archive_checks_remain_strict_after_rehash(self):
+        for sdk in ['npm', 'nuget', 'wheel']:
+            with self.subTest(sdk=sdk):
+                self.archives('win-x64', **{'extra_' + sdk: True})
+                self.checksum()
+                with self.assertRaises(ValueError):
+                    release.verify_local(self.output, 'win-x64')
+                self.archives('win-x64')
+
+    def test_local_rejects_metadata_and_core_tampering_after_rehash(self):
+        rid = 'win-x64'
+        wheel = self.output / release.wheel(rid)
+        for entry, replacement, expected in [
+            (f'agentport-{release.VER}.dist-info/METADATA', b'Version: 0.0.0\n', 'wheel version'),
+            ('agentport/bin/agentport-core.exe', machine(rid) + b'changed', 'Core mismatch'),
+        ]:
+            with self.subTest(entry=entry):
+                self.archives(rid)
+                with zipfile.ZipFile(wheel) as archive:
+                    entries = [(info, archive.read(info.filename)) for info in archive.infolist()]
+                with zipfile.ZipFile(wheel, 'w') as archive:
+                    for info, data in entries:
+                        archive.writestr(info, replacement if info.filename == entry else data)
+                self.checksum()
+                with self.assertRaisesRegex(ValueError, expected):
+                    release.verify_local(self.output, rid)

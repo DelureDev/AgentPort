@@ -2,7 +2,9 @@
 import importlib.util
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+import sys
+import types
 
 spec = importlib.util.spec_from_file_location('verify_install', Path(__file__).parents[1] / 'verify_install.py')
 verify = importlib.util.module_from_spec(spec)
@@ -50,3 +52,36 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(npm.name, f'agentport-connector-0.3.0-{rid}.tgz')
                 self.assertEqual(nuget.name, f'AgentPort.{rid}.0.3.0.nupkg')
                 self.assertIn(verify.host_target(system, arch), wheel.name)
+
+
+class LocalOptionTests(unittest.TestCase):
+    def test_explicit_local_option_dispatch(self):
+        import tempfile
+        for local in [False, True]:
+            with self.subTest(local=local), tempfile.TemporaryDirectory() as directory:
+                release = types.ModuleType('package_release')
+                release.verify = Mock()
+                release.verify_local = Mock()
+                smoke = types.ModuleType('mcp_smoke')
+                smoke.run_smoke = Mock()
+                args = ['verify_install.py', directory] + (['--local'] if local else [])
+                with patch.dict(sys.modules, {'package_release': release, 'mcp_smoke': smoke}), patch.object(sys, 'argv', args), patch.object(verify, 'host_rid', return_value='win-x64'), patch.object(verify, 'select_artifacts', side_effect=RuntimeError('verified')):
+                    with self.assertRaisesRegex(RuntimeError, 'verified'):
+                        verify.main()
+                if local:
+                    release.verify_local.assert_called_once_with(Path(directory).resolve(), 'win-x64')
+                    release.verify.assert_not_called()
+                else:
+                    release.verify.assert_called_once_with(Path(directory).resolve())
+                    release.verify_local.assert_not_called()
+
+    def test_native_windows_uses_interpreter_platform(self):
+        with patch.object(verify.os, 'name', 'nt'), patch.object(verify.sysconfig, 'get_platform', return_value='win-amd64'), patch.object(verify.platform, 'machine', side_effect=AssertionError('WMI unavailable')):
+            self.assertEqual(verify.host_target(), 'win_amd64')
+            # Explicit machine inputs still validate synthetic hosts strictly.
+            with self.assertRaises(ValueError):
+                verify.host_target('Windows', 'ARM64')
+        for target in ['win32', 'win-arm64']:
+            with patch.object(verify.os, 'name', 'nt'), patch.object(verify.sysconfig, 'get_platform', return_value=target):
+                with self.assertRaises(ValueError):
+                    verify.host_target()
