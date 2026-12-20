@@ -20,6 +20,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require approval for publicly downloadable CI binaries
+        if: github.event.repository.private != true && vars.AGENTPORT_PUBLIC_CI_BINARIES != 'approved'
+        run: |
+          echo "::error::Public artifact uploads are disabled. See docs/RELEASE.md before preparing binaries."
+          exit 1
       - name: Require a trusted native build of these sources
         env:
           GH_TOKEN: ${{ github.token }}

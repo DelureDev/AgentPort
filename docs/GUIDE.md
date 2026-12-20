@@ -4,10 +4,10 @@
 
 ## Install the SDK
 
-Choose one route. No project package has been published to a registry.
+The Public Beta starts with a local build. No project package has been published to a registry.
 
 - **From source**, [build the SDK for this computer](LOCAL-BUILD.md). Choose `--sdk python`, `--sdk node`, `--sdk dotnet` or `--sdk all`. Replace `out/packages` with `out/local` below.
-- **From the private draft**, download the matching package, `SHA256SUMS` and the two proof files. [Verify the signature and the chosen file](SIGNING.md) before installation.
+- **Prebuilt files** are optional. If the [official releases page](https://github.com/DelureDev/AgentPort/releases) offers a matching signed package, [verify it](SIGNING.md) before installing from `out/packages`. If a signed set is unavailable, use the source path above. Avoid CI artifacts and third-party mirrors.
 
 The commands assume you are in your app or virtual environment. Adjust the archive paths to your checkout. The chat snippets require informed consent, open the system browser when needed and can consume plan allowance and extra credits. [Try an offline example first](../examples/README.md).
 
@@ -28,7 +28,7 @@ Each SDK archive includes only its target binary. Replace `win-x64` in the npm a
 python -m pip install --no-index --find-links ./out/packages agentport==0.3.1
 ```
 
-Run the [complete Python example](../README.md#first-conversation). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
+Run the [complete Python example](../sdks/python/README.md). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
 
 ### JavaScript and TypeScript
 
@@ -38,24 +38,7 @@ npm install --ignore-scripts --offline --no-audit --no-fund ./out/packages/agent
 
 Use a Node 22+ ES module. TypeScript users get declarations from the same archive. In Electron, keep the SDK in a trusted main process and ship the executable outside ASAR. Do not expose a generic IPC bridge to web content.
 
-```js
-import { AgentPort } from "@agentport/connector";
-
-const client = new AgentPort("My App");
-try {
-  let session = await client.getSession();
-  if (session.state !== "connected") session = await client.signIn();
-  if (session.warning) console.warn(session.warning);
-  if (session.state === "connected") {
-    await client.chat("Hello!", {
-      onText: text => process.stdout.write(text),
-      signal: AbortSignal.timeout(60000),
-    });
-  }
-} finally {
-  await client.close();
-}
-```
+Run the [interactive Node.js example](../sdks/typescript/README.md). It asks separately for sign-in and model use, shows session warnings and closes its client on exit.
 
 ### C# and .NET
 
@@ -65,22 +48,7 @@ From a .NET 8+ project, adjust the source path to point to the directory contain
 dotnet add package AgentPort.win-x64 --version 0.3.1 --source ./out/packages
 ```
 
-```csharp
-using AgentPort;
-
-await using var client = new AgentPortClient("My App");
-var session = await client.GetSessionAsync();
-if (session?["state"]?.GetValue<string>() != "connected")
-    session = await client.SignInAsync();
-if (session?["warning"] is { } warning)
-    Console.Error.WriteLine(warning.GetValue<string>());
-if (session?["state"]?.GetValue<string>() == "connected")
-{
-    client.OnText += Console.Write;
-    using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-    await client.ChatAsync("Hello!", cancellationToken: cancellation.Token);
-}
-```
+Run the [interactive C# example](../sdks/dotnet/README.md). It asks separately for sign-in and model use. Subscribe to `client.OnText` to receive text as it arrives.
 
 The NuGet package supplies RID-specific native assets. Use normal directory deployment with the executable and library on disk. Single-file and Native AOT publishing are unverified. Keep native assets executable and restrict write access to trusted installers.
 

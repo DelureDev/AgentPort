@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.3.1
+## 0.3.1 · Public Beta
 
+- Added explicit sign-in and usage prompts to all SDK quickstarts. Packaging checks that the exact reviewed examples are present in each archive.
+- Added a required native check that runs the full matrix for changes to native inputs. Only manual runs on `main` can upload binaries. Public uploads also require explicit opt-in.
 - Added a [host-only build](docs/LOCAL-BUILD.md) and actionable recovery when the account check cannot find a verified wheel.
 - Added [offline inventory consumers](examples/README.md) in Python, JavaScript, TypeScript and C#. CI runs the installed examples and an offline [npm staging rehearsal](docs/PACKAGING.md) on all four targets.
-- Added [project signatures](docs/SIGNING.md) for private release archives and native core digests. No OS publisher signature or registry publication.
+- Added [project signatures](docs/SIGNING.md) for SDK archives and native core digests. No OS publisher signature or registry publication.
 - Reworked the [integration guide](docs/GUIDE.md), [FAQ](docs/FAQ.md) and [documentation index](docs/README.md). The SDK wire protocol remains at version 1.
 
 ## 0.3.0

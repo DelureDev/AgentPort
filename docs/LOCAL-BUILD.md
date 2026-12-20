@@ -1,6 +1,6 @@
 # Build an SDK for this computer
 
-Use this route if you have the source tree and no release downloads. Work from the checkout root. The first build can fetch dependencies. It never signs in or contacts a model.
+Use this route if you have the source tree and no release downloads. Work from the checkout root. To start from scratch, clone `https://github.com/DelureDev/AgentPort.git` and enter the `AgentPort` directory. The first build can fetch dependencies. It never signs in or contacts a model.
 
 ## Prerequisites
 

@@ -6,4 +6,4 @@ The [mark](assets/agentport.svg) and [banner](assets/banner.svg) use original ve
 
 [Social preview PNG](assets/social-preview.png) · 1280 × 640 pixels
 
-Keep this PNG in the private repository. GitHub allows a first custom preview upload after the repository becomes public. Any visibility change requires a separate owner decision. See [GitHub's preview requirements](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview).
+This opaque 1280 × 640 PNG is designed for [GitHub’s social preview](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview).

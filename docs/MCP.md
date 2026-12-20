@@ -48,7 +48,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Declining the call raises `permission_denied`. For both outcomes use the [offline examples in four languages](../examples/README.md) or run `python scripts/check_live.py --offline` with the signed draft files. Add `--packages out/local` after a [local build](LOCAL-BUILD.md). For a model-assisted task, first show the [usage disclosure](INTEGRATION.md), obtain a connected session and ask the user before calling `await client.run("Check how many pencils are in stock.")`. Model selection and tool use can vary.
+Declining the call raises `permission_denied`. For both outcomes use the [offline examples in four languages](../examples/README.md) or run `python scripts/check_live.py --offline` with the verified release files. Add `--packages out/local` after a [local build](LOCAL-BUILD.md). For a model-assisted task, first show the [usage disclosure](INTEGRATION.md), obtain a connected session and ask the user before calling `await client.run("Check how many pencils are in stock.")`. Model selection and tool use can vary.
 
 ## Configure a server
 

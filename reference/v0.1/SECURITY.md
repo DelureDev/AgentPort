@@ -1,3 +1,5 @@
+> **Archived 0.1 regression fixture.** These historical instructions do not apply to the current release. Start with the [current integration guide](../../docs/GUIDE.md) and [security policy](../../SECURITY.md).
+
 # Security and privacy
 
 [Overview](README.md) · [Integration guide](GUIDE.md) · [FAQ](FAQ.md)

@@ -1,11 +1,13 @@
-# Verify a private release
+# Verify an AgentPort release
+
+Start the Public Beta with a [local build](LOCAL-BUILD.md). These instructions apply to signed release assets when available. GitHub source snapshots and automatic Actions artifacts are outside this signature.
 
 A project signature covers one release manifest. It binds the version and package source commit to SHA-256 digests of all twelve SDK archives, `THIRD_PARTY_NOTICES.md`, `SHA256SUMS` and four native executables. Use a reviewed checkout for the release you expect. Never use a verification script or key supplied only by the download you are checking.
 
 ## Verify before installing
 
 1. Check the [reviewed public key](../keys/agentport-v1.pub) against a trusted copy or a fingerprint received independently. For v1 the SHA-256 of the DER SubjectPublicKeyInfo is `f5afb92f9455c325ef42c2618d002121d3f5d0bc04cf9ac0d67791a8e72bd443`. A fingerprint from the same untrusted source provides no additional assurance.
-2. From the [private draft](https://github.com/DelureDev/AgentPort/releases), put `agentport-release.json` and `agentport-release.sig` in `out/proofs/`. Save your chosen SDK archive and `SHA256SUMS` in `out/packages/`. Keep original filenames and bytes.
+2. From the exact version on the [official releases page](https://github.com/DelureDev/AgentPort/releases), put `agentport-release.json` and `agentport-release.sig` in `out/proofs/`. Save your chosen SDK archive and `SHA256SUMS` in `out/packages/`. Keep original filenames and bytes.
 3. With Node 22+ run the verifier from the checkout root. This example uses the Windows Python wheel. Substitute the exact filename you downloaded.
 
 ```sh

@@ -1,3 +1,5 @@
+> **Archived 0.1 regression fixture.** These historical instructions do not apply to the current release. Start with the [current integration guide](../../docs/GUIDE.md) and [security policy](../../SECURITY.md).
+
 # AgentPort
 
 A TypeScript library for local Node.js apps that use **Sign in with ChatGPT**. Let a user connect their own account, select an available model, stream a conversation, or run a small set of typed tools. Requests go from the user's runtime to OpenAI. No AgentPort server or developer API key is involved.

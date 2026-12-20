@@ -1,6 +1,14 @@
 # Release procedure
 
-AgentPort 0.3.1 is a private draft. Keep the repository private, preserve prior tags and drafts, and leave registry publication disabled. The steps below describe how to reproduce and verify the candidate.
+AgentPort 0.3.1 Public Beta is available from source. A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
+
+## Control access to build artifacts
+
+GitHub Actions artifacts in a public repository can be downloaded by signed-in readers. Treat uploading one as distributing the binary. Public Beta checks still build and test each target. Public pushes and pull requests do not upload executables.
+
+For an unpublished build, use a private build repository under the maintainer's control. Verify that it contains the exact reviewed sources, workflows and lockfile. Only use its trusted `main` branch. Keep private artifacts and drafts out of public workflows.
+
+For a **public** artifact build, complete the [binary distribution checklist](#before-publishing-binaries) first. After explicit owner approval, set the repository variable `AGENTPORT_PUBLIC_CI_BINARIES` to `approved`, manually dispatch Native and then Packages on `main`, and remove the variable immediately afterwards. Both runs produce downloadable files before any GitHub Release. Removing the variable does not retract existing uploads. Never rerun historical workflows without reviewing their upload rules.
 
 ## Build the native runtimes
 
@@ -49,7 +57,7 @@ The v1 signing identity is a non-exportable, signing-only Windows CNG key in the
 
 The live check is optional for offline engineering. See the [verification report](VERIFICATION.md#results) for the tested release and scope. Use an eligible account you control. Review [usage and credit settings](https://chatgpt.com/settings/usage) before and after the test. The script installs only the matching verified wheel in a temporary environment. It uses a fresh app profile and never asks for account secrets.
 
-From a trusted checkout with the [verified draft files](SIGNING.md), run the following in a terminal.
+From a trusted checkout with the [verified candidate files](SIGNING.md), run the following in a terminal.
 
 ```powershell
 py -3.13 scripts/check_live.py
@@ -61,16 +69,16 @@ Type `TEST` to authorize two short synthetic chat turns and a read-only sample l
 
 Record only the version, platform, date, pass/fail stage and safe error code. Do not attach account identifiers, model output, browser history, requests or credentials.
 
-## Prepare the private draft
+## Prepare a draft
 
 1. Verify the origin and visibility. Compare the candidate runtime and SDK trees to the successful builds. Inspect all remote refs, author metadata, Actions logs and assets. Scan a fresh clone using `gitleaks git --redact --log-opts=--all .` and check the lockfile with `cargo audit --file core/Cargo.lock`. Review all findings.
-2. With the repository still private, create a **draft** targeting the reviewed commit. Preserve all prior tags and drafts. Do not push a new tag or publish. Attach exactly sixteen files, the twelve SDK archives, generated notices, `SHA256SUMS` and two signature files. Never upload local backups, profile data, caches or developer toolchains.
-3. Compare every uploaded digest with its approved local file. Download the sixteen assets again into clean package and proof directories, [verify signatures and checksums](SIGNING.md), and rerun the installation checks. Ensure the repository is private and the release is still a draft.
+2. Create a **draft** targeting the reviewed source commit. If an approved version tag exists, confirm its peeled commit first. Preserve existing published bytes. Attach exactly sixteen files, the twelve SDK archives, generated notices, `SHA256SUMS` and two signature files. Never upload local backups, profile data, caches or developer toolchains.
+3. Compare every uploaded digest with its approved local file. Download the sixteen assets again into clean package and proof directories, [verify signatures and checksums](SIGNING.md), and rerun the installation checks. Confirm the release is still a draft with no publication date. A public source repository does not make draft assets public.
 
-## Before any future public launch
+## Before publishing binaries
 
-- Obtain the owner's explicit approval and complete the live check. Review the [current OpenAI integration requirements](https://developers.openai.com/siwc/token-sharing-open-source), the complete host app and license notices, including the objc2 declaration.
-- Reassess OS publisher signing and macOS notarization for the distribution channel. Review the project key, independent fingerprint distribution and build provenance. The preview has a detached signature only.
-- Verify private reporting delivery, secret scanning and push protection where available. Keep [confidential reporting instructions](../SECURITY.md#report-a-security-issue) available. Require approval for external contributor workflows. Maintain least-privilege tokens and actions pinned to full revisions.
-- Protect `main` and version tags from forced updates and deletion. Require applicable SDK, reference and native checks. Recheck effective settings after any visibility change, then verify the public repository and downloads from outside the maintainer account.
-- Changing repository visibility, publishing a GitHub release and uploading to a package registry are separate decisions.
+- Obtain the owner's explicit approval. Review the [live check results](VERIFICATION.md), [OpenAI integration requirements](https://developers.openai.com/siwc/token-sharing-open-source), [host obligations](INTEGRATION.md) and [dependency notices](THIRD_PARTY_NOTICES.md), including the objc2 declaration. Repeat the account check if relevant runtime behavior changed.
+- Review platform signing requirements and Apple notarization. The beta has a detached project signature only. Authenticate the public key fingerprint over a channel independent of the download. Document the exact approved package source and the release tag. Preserve the distinction if later commits only change documentation.
+- Confirm private reporting, secret scanning and push protection. Keep [confidential reporting instructions](../SECURITY.md#report-a-security-issue) available. Require approval for external contributor workflows. Maintain least-privilege tokens and actions pinned to full revisions.
+- Protect `main` and version tags from forced updates and deletion. Require the SDK, both reference jobs and `native-check` on pull requests. The latter runs the full matrix for changes to native inputs. Only approved main builds supply release artifacts.
+- Once an approved release is published, test all downloads and signatures anonymously from a clean checkout. Use a second account only with its owner's permission. Verify every operating system and architecture in the CI matrix before any separate registry decision.

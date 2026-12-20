@@ -1,12 +1,12 @@
 # Host responsibilities
 
-This engineering review covers the local connector in version 0.3.1. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
+This engineering review covers the local connector in version 0.3.1 Public Beta. The review was refreshed on December 21, 2026. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
 
 ## Which integrations fit?
 
 A user installs a local app they control, reviews what it will send, connects their own ChatGPT account and uses their plan for that app's features. The app can stream answers and offer specific local functions. Each SDK starts the local Rust core as a child process with private pipes. It exposes no hosted API, general-purpose relay or shared key store.
 
-Do not use the connector to serve other users from one subscription, rotate accounts around limits, resell access or forward unrelated workloads. Do not put plan use behind an app fee or paid upgrade. Keep tokens local and under the user's control. Do not place a persistent store on a hosted backend, in a synchronized folder or in a managed secret service.
+Use each grant solely for the app the user connected. Do not expose a general API for other apps. Do not use the connector to serve other users from one subscription, rotate accounts around limits, resell access or forward unrelated workloads. Do not put plan use behind an app fee or paid upgrade. Keep tokens local and under the user's control. Do not place a persistent store on a hosted backend, in a synchronized folder or in a managed secret service.
 
 ## Review each release of your host
 

@@ -24,11 +24,11 @@ AgentPort gives the server no method to request it. Remote services can use a se
 
 ## Can I try tools without signing in?
 
-Yes. [Build just the Python SDK](LOCAL-BUILD.md) and run `python scripts/check_live.py --offline --packages out/local`. If you have the verified draft files under `out/packages`, omit `--packages out/local`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
+Yes. [Build just the Python SDK](LOCAL-BUILD.md) and run `python scripts/check_live.py --offline --packages out/local`. If you have the verified release files under `out/packages`, omit `--packages out/local`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
 
 ## Which package can I trust?
 
-Use a reviewed source build or [verify the private draft signature](SIGNING.md). Check the public key independently. The project has not released any packages through a registry. A matching name does not establish who built the package. Local builds are unsigned. The draft's detached signature does not provide an OS publisher certificate.
+Use a reviewed source build or [verify a signed release](SIGNING.md). Check the public key independently. The project has not released any packages through a registry. A matching name does not establish who built the package. Local builds are unsigned. A detached project signature does not provide an OS publisher certificate.
 
 ## Do I need Node.js for my Python or C# project?
 
@@ -62,7 +62,7 @@ Use the host's sign-out button. When the application is unavailable or remote re
 
 | Symptom or safe code | Action |
 | --- | --- |
-| `STOP verified host wheel or SHA256SUMS unavailable` | [Build the wheel](LOCAL-BUILD.md) and use `--packages out/local` or put the matching [verified draft files](SIGNING.md) in `out/packages`. |
+| `STOP verified host wheel or SHA256SUMS unavailable` | [Build the wheel](LOCAL-BUILD.md) and use `--packages out/local` or put the matching [verified release files](SIGNING.md) in `out/packages`. |
 | Checksum or signature mismatch | Stop. Do not install or sign in. Check your trusted checkout, key, platform and release version. Download a clean copy. |
 | Browser says to return, app still disconnected | The redirect arrived. Wait for the local exchange and identity verification. Read the app's final state. Never copy the URL into support chat. |
 | `access_denied`, `workspace_denied`, `forbidden` | Review consent and account selection. For a managed workspace, contact its administrator. |

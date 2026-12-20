@@ -6,11 +6,11 @@
 
 Never post vulnerabilities, exploit details, credentials or private data in public issues or pull requests.
 
-1. Open [Security](https://github.com/DelureDev/AgentPort/security). Choose **Report a vulnerability** if available. [GitHub describes how private reports work](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
+1. Use [Report a vulnerability](https://github.com/DelureDev/AgentPort/security/advisories/new) for a private report to the maintainers. If that form is unavailable, check the [Security page](https://github.com/DelureDev/AgentPort/security). [GitHub describes how private reports work](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
 2. If the button is unavailable, create an empty **private** GitHub repository with a neutral name such as `agentport-contact`. Invite only the maintainer [@DelureDev](https://github.com/DelureDev). Wait for acceptance, verify the account and repository visibility, then open a **private** issue there. Keep the invitation and repository description free of sensitive details. Do not send binaries or grant access to existing projects.
 3. Include the affected version, operating system, impact, expected behavior and redacted steps using synthetic data. Never include a real profile, screenshot, callback URL or token. If you have already disclosed a credential, follow the recovery instructions below.
 
-Reports should target the latest 0.3.x release or main. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Reports should target the latest 0.3.x release or main. The initial report should contain only enough information to arrange a safe follow-up. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 ## Trust boundaries
 
