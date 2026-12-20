@@ -4,14 +4,25 @@
 
 ## Install the SDK
 
-**New here?** Follow one [complete example](../examples/first-chat.md) for Python, JavaScript, TypeScript or C#. It includes setup, consent, a streamed answer and sign-out. For an existing app, use the commands below.
+**New here?** Follow the [quickstart](QUICKSTART.md) or one [complete language example](../examples/first-chat.md). For an existing app, install the SDK in that app as described below. Ask your coding assistant to integrate it there and follow the [host checklist](INTEGRATION.md).
+
+Prebuilt packages support Windows x64, macOS ARM64 and Linux glibc 2.35+ x64 or ARM64. You need Python 3.10+, Node.js 22+ or .NET 8+, depending on your app. Check the platform table below before downloading. Browser-only apps need a supported local desktop component.
 
 The [GitHub prerelease](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) includes the native runtime. The project has no PyPI, npm or NuGet registry release. Avoid CI artifacts and third-party mirrors.
 
-- **Prebuilt packages.** From a trusted checkout of current `main` with Node 22+, run `node scripts/get_sdk.mjs python`, `node scripts/get_sdk.mjs node` or `node scripts/get_sdk.mjs dotnet`. The helper verifies the signature, approved manifest and source commit, checks the package and checksum file, then saves them in `out/packages` and the proofs in `out/proofs`. It never installs or runs a download. You can also [verify files manually](SIGNING.md).
-- **From source.** [Build for this computer](LOCAL-BUILD.md) and replace `out/packages` with `out/local` below.
+Use two neighboring folders, a trusted checkout named `AgentPort` and your app named `MyApp`. In the commands below, `cd ../MyApp` means leave the checkout and enter your app. If your folders differ, adjust the paths. Start each SDK walkthrough in `AgentPort`.
 
-The commands assume you are in your app or virtual environment. Adjust the archive paths to your checkout. The chat snippets require informed consent, open the system browser when needed and can consume plan allowance and extra credits. [Try an offline example first](../examples/README.md).
+```text
+workspace/
+  AgentPort/
+  MyApp/
+```
+
+The download helper needs Node.js 22+. It verifies the signature, approved manifest and source commit, checks the package and checksum file, then saves them in `AgentPort/out/packages` and the proofs in `AgentPort/out/proofs`. It never installs or runs a download. You can also [verify files manually](SIGNING.md).
+
+For a source build, follow [Build for this computer](LOCAL-BUILD.md) from `AgentPort`, then replace `../AgentPort/out/packages` with `../AgentPort/out/local` in your app's install command. Do not use the example's requirements file to install into your app.
+
+The chat snippets require informed consent, open the system browser when needed and can consume plan allowance and extra credits. [Try an offline example first](../examples/README.md).
 
 | System and runtime architecture | RID | Python wheel suffix | Protected storage |
 | --- | --- | --- | --- |
@@ -26,17 +37,41 @@ Each SDK archive includes only its target binary. Replace `win-x64` in the npm a
 
 ### Python
 
+From `AgentPort`, download the wheel. Then install it with your app's virtual environment Python.
+
 ```sh
-python -m pip install --no-index --find-links ./out/packages agentport==0.3.1
+node scripts/get_sdk.mjs python
+cd ../MyApp
+python -m venv .venv
 ```
+
+On Windows, run from `MyApp`.
+
+```powershell
+.venv/Scripts/python.exe -m pip install --no-index --find-links ../AgentPort/out/packages agentport==0.3.1
+```
+
+On macOS or Linux, run from `MyApp`.
+
+```sh
+.venv/bin/python -m pip install --no-index --find-links ../AgentPort/out/packages agentport==0.3.1
+```
+
+For an existing environment, skip creating `.venv` and use that environment's Python for installation and for running your app.
 
 [Run a Python example](../examples/first-chat.md#python) or [review the SDK](../sdks/python/README.md). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
 
 ### JavaScript and TypeScript
 
+From `AgentPort`, download the package. Then install it in `MyApp`, alongside your app's `package.json`.
+
 ```sh
-npm install --ignore-scripts --offline --no-audit --no-fund ./out/packages/agentport-connector-0.3.1-win-x64.tgz
+node scripts/get_sdk.mjs node
+cd ../MyApp
+npm install --ignore-scripts --offline --no-audit --no-fund ../AgentPort/out/packages/agentport-connector-0.3.1-win-x64.tgz
 ```
+
+For a new empty `MyApp`, run `npm init -y` there before installation. For an existing app, keep its `package.json`. The offline command requires any other dependencies already needed by your project to be available locally.
 
 Use a Node 22+ ES module. TypeScript users get declarations from the same archive. In Electron, keep the SDK in a trusted main process and ship the executable outside ASAR. Do not expose a generic IPC bridge to web content.
 
@@ -44,11 +79,15 @@ Run the [JavaScript](../examples/first-chat.md#javascript) or [TypeScript](../ex
 
 ### C# and .NET
 
-From a .NET 8+ project, adjust the source path to point to the directory containing the NuGet archive.
+From `AgentPort`, download the package. Then add it in `MyApp`, alongside your app's `.csproj` file.
 
 ```sh
-dotnet add package AgentPort.win-x64 --version 0.3.1 --source ./out/packages
+node scripts/get_sdk.mjs dotnet
+cd ../MyApp
+dotnet add package AgentPort.win-x64 --version 0.3.1 --source ../AgentPort/out/packages
 ```
+
+For a new empty `MyApp`, run `dotnet new console` there before adding the package. If your project file is in a subfolder, run beside that file and adjust the relative package path.
 
 [Run the C# example](../examples/first-chat.md#c) or [review the SDK](../sdks/dotnet/README.md). It asks separately for sign-in and model use. Subscribe to `client.OnText` to receive text as it arrives.
 

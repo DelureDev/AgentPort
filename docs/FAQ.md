@@ -2,6 +2,28 @@
 
 [Overview](../README.md) · [Guide](GUIDE.md) · [Security](../SECURITY.md)
 
+AgentPort connects a local app to your ChatGPT account. If an AI helped you build the app, review what it runs and sends before signing in. Generated code still needs your review.
+
+## Does AgentPort run in the background?
+
+The SDK starts a local native child process when used. It is not a system service and does not install a startup task. Closing the SDK client ends its process, but closing a window may leave the host app running. A saved sign-in can remain for next time. Background model use requires your express consent under [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+
+## What gets installed on my computer?
+
+The SDK package contains a language library and a native executable for your platform. Protected sign-in data lives in an AgentPort profile under your OS local data directory, with its key in the OS credential vault. Optional saved notes use that profile too. Your app, language runtime and added tools have their own files and permissions.
+
+## Can it read my files?
+
+AgentPort does not automatically scan or upload your documents. The host app and local tools can read files allowed by your OS account and can send their contents in requests. AgentPort is not a sandbox. Review file handlers and tool permissions, especially in AI-generated code, and send only the data you intend.
+
+## Can developers see my conversations?
+
+AgentPort has no developer account server or telemetry endpoint. Requests go to OpenAI, and the host app receives your prompts and replies. That app can save or transmit them through its own logging, analytics or services. Read its privacy notice and inspect its code before trusting it with private data. Open-source code alone does not establish what a downloaded app runs.
+
+## Will this read or appear in my ChatGPT history?
+
+AgentPort does not import your ChatGPT conversations. It maintains its own conversation context and sends model requests with `store: false`. This is not a ChatGPT history sync feature or a promise of zero retention. The host app's storage and OpenAI's retention rules are separate. See [conversation storage](#does-the-app-remember-conversations).
+
 ## Is my ChatGPT account safe?
 
 **Sign in only at `auth.openai.com` in your browser.** AgentPort has no account collection service. The browser handles your OpenAI login. AgentPort never asks you to paste a password, one-time code, cookie, session token or callback URL. The standard SDK has no method to export tokens.
@@ -34,7 +56,7 @@ Yes. [Run the offline MCP check](../README.md#try-it-without-signing-in) with th
 
 ## Which package can I trust?
 
-Use a reviewed source build or [verify a signed release](SIGNING.md). Check the public key independently. The project has not released any packages through a registry. A matching name does not establish who built the package. Local builds are unsigned. A detached project signature does not provide an OS publisher certificate.
+Use a reviewed source build or [verify a signed release](SIGNING.md). The download helper automatically checks the approved digest and project signature. Those checks confirm the expected release bytes, not that the publisher or app is trustworthy or the code is safe. Check the public key independently. The project has not released any packages through a registry. A matching name does not establish who built the package. Local builds are unsigned. A detached project signature does not provide an OS publisher certificate.
 
 ## Do I need Node.js for my Python or C# project?
 
@@ -65,6 +87,20 @@ An app can also opt into [encrypted notes](MCP.md#save-a-note-and-choose-when-to
 ## How do I disconnect?
 
 Use the host's sign-out button. When the application is unavailable or remote revocation is uncertain, disconnect it in ChatGPT settings. Closing the window alone can leave a protected session ready for next time. See [recovery instructions](../SECURITY.md#disconnect-and-recover).
+
+## How do I remove AgentPort completely?
+
+Sign out first and check any revocation warning. Disconnect the app in ChatGPT settings if remote revocation is uncertain. Neither deleting files nor uninstalling an SDK revokes access remotely. Sign-out removes the local grant and saved notes, but registration files and the protected key may remain.
+
+Follow [Remove the example](QUICKSTART.md#remove-the-example) for the example's files and profile. For your own app, remove its SDK dependency and only the profile directory and vault entry you have identified as belonging to it. Do not delete the whole AgentPort data directory or unrelated vault entries when other apps use them. App logs, downloaded packages and copies already sent to services need separate handling.
+
+## Does disconnecting cancel my subscription?
+
+No. Signing out, uninstalling AgentPort or disconnecting an app does not cancel your ChatGPT subscription. Manage cancellation with the provider that bills you, such as ChatGPT or your mobile app store. See [OpenAI's cancellation instructions](https://help.openai.com/en/articles/7232927-how-do-i-cancel-my-chatgpt-subscription). An app's own subscription is separate. Cancelling a subscription does not remove local app data or reverse past usage.
+
+## Can I build an app for friends?
+
+Yes, subject to [OpenAI's Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). Each friend connects their own eligible account in their own local app installation. Do not distribute your profile, credentials or subscription access. One person's subscription must not serve another person's requests, and accounts must not be rotated to bypass limits. Present your app's real name, privacy notice and sign-out controls. Plan use through this connection must be available without charging users or requiring a paid app upgrade.
 
 ## Troubleshooting
 
