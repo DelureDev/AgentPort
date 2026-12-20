@@ -2,6 +2,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -36,6 +37,31 @@ class LocalTests(unittest.TestCase):
                 self.assertIn('build_local.py --sdk python', result.stdout)
                 self.assertNotIn('Traceback', result.stderr)
                 self.assertNotIn(directory, result.stdout + result.stderr)
+
+    def test_selects_current_cargo_executable_with_explicit_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = root / "release/agentport-core.exe"
+            stale.parent.mkdir()
+            stale.write_bytes(b"stale")
+            native = root / "x86_64-pc-windows-msvc/release/agentport-core.exe"
+            native.parent.mkdir(parents=True)
+            native.write_bytes(b"fresh")
+            artifact = json.dumps({"reason": "compiler-artifact", "executable": str(native),
+                                   "target": {"name": "agentport-core", "kind": ["bin"]}})
+            self.assertEqual(builder.built_binary(artifact, "win-x64").read_bytes(), b"fresh")
+            for output in ["", artifact + "\n" + artifact, artifact.replace("agentport-core", "other")]:
+                with self.assertRaises(ValueError):
+                    builder.built_binary(output, "win-x64")
+
+    def test_dotnet_requires_stable_sdk_8_before_build(self):
+        for versions in ["", "8.0.100-preview.1 [test]", "9.0.309 [test]\n10.0.100 [test]"]:
+            with patch.object(builder.shutil, "which", return_value="tool"), \
+                    patch.object(builder.subprocess, "check_output", return_value=versions), \
+                    patch.object(builder, "run") as run:
+                with self.assertRaisesRegex(ValueError, "SDK 8.0.x"):
+                    builder.build("dotnet")
+                run.assert_not_called()
 
     def test_missing_digest_and_mismatch_never_install(self):
         with tempfile.TemporaryDirectory() as directory:

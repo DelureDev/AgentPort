@@ -65,6 +65,7 @@ jobs:
       - run: npm --prefix sdks/typescript ci --ignore-scripts
       - run: npm --prefix sdks/typescript audit --audit-level=moderate
       - run: npm --prefix sdks/typescript test
+      - run: node --test scripts/verify_release.test.mjs
       - run: dotnet run --project sdks/dotnet/tests/Tests.csproj
       - run: python -m unittest discover -s sdks/python/tests
       - run: python -m unittest discover -s sdks/tests

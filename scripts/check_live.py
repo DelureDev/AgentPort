@@ -160,7 +160,7 @@ def main():
         try:
             asyncio.run(exercise(args.offline))
         except AgentPortError as error:
-            print("STOP", error.code, "See FAQ.md.")
+            print("STOP", error.code, "See docs/FAQ.md.")
             return 1
         except RuntimeError as error:
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",

@@ -1,7 +1,9 @@
 """Build release-style SDK packages for this host only; never signs in or publishes."""
 import argparse
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -15,8 +17,22 @@ import package_release as release
 from verify_install import host_rid
 
 
-def run(*args, env=None):
-    subprocess.run([str(x) for x in args], cwd=ROOT, env=env, check=True)
+def run(*args, env=None, capture=False):
+    return subprocess.run([str(x) for x in args], cwd=ROOT, env=env, check=True,
+                          stdout=subprocess.PIPE if capture else None)
+
+
+def built_binary(messages, rid):
+    # Cargo can add a target triple directory, even on a native build.
+    paths = []
+    for line in messages.splitlines():
+        event = json.loads(line)
+        if (event.get("reason") == "compiler-artifact" and event.get("executable")
+                and event["target"]["name"] == "agentport-core" and "bin" in event["target"]["kind"]):
+            paths.append(Path(event["executable"]))
+    release.require(len(paths) == 1 and paths[0].name == release.executable(rid),
+                    "Expected one Cargo executable for the current host")
+    return paths[0]
 
 
 def verify_local(output, rid, sdks, binary):
@@ -56,7 +72,10 @@ def build(sdk):
         release.require(npm and shutil.which("node"), "Install Node 22+ and npm first")
         release.require(int(subprocess.check_output(["node", "--version"], text=True).strip().lstrip("v").split(".")[0]) >= 22, "Node 22+ required")
     if "dotnet" in selected:
-        release.require(shutil.which("dotnet"), "Install .NET SDK 8+ first")
+        requirement = "Install .NET SDK 8.0.x first (required by global.json)"
+        release.require(shutil.which("dotnet"), requirement)
+        versions = subprocess.check_output(["dotnet", "--list-sdks"], text=True)
+        release.require(re.search(r"^8\.0\.\d+ \[", versions, re.MULTILINE), requirement)
     output = ROOT / "out/local"
     release.require(not output.exists() or not list(output.iterdir()), "out/local must be empty; move previous artifacts before rebuilding")
     with tempfile.TemporaryDirectory(prefix="agentport-build-") as temporary:
@@ -66,8 +85,9 @@ def build(sdk):
             env["CARGO_TARGET_DIR"] = str(work / "target")
         else:
             env["CARGO_TARGET_DIR"] = str(Path(env["CARGO_TARGET_DIR"]).resolve())
-        run("cargo", "build", "--release", "--locked", "--manifest-path", "core/Cargo.toml", env=env)
-        binary = Path(env["CARGO_TARGET_DIR"]) / "release" / release.executable(rid)
+        result = run("cargo", "build", "--release", "--locked", "--manifest-path", "core/Cargo.toml",
+                     "--bin", "agentport-core", "--message-format=json-render-diagnostics", env=env, capture=True)
+        binary = built_binary(result.stdout, rid)
         data = binary.read_bytes()
         release.check_machine(rid, data)
         cores = work / "cores"
