@@ -38,4 +38,4 @@ debug = 0
 libdbus-sys = { version = "0.2", features = ["vendored"] }
 
 [dev-dependencies]
-rsa = "0.9"
+rsa = "0.10"
