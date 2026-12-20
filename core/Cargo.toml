@@ -32,6 +32,11 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 webbrowser = "1"
 
+[[test]]
+name = "mcp_stdio"
+harness = false
+required-features = ["mcp"]
+
 [profile.release]
 strip = true
 opt-level = "s"

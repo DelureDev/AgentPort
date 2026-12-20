@@ -611,35 +611,4 @@ pub(crate) mod tests {
         assert!(Client::connect(&config).await.is_err());
         task.await.unwrap();
     }
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn stdio_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("fixture.ps1");
-        std::fs::write(&script, r#"
-while ($line = [Console]::ReadLine()) {
- $v = ConvertFrom-Json $line
- if ($null -eq $v.id) { continue }
- $r = switch ($v.method) {
-  'initialize' { @{protocolVersion='2025-11-25';capabilities=@{tools=@{}};serverInfo=@{name='fixture';version='1'}} }
-  'tools/list' { @{tools=@()} }
-  'tools/call' { @{content=@();structuredContent=@{ok=$true}} }
- }
- [Console]::WriteLine((ConvertTo-Json -Compress -Depth 20 @{jsonrpc='2.0';id=$v.id;result=$r}))
-}
-"#).unwrap();
-        let executable = Path::new(&std::env::var("SystemRoot").unwrap())
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let config: ServerConfig = serde_json::from_value(json!({"command":executable,"args":["-NoLogo","-NoProfile","-NonInteractive","-Command",std::fs::read_to_string(script).unwrap()]})).unwrap();
-        let mut client =
-            tokio::time::timeout(std::time::Duration::from_secs(15), Client::connect(&config))
-                .await
-                .unwrap()
-                .unwrap();
-        assert!(client.list().await.unwrap().is_empty());
-        assert_eq!(
-            client.call("echo", json!({})).await.unwrap()["structuredContent"]["ok"],
-            true
-        );
-    }
 }
