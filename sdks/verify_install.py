@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.3.0-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.3.0-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.3.0.nupkg"))
+    return (single(packages, f"agentport-0.3.1-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.3.1-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.3.1.nupkg"))
 
 
 def single(directory, pattern):
@@ -191,7 +191,7 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.3.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.3.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         write(cs / "Program.cs", f'''
 using AgentPort;
 await using var client = new AgentPortClient("SDK installed verification", {json.dumps(profile())});

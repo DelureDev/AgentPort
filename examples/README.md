@@ -17,8 +17,7 @@ From the repository root, build host artifacts and exercise the examples:
 
 ```powershell
 python scripts/build_local.py --sdk all
-npm --prefix sdks/typescript ci --ignore-scripts
-python sdks/verify_install.py out/local
+python sdks/verify_install.py --local out/local
 ```
 
 Requirements: Python 3.11+, Node 22+, .NET SDK 8 and locally available .NET 8
@@ -31,6 +30,7 @@ access; the inventory examples themselves do not.
 You can also use an existing matching release directory:
 
 ```powershell
+npm --prefix sdks/typescript ci --ignore-scripts
 python sdks/verify_install.py PATH_TO_PACKAGES
 ```
 
@@ -86,5 +86,4 @@ only the local source. Expected output for every consumer includes
 `Refused without host approval` and `Approved: pencil stock = 12`.
 
 See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
-for configuration, permission and lifecycle details. It is also shipped in the
-offline SDK archives.
+for configuration, permission and lifecycle details.

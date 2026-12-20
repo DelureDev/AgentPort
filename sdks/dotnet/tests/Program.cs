@@ -11,7 +11,7 @@ if (args.Contains("--fake"))
         JsonNode? result = null;
         switch (f["method"]?.GetValue<string>())
         {
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.3.0" }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.3.1" }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":

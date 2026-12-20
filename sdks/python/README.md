@@ -41,18 +41,17 @@ Optional release notices: add `--notices PATH/THIRD_PARTY_NOTICES.md` to the
 wheel builder. Wheels include MIT metadata, the MIT license and supplied notices
 under `.dist-info/licenses/` with their RECORD hashes.
 
-## Configuration, external tools and memory (0.3)
+## Configuration, external tools and memory
 
-For a complete offline MCP example with a real synthetic server, refusal and
+For a complete offline MCP example with a sample server, refusal and
 host-approved execution, see [the inventory examples](https://github.com/DelureDev/AgentPort/tree/main/examples).
 These examples use installed artifacts and require no sign-in, model requests or memory writes.
 
-For authenticated chat, use the sign-in flow at the top of this README before
+For a connected chat, use the sign-in flow at the top of this README before
 calling chat/run. Configuration alone does not authenticate a session.
 
 See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
-(also included in the offline archives) for trusted server configuration and permissions.
-
+for trusted server configuration and permissions.
 
 Use `await client.configure_file("agentport.json")` to explicitly load trusted JSON.
 Cancel an asyncio task to cancel its active request; `call_tool` also accepts `timeout_ms`.

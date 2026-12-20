@@ -2,7 +2,7 @@ import json, sys
 for line in sys.stdin:
     f = json.loads(line)
     method = f.get('method')
-    if method == 'initialize': result = {'protocol': 1, 'version': '0.3.0'}
+    if method == 'initialize': result = {'protocol': 1, 'version': '0.3.1'}
     elif method in ('getSession', 'signOut', 'signIn'): result = {'state': 'signed-out'}
     elif method == 'listModels': result = [{'slug': 'fake', 'display_name': 'Fake'}]
     elif method == 'configure': result = {'provider': f['params'].get('provider', 'chatgpt'), 'tools': []}

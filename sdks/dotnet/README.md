@@ -45,18 +45,17 @@ the client does not block disposal waiting for application code.
 
 Packages include MIT metadata, LICENSE and the required third-party notices at the package root.
 
-## Configuration, external tools and memory (0.3)
+## Configuration, external tools and memory
 
-For a complete offline MCP example with a real synthetic server, refusal and
+For a complete offline MCP example with a sample server, refusal and
 host-approved execution, see [the inventory examples](https://github.com/DelureDev/AgentPort/tree/main/examples).
 These examples use installed artifacts and require no sign-in, model requests or memory writes.
 
-For authenticated chat, use the sign-in flow at the top of this README before
+For a connected chat, use the sign-in flow at the top of this README before
 calling chat/run. Configuration alone does not authenticate a session.
 
 See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
-(also included in the offline archives) for trusted server configuration and permissions.
-
+for trusted server configuration and permissions.
 
 Use `await client.ConfigureFileAsync("agentport.json")` to explicitly load trusted JSON.
 All new RPC methods accept a `CancellationToken`; use a timed token for timeouts.

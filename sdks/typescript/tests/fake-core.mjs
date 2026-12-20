@@ -9,7 +9,7 @@ lines.on('line', line => {
   switch (frame.method) {
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: '0.3.0' }; break;
+      result = { protocol: 1, version: '0.3.1' }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
     case 'listModels': result = [{ slug: 'fake', display_name: 'Fake' }]; break;
     case 'cancel': return;

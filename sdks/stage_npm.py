@@ -69,6 +69,7 @@ def stage(packages, output):
             release.require(all(common[k][0] == shared[k][0] for k in shared), "Platform declarations or licenses differ")
         common = shared
     facade = {
+        **{key: manifest[key] for key in ("description", "repository", "homepage", "bugs") if key in manifest},
         "name": "@agentport/connector", "version": release.VER, "type": "module",
         "main": "./dist/index.js", "types": "./dist/index.d.ts",
         "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}},

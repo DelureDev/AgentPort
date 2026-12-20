@@ -1,7 +1,7 @@
 # AgentPort TypeScript and JavaScript SDK
 
 For Node.js 22+ with ESM and TypeScript declarations. The private
-`@agentport/connector` 0.3.0 tarball includes one native core. Choose your
+`@agentport/connector` 0.3.1 tarball includes one native core. Choose your
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
@@ -61,18 +61,17 @@ path environment override. Unsupported platforms fail explicitly.
 
 Each archive includes third-party notices and the SDK's MIT license.
 
-## Configuration, external tools and memory (0.3)
+## Configuration, external tools and memory
 
-For a complete offline MCP example with a real synthetic server, refusal and
+For a complete offline MCP example with a sample server, refusal and
 host-approved execution, see [the inventory examples](https://github.com/DelureDev/AgentPort/tree/main/examples).
 These examples use installed artifacts and require no sign-in, model requests or memory writes.
 
-For authenticated chat, use the sign-in flow at the top of this README before
+For a connected chat, use the sign-in flow at the top of this README before
 calling chat/run. Configuration alone does not authenticate a session.
 
 See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
-(also included in the offline archives) for trusted server configuration and permissions.
-
+for trusted server configuration and permissions.
 
 Use `await client.configureFile('agentport.json')` to explicitly load trusted JSON.
 `callTool` accepts `signal` and `timeoutMs` options.
