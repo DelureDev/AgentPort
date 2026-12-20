@@ -15,7 +15,15 @@ APP = "AgentPort release check"
 
 def confirm(word, description):
     print(description, flush=True)
-    return sys.stdin.isatty() and input(f"Type {word} to proceed, or press Enter to skip: ").strip() == word
+    if not sys.stdin.isatty():
+        return False
+    while True:
+        reply = input(f"Type {word} (any case) to proceed, or press Enter to skip: ").strip()
+        if not reply:
+            return False
+        if reply.isascii() and reply.upper() == word:
+            return True
+        print("Unrecognized input. Try again or press Enter to skip.", flush=True)
 
 
 async def exercise(offline):
