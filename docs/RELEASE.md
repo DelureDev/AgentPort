@@ -1,6 +1,6 @@
 # Release procedure
 
-AgentPort 0.3.1 Public Beta is available from source. A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
+AgentPort 0.3.1 Public Beta includes [signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1). A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
 
 ## Control access to build artifacts
 
@@ -8,7 +8,7 @@ GitHub Actions artifacts in a public repository can be downloaded by signed-in r
 
 For an unpublished build, use a private build repository under the maintainer's control. Verify that it contains the exact reviewed sources, workflows and lockfile. Only use its trusted `main` branch. Keep private artifacts and drafts out of public workflows.
 
-For a **public** artifact build, complete the [binary distribution checklist](#before-publishing-binaries) first. After explicit owner approval, set the repository variable `AGENTPORT_PUBLIC_CI_BINARIES` to `approved`, manually dispatch Native and then Packages on `main`, and remove the variable immediately afterwards. Both runs produce downloadable files before any GitHub Release. Removing the variable does not retract existing uploads. Never rerun historical workflows without reviewing their upload rules.
+For a **public** artifact build, complete the [binary distribution checklist](#before-publishing-binaries) first. After explicit owner approval, set the repository variable `AGENTPORT_PUBLIC_CI_BINARIES` to `approved`, manually dispatch Native and then Packages on `main`, and remove the variable immediately afterwards. Both runs produce downloadable files before any GitHub Release. Removing the variable does not retract existing uploads. Never rerun private-era workflows in public. The original event can retain its previous visibility. Start a fresh run of the reviewed workflow.
 
 ## Build the native runtimes
 

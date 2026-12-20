@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RestoreSources>$(MSBuildThisFileDirectory)../out/packages</RestoreSources>
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)../.tmp/first-chat-packages</RestorePackagesPath>
+    <RestoreFallbackFolders></RestoreFallbackFolders>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="FirstChat.cs" />
+    <PackageReference Include="AgentPort.$(NETCoreSdkRuntimeIdentifier)" Version="[0.3.1]" />
+  </ItemGroup>
+</Project>

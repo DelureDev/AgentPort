@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getSdk, target } from './get_sdk.mjs';
 const fixtures = process.env.AGENTPORT_TEST_FIXTURES;
-function temp(t) { const dir = mkdtempSync(join(tmpdir(), 'agentport-get-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return join(dir, 'out'); }
+function temp(t) { const dir = mkdtempSync(join(realpathSync(tmpdir()), 'agentport-get-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return join(dir, 'out'); }
 const offline = async () => { throw new Error('offline'); };
 test('supported targets and malformed inputs', () => {
   assert.equal(target('python', 'win32', 'x64'), 'agentport-0.3.1-py3-none-win_amd64.whl');
@@ -39,11 +39,12 @@ test('symlink output ancestor is rejected', async t => {
   catch (error) { if (error.code === 'EPERM') return t.skip('symlink privilege unavailable'); throw error; }
   await assert.rejects(getSdk('node', { out, fetcher: offline }), /Unsafe path/);
 });
-test('approved signed fixture download, offline cache, signature and package tampering', { skip: !fixtures && 'Set AGENTPORT_TEST_FIXTURES to a private fixture directory' }, async t => {
-  const name = target('node', 'win32', 'x64');
-  const files = Object.fromEntries(['agentport-release.json', 'agentport-release.sig', name].map(n => [n, readFileSync(join(fixtures, n))]));
+test('approved signed fixture download, offline cache, signature and package tampering', { skip: !fixtures && 'Set AGENTPORT_TEST_FIXTURES to a verified out directory' }, async t => {
+  const name = target('node');
+  const proofDir = n => n.startsWith('agentport-release.') ? 'proofs' : 'packages';
+  const files = Object.fromEntries(['agentport-release.json', 'agentport-release.sig', 'SHA256SUMS', name].map(n => [n, readFileSync(join(fixtures, proofDir(n), n))]));
   const fetcher = async url => new Response(files[url.split('/').pop()]);
-  const options = { out: temp(t), platform: 'win32', arch: 'x64', fetcher };
+  const options = { out: temp(t), fetcher };
   const result = await getSdk('node', options);
   assert.match(result.command, /npm install --ignore-scripts/);
   assert.equal((await getSdk('node', { ...options, fetcher: offline })).path, result.path);
@@ -52,6 +53,8 @@ test('approved signed fixture download, offline cache, signature and package tam
   assert.equal(readFileSync(result.path, 'utf8'), 'tampered');
   const badSignature = { ...files, 'agentport-release.sig': Buffer.from('bad') };
   await assert.rejects(getSdk('node', { ...options, out: temp(t), fetcher: async url => new Response(badSignature[url.split('/').pop()]) }), /signature/);
+  const badChecksums = { ...files, SHA256SUMS: Buffer.from('bad') };
+  await assert.rejects(getSdk('node', { ...options, out: temp(t), fetcher: async url => new Response(badChecksums[url.split('/').pop()]) }), /checksum/);
   const wrongTarget = { ...files, [name]: Buffer.from('wrong host package') };
   await assert.rejects(getSdk('node', { ...options, out: temp(t), fetcher: async url => new Response(wrongTarget[url.split('/').pop()]) }), /checksum/);
 });

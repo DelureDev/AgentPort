@@ -1,8 +1,18 @@
 # Verify an AgentPort release
 
-Start the Public Beta with a [local build](LOCAL-BUILD.md). These instructions apply to signed release assets when available. GitHub source snapshots and automatic Actions artifacts are outside this signature.
+[Download the 0.3.1 SDKs](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) or [build locally](LOCAL-BUILD.md). GitHub source snapshots and automatic Actions artifacts are outside this signature.
 
 A project signature covers one release manifest. It binds the version and package source commit to SHA-256 digests of all twelve SDK archives, `THIRD_PARTY_NOTICES.md`, `SHA256SUMS` and four native executables. Use a reviewed checkout for the release you expect. Never use a verification script or key supplied only by the download you are checking.
+
+## Download and verify in one step
+
+Start from a trusted checkout of the [current source](https://github.com/DelureDev/AgentPort) and check the key fingerprint below independently. The [helper](../scripts/get_sdk.mjs) was added after the original version tag. With Node.js 22+, choose `python`, `node` or `dotnet`. For example, the following command fetches the Python wheel for this computer.
+
+```sh
+node scripts/get_sdk.mjs python
+```
+
+The helper pins the release manifest digest and approved source revision, verifies the signature and checks both the archive and `SHA256SUMS`. It reuses matching local files. It never asks for credentials or runs the installer. If any file fails verification, stop and investigate in a clean checkout. For Python, [the pip alternative](../examples/requirements.txt) checks a pinned package hash but does not independently check the signature.
 
 ## Verify before installing
 

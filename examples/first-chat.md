@@ -21,78 +21,85 @@ to disconnect its `first-chat-example` profile, or revoke access in ChatGPT sett
 The four examples share that profile. An existing connection skips the sign-in
 prompt and still requires model-use consent.
 
-The commands below start at the repository root in PowerShell on Windows x64.
-Use Python 3.11+, Node 22+, or .NET SDK 8 for your chosen language. Release SDKs
-include their native executable and need no Rust installation. Downloads need
-network access. Run the example in an interactive terminal after installation.
-For other platforms use the archive selected by the helper and its matching RID.
-For source builds see [LOCAL-BUILD](../docs/LOCAL-BUILD.md) and run
-`python scripts/build_local.py --sdk python`, `--sdk node` or `--sdk dotnet`.
-Source-build output is under `out/local`.
+## Before you start
+
+[Download the current examples](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip) and extract them, or clone the repository. Open a terminal in the folder containing `examples` and `scripts`. The original `v0.3.1` source snapshot predates these examples. The [v0.3.1 SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) include the Rust runtime.
+
+Use a [supported platform](../docs/GUIDE.md#install-the-sdk). Internet access is needed for downloads and ChatGPT. Check the [release signature](../docs/SIGNING.md) and review the code before running it. Stop if a command fails or verification reports a mismatch.
 
 ## Python
 
-Install the pinned, hash-checked platform wheel in a clean virtual environment.
+Use Python 3.10+ with `venv` and pip. This route needs no Node.js or Rust. The [requirements file](requirements.txt) selects an official wheel for the current host and enforces the SHA-256 digest from the signed manifest. pip skips other platforms. Start with a new virtual environment.
+
+**Windows PowerShell** with the Python 3.13 launcher
 
 ```powershell
-python -m venv .tmp/first-chat-venv
-.\.tmp\first-chat-venv\Scripts\python.exe -m pip install --no-index --no-deps --only-binary=:all: --require-hashes -r examples/requirements.txt
+py -3.13 -m venv .tmp/first-chat-venv
+.\.tmp\first-chat-venv\Scripts\python.exe -m pip install --no-deps -r examples/requirements.txt
 .\.tmp\first-chat-venv\Scripts\python.exe examples/first_chat.py
 ```
 
-To disconnect later run the same interpreter with `examples/first_chat.py --sign-out`.
+**macOS or Linux**
+
+```sh
+python3 -m venv .tmp/first-chat-venv
+.tmp/first-chat-venv/bin/python -m pip install --no-deps -r examples/requirements.txt
+.tmp/first-chat-venv/bin/python examples/first_chat.py
+```
+
+[Read the Python example](first_chat.py). To disconnect, add `--sign-out` to the last command.
 
 ## JavaScript
 
-Download the verified SDK, then create a consumer directory under the ignored `.tmp/`
-directory. Keep the example beside its installed package so Node resolves the import.
+Use Node.js 22+ and npm. The helper verifies the signed manifest and your archive before printing an installation command. **Run the exact npm command it prints** in the repository root. This installs the SDK under `examples/node_modules` without running package scripts.
 
-```powershell
+```sh
 node scripts/get_sdk.mjs node
-$firstChatRepo = $PWD.Path
-$firstChatNode = Join-Path $firstChatRepo ('.tmp/agentport-first-chat-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Force $firstChatNode | Out-Null
-Copy-Item examples/first_chat.mjs, examples/first_chat.mts $firstChatNode
-Set-Location $firstChatNode
-npm install --ignore-scripts --offline --no-audit --no-fund "$firstChatRepo/out/packages/agentport-connector-0.3.1-win-x64.tgz"
-node first_chat.mjs
 ```
 
-To disconnect later run `node first_chat.mjs --sign-out` from that directory.
+After the printed install command succeeds, run [the JavaScript example](first_chat.mjs).
+
+```sh
+node examples/first_chat.mjs
+```
+
+Disconnect with `node examples/first_chat.mjs --sign-out`.
 
 ## TypeScript
 
-Continue in the JavaScript consumer directory. Install the compiler and Node
-declarations, compile the standalone TypeScript source and run the emitted module.
-The development-tool installation can require network access.
+Use Node.js 24 for direct execution of this [TypeScript module](first_chat.mts). Download the JavaScript and TypeScript SDK with the command below. **Run the npm command printed by the helper** from the same directory. Skip installation if you already completed the JavaScript steps.
 
-```powershell
-npm install --save-dev --ignore-scripts --no-audit --no-fund typescript @types/node
-npx --no-install tsc --strict --types node --target ES2022 --module NodeNext --moduleResolution NodeNext --outDir compiled first_chat.mts
-node compiled/first_chat.mjs
+```sh
+node scripts/get_sdk.mjs node
 ```
 
-To disconnect later run `node compiled/first_chat.mjs --sign-out`.
+```sh
+node examples/first_chat.mts
+```
+
+Disconnect with `node examples/first_chat.mts --sign-out`. The direct run strips types. The [SDK guide](../docs/GUIDE.md#javascript-and-typescript) also covers compiled projects.
 
 ## C#
 
-Start at the repository root. Download the verified SDK and create a console
-project under the ignored `.tmp/` folder. The explicit local package source also applies
-to restore. `--no-restore` prevents a later implicit source substitution.
+Use .NET SDK 8.0.x and Node.js 22+ for verification. The [console project](FirstChat.csproj) compiles [FirstChat.cs](FirstChat.cs) for the local runtime and uses an isolated package directory. The second command below is the restore command printed by the helper. Run it once.
 
-```powershell
+```sh
 node scripts/get_sdk.mjs dotnet
-$firstChatRepo = $PWD.Path
-$firstChatDotnet = Join-Path $firstChatRepo ('.tmp/agentport-first-chat-' + [guid]::NewGuid().ToString('N'))
-dotnet new console --framework net8.0 --no-restore --output $firstChatDotnet
-Copy-Item examples/FirstChat.cs (Join-Path $firstChatDotnet Program.cs)
-Set-Location $firstChatDotnet
-dotnet add package AgentPort.win-x64 --version 0.3.1 --no-restore
-dotnet restore --source "$firstChatRepo/out/packages"
-dotnet run --no-restore
+dotnet restore examples/FirstChat.csproj --source ./out/packages
+dotnet run --project examples/FirstChat.csproj --no-restore
 ```
 
-To disconnect later run `dotnet run --no-restore -- --sign-out`.
+Disconnect with `dotnet run --project examples/FirstChat.csproj --no-restore -- --sign-out`. For a project of your own, use the [NuGet instructions](../docs/GUIDE.md#c-and-net).
 
-For an account-free demonstration, use the [offline inventory examples](README.md).
+## What to expect
+
+Confirm the app name **First folder suggestions** in your browser. The example prints the entire prompt and waits for a separate decision before sending it. A possible reply is shown below.
+
+```text
+invoice-24.pdf  →  Invoices
+invoice-25.pdf  →  Invoices
+beach.jpg       →  Photos
+```
+
+The terminal shows suggestions only. If sign-in or model use is refused, check [plan access](../README.md#will-my-plan-work) and [safe error codes](../docs/FAQ.md#troubleshooting). You can also run the [offline MCP check](../README.md#try-it-without-signing-in) or [build an SDK from source](../docs/LOCAL-BUILD.md).
 

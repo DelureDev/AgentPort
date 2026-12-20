@@ -3,8 +3,9 @@ import { createInterface } from 'node:readline/promises';
 
 const prompt = 'Suggest a folder for each synthetic filename invoice-24.pdf, invoice-25.pdf, beach.jpg. Give one short line per filename. Do not access files or use tools.';
 console.log(`You need your own eligible ChatGPT plan. Workspace and regional restrictions apply.
-Connecting opens OpenAI in your browser and grants this local app identity and ongoing access.
-Only three synthetic filenames are sent to OpenAI. No files are read or moved.
+Continue with ChatGPT in your browser at https://auth.openai.com. Check the name First folder suggestions.
+Connecting grants this local app identity, email when available and ongoing access.
+The prompt includes three invented filenames. The example never reads or moves those files.
 Model use consumes plan allowance and may spend extra credits if enabled.
 Review https://chatgpt.com/settings/usage and the linked privacy and revocation guidance in first-chat.md.
 Never paste passwords, codes, tokens or callback URLs here.

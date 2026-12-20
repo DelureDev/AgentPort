@@ -2,11 +2,17 @@
 
 [Overview](../README.md) · [Guide](GUIDE.md) · [Security](../SECURITY.md)
 
-## Will you steal my account?
+## Is my ChatGPT account safe?
 
-**No.** AgentPort has no account collection service. The browser handles your OpenAI login. AgentPort never asks you to paste a password, one-time code, cookie, session token or callback URL. The standard SDK has no method to export tokens.
+**Sign in only at `auth.openai.com` in your browser.** AgentPort has no account collection service. The browser handles your OpenAI login. AgentPort never asks you to paste a password, one-time code, cookie, session token or callback URL. The standard SDK has no method to export tokens.
 
-Approval gives the **local application** useful authority. It can ask OpenAI to use your plan and can send data it has access to. The core can refresh this access. A malicious program running under your OS account could misuse it. Verify the app, publisher, account, requested permissions and source of the binary before granting access. [Review the security model](../SECURITY.md).
+Approval gives the **local application** useful authority. It can ask OpenAI to use your plan and can send data it has access to. The core can refresh this access. A malicious program running under your OS account could misuse it. Verify the app, publisher, account, requested permissions and source of the binary before granting access. Check the app name in your browser. Sign out in the app or [disconnect it](#how-do-i-disconnect) in ChatGPT settings. [Review the security model](../SECURITY.md).
+
+## I have ChatGPT Plus. What should I expect?
+
+The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used an earlier 0.3.1 build with the same runtime sources. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
+
+The app requests identity, email, ongoing access and permission to use your plan. Only proceed if the app and data preview match what you expect. Requests consume allowance and can spend [extra credits](https://chatgpt.com/settings/usage) if enabled. An app can stay connected after you close it.
 
 ## What leaves my computer?
 
@@ -24,7 +30,7 @@ AgentPort gives the server no method to request it. Remote services can use a se
 
 ## Can I try tools without signing in?
 
-Yes. [Build just the Python SDK](LOCAL-BUILD.md) and run `python scripts/check_live.py --offline --packages out/local`. If you have the verified release files under `out/packages`, omit `--packages out/local`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
+Yes. [Run the offline MCP check](../README.md#try-it-without-signing-in) with the verified prebuilt wheel. Alternatively, [build the Python SDK](LOCAL-BUILD.md) and run `python scripts/check_live.py --offline --packages out/local`. If you have the verified release files under `out/packages`, omit `--packages out/local`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
 
 ## Which package can I trust?
 
@@ -32,7 +38,9 @@ Use a reviewed source build or [verify a signed release](SIGNING.md). Check the 
 
 ## Do I need Node.js for my Python or C# project?
 
-No. Python starts a binary included in its wheel. NuGet supplies a native executable for your platform. TypeScript and JavaScript share one Node.js ESM package. A Rust compiler is only needed to build the native runtime from source. There are no package installation hooks that fetch an executable.
+The SDK itself does not need Node. The optional download helper and signature verifier use Node.js 22+. The [Python walkthrough](../examples/first-chat.md#python) uses pip with pinned hashes. You can also [verify a download with OpenSSL](SIGNING.md#independent-verification-with-openssl).
+
+Python starts a binary included in its wheel. NuGet supplies a native executable for your platform. TypeScript and JavaScript share one Node.js ESM package. A Rust compiler is only needed to build the native runtime from source. There are no package installation hooks that fetch an executable.
 
 ## Can I integrate another language?
 
@@ -62,7 +70,7 @@ Use the host's sign-out button. When the application is unavailable or remote re
 
 | Symptom or safe code | Action |
 | --- | --- |
-| `STOP verified host wheel or SHA256SUMS unavailable` | [Build the wheel](LOCAL-BUILD.md) and use `--packages out/local` or put the matching [verified release files](SIGNING.md) in `out/packages`. |
+| `STOP verified host wheel or SHA256SUMS unavailable` | Run `node scripts/get_sdk.mjs python` to retrieve both verified files. Alternatively, [build the wheel](LOCAL-BUILD.md) and use `--packages out/local` or put the matching [verified release files](SIGNING.md) in `out/packages`. |
 | Checksum or signature mismatch | Stop. Do not install or sign in. Check your trusted checkout, key, platform and release version. Download a clean copy. |
 | Browser says to return, app still disconnected | The redirect arrived. Wait for the local exchange and identity verification. Read the app's final state. Never copy the URL into support chat. |
 | `access_denied`, `workspace_denied`, `forbidden` | Review consent and account selection. For a managed workspace, contact its administrator. |

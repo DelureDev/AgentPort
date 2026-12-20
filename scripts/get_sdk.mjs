@@ -1,7 +1,7 @@
 // Run from a trusted checkout. Downloads are verified, never executed.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, parse, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { authenticate, check } from './verify_release.mjs';
 
@@ -67,39 +67,38 @@ export async function getSdk(sdk, { out = join(root, 'out'), platform = process.
     need(major > 2 || (major === 2 && minor >= 35), 'Linux packages require glibc 2.35 or newer. Build from source.');
   }
   const proofs = join(out, 'proofs'); const packages = join(out, 'packages');
-  const paths = [...proofNames.map(n => join(proofs, n)), join(packages, name)];
-  const limits = [64 * 1024, 4096, 128 * 1024 * 1024];
+  const paths = [...proofNames.map(n => join(proofs, n)), join(packages, 'SHA256SUMS'), join(packages, name)];
+  const limits = [64 * 1024, 4096, 32 * 1024, 128 * 1024 * 1024];
   const existing = paths.map((p, i) => cached(p, limits[i]));
-  const bytes = [];
-  for (let i = 0; i < paths.length; i++) {
-    bytes.push(existing[i] ?? await download(basename(paths[i]), limits[i], fetcher));
-    if (i === 0) need(sha(bytes[0]) === manifestHash, 'Unapproved release manifest');
-    if (i === 1) {
-      const data = authenticate(bytes[0], bytes[1], readFileSync(join(root, 'keys/agentport-v1.pub')));
-      need(data.source === source, 'Unapproved source commit');
-      need(data.files[name], 'Wrong release target');
-    }
-  }
+  const read = i => existing[i] ?? download(basename(paths[i]), limits[i], fetcher);
+  const bytes = [await read(0)];
+  need(sha(bytes[0]) === manifestHash, 'Unapproved release manifest');
+  bytes.push(await read(1));
   const data = authenticate(bytes[0], bytes[1], readFileSync(join(root, 'keys/agentport-v1.pub')));
-  need(sha(bytes[2]) === data.files[name], 'Package checksum mismatch');
+  need(data.source === source, 'Unapproved source commit');
+  for (const i of [2, 3]) {
+    const file = await read(i);
+    need(sha(file) === data.files[basename(paths[i])], 'Package checksum mismatch');
+    bytes.push(file);
+  }
   for (const dir of [out, proofs, packages]) { safePath(dir, true); mkdirSync(dir, { recursive: true }); safePath(dir, true); }
   for (let i = 0; i < paths.length; i++) {
     safePath(paths[i]);
     if (!existing[i]) writeFileSync(paths[i], bytes[i], { flag: 'wx', mode: 0o600 });
   }
-  check(data, out, ['--file', paths[2]]);
-  // Relative fixed filenames keep shell metacharacters in checkout paths out of commands.
+  for (const file of paths.slice(2)) check(data, out, ['--file', file]);
+  // Use only fixed, relative paths so that shell metacharacters in a checkout never enter commands.
   const relative = `./out/packages/${name}`;
-  const command = sdk === 'python' ? `python -m pip install --no-deps "${relative}"`
-    : sdk === 'node' ? `npm install --ignore-scripts "${relative}"`
-      : `dotnet add package AgentPort.${name.match(/^AgentPort\.(.+)\.0\.3\.1\.nupkg$/)[1]} --version 0.3.1 --source ./out/packages`;
-  return { path: paths[2], command };
+  const command = sdk === 'python' ? `python -m pip install --no-index --no-deps "${relative}"`
+    : sdk === 'node' ? `npm install --ignore-scripts --offline --no-save --no-audit --no-fund --package-lock=false --prefix examples "${relative}"`
+      : 'dotnet restore examples/FirstChat.csproj --source ./out/packages';
+  return { path: paths[3], command };
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     need(process.argv.length === 3, 'Usage: node scripts/get_sdk.mjs python|node|dotnet');
     const result = await getSdk(process.argv[2]);
-    console.log(`Verified ${result.path}\nFrom the repository root, next run:\n${result.command}`);
+    console.log(`Verified ${result.path}\nFor the example, run this from the checkout root (use a virtual environment for Python).\n${result.command}`);
   } catch (error) {
     console.error(`STOP: ${error.message}\nSource fallback: https://github.com/DelureDev/AgentPort/blob/${source}/docs/LOCAL-BUILD.md`);
     process.exitCode = 1;

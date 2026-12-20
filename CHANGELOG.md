@@ -1,5 +1,10 @@
 # Changelog
 
+## Getting started with 0.3.1
+
+- Download [signed packages](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) and try the [first conversation](examples/first-chat.md) in four languages without compiling Rust.
+- Added a verified download helper, pinned Python wheel hashes, an illustrated walkthrough and [prompts for coding assistants](docs/BUILD-WITH-AI.md) on the main branch after the source tag. The original SDK packages are unchanged.
+
 ## 0.3.1 · Public Beta
 
 - Added explicit sign-in and usage prompts to all SDK quickstarts. Packaging checks that the exact reviewed examples are present in each archive.

@@ -1,67 +1,106 @@
 ![AgentPort — ChatGPT for local apps](docs/assets/banner.svg)
 
-[![0.3.1 Public Beta · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](docs/VERIFICATION.md)
+[![0.3.1 Public Beta · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1)
 
-**Let people use their own ChatGPT plan in your local app.** AgentPort handles browser sign-in, session refresh, streaming and tool calls. Each SDK starts a bundled Rust process on the user's computer. You don't need to distribute an API key or operate a relay server.
+**Add ChatGPT to a desktop app or script using each person's own eligible plan.** AgentPort is a developer toolkit for Python, JavaScript, TypeScript and C#. It handles browser sign-in, session refresh, streaming and optional tools. The SDK includes a local Rust executable. You don't need a developer API key, a relay server or a Rust compiler.
 
-[Try it without signing in](#try-it-without-signing-in) · [Install an SDK](docs/GUIDE.md#install-the-sdk) · [Account and data safety](#account-and-data-safety)
+[Watch the demo](#see-it-in-action) · [Run an example](#get-started) · [Build with AI](#build-with-ai) · [Check your plan](#will-my-plan-work)
 
-## Why AgentPort?
+> **Is my account safe?** You sign in at `auth.openai.com` in your browser. Never give an app your password, a code or a callback link. A connected app can send data to OpenAI and spend your plan allowance. Only connect apps you trust. [See the permissions](docs/FAQ.md#is-my-chatgpt-account-safe) · [Disconnect](SECURITY.md#disconnect-and-recover)
 
-Suppose you're building a desktop file organizer. Show people which filenames will leave their computer, ask ChatGPT for a sorting plan and preview the proposed moves. Your app decides what to send and waits for confirmation before moving anything.
+## See it in action
 
-| What your app needs | How to do it |
-| --- | --- |
-| Stream an answer and ask follow-up questions | `chat` keeps the conversation in memory. |
-| Let ChatGPT use specific functions or MCP tools for one task | `run` starts a separate task with the tools you expose. |
-| Look up stock without a model request | Call a configured MCP tool [directly](examples/README.md). |
+Imagine a file organizer that asks before sending three filenames to ChatGPT. You review the suggested folders before anything moves.
 
-Each user needs their own eligible plan for model requests. Workspace and regional restrictions apply. Sharing one subscription through a backend, reselling access or putting plan usage behind a paywall falls outside this integration. Review [host responsibilities](docs/INTEGRATION.md) and [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+![Illustration. After approval, both invoice PDFs go on the proposed Invoices list and beach.jpg goes on the Photos list. No files move.](docs/assets/folder-preview.gif)
 
-## Try it without signing in
+This 13-second illustration uses a sample answer. The [runnable terminal examples](examples/first-chat.md) stream a real answer after consent. They use invented names and never open or move your files.
 
-**Public Beta 0.3.1 is available from source.** Install Python 3.11+ and the [Rust build prerequisites](docs/LOCAL-BUILD.md). On Windows you can replace `python` with `py -3.13`.
+## Get started
+
+Choose a language for the same folder suggestion task. Each guide starts with installation and ends with sign-out.
+
+[**Python**](examples/first-chat.md#python) · [**JavaScript**](examples/first-chat.md#javascript) · [**TypeScript**](examples/first-chat.md#typescript) · [**C#**](examples/first-chat.md#c)
+
+Use a fresh checkout for the examples. [Download the project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip) or run the following.
 
 ```sh
 git clone https://github.com/DelureDev/AgentPort.git
 cd AgentPort
-python scripts/build_local.py --sdk python
-python scripts/check_live.py --offline --packages out/local
 ```
 
-The first build may download dependencies. The check installs the wheel in a temporary environment and starts a [sample inventory server](examples/mcp_inventory.py). It first refuses an unapproved lookup, then allows one request for **12 pencils**. No model request or account is involved.
+**Python on Windows** · Run in PowerShell with Python 3.13 installed. [macOS and Linux commands](examples/first-chat.md#python)
 
-[Run every language example](examples/README.md) or [connect your own MCP server](docs/MCP.md). Review server commands first. Discovery can start executables even if you decline every tool call.
-
-## First conversation
-
-[Python 3.10+](sdks/python/README.md) · [Node.js 22+ for JavaScript and TypeScript](sdks/typescript/README.md) · [.NET 8+ for C#](sdks/dotnet/README.md)
-
-[Install one package for your platform](docs/GUIDE.md#install-the-sdk). Windows x64, Apple Silicon macOS and glibc Linux x64/ARM64 are supported. Build locally with `--sdk python`, `--sdk node` or `--sdk dotnet`. AgentPort has no published registry packages. Treat any similarly named package as unverified.
-
-The terminal examples above ask separately before opening the browser and before sending a model request. The connected plan and any enabled extra credits can be used. Check [usage settings](https://chatgpt.com/settings/usage).
-
-For the file organizer, use this snippet **inside your connected Python client** after showing the exact request and receiving permission. It streams a proposal based on three invented names. There is no filesystem access.
-
-```python
-client.on_text(lambda text: print(text, end="", flush=True))
-await client.chat(
-    "Suggest folders for invoice-24.pdf, invoice-25.pdf and beach.jpg. "
-    "Return one proposed move per line."
-)
+```powershell
+py -3.13 -m venv .tmp/first-chat-venv
+.\.tmp\first-chat-venv\Scripts\python.exe -m pip install --no-deps -r examples/requirements.txt
+.\.tmp\first-chat-venv\Scripts\python.exe examples/first_chat.py
 ```
 
-Closing a client can leave it connected. Give users a visible [sign-out option](SECURITY.md#disconnect-and-recover).
+The installer checks the wheel against a pinned SHA-256 digest. The example asks before browser sign-in and again before using your plan. Press Enter to decline. To disconnect, rerun the last command with `--sign-out`.
+
+[Signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) cover Windows x64, Apple Silicon macOS and glibc Linux x64 and ARM64. [Verify the release](docs/SIGNING.md) or [build locally](docs/LOCAL-BUILD.md). We have no registry packages on PyPI, npm or NuGet.
+
+## Build with AI
+
+Copy this prompt into Codex, Claude Code, Cursor or your coding assistant. Add the feature you want to build.
+
+```text
+Add AgentPort to my local app. Start with one read-only feature.
+Read https://github.com/DelureDev/AgentPort and docs/INTEGRATION.md.
+Use the verified SDK for my language and platform from the official release.
+Show what will go to OpenAI and explain plan usage and possible extra credits.
+Ask separately before browser sign-in and before using my plan.
+Stream the answer, show safe errors and provide a visible sign-out action.
+Never collect passwords, tokens or callback URLs. Keep the SDK in the local app.
+Test with synthetic data offline. Leave real login and model requests to me.
+```
+
+[Choose a feature and check the integration](docs/BUILD-WITH-AI.md)
+
+## Will my plan work?
+
+| Account | What we observed |
+| --- | --- |
+| Personal Plus | [Maintainer test passed](docs/VERIFICATION.md#results) on Windows x64 with Python. The earlier 0.3.1 build used the same runtime sources. |
+| Personal Free | One trial could not grant plan usage. Availability can change. |
+| Managed workspace | One trial was blocked by the organization. An administrator may need to allow the integration. |
+| Personal Pro and other plans | No verified result from this project yet. |
+
+The consent screen determines access for your app, workspace and region. Model availability varies. Requests can use extra credits if enabled. [Review usage settings](https://chatgpt.com/settings/usage) · [Troubleshoot access](docs/FAQ.md#which-plan-workspace-and-model-will-work)
+
+## What can you build?
+
+| App idea | First feature to try |
+| --- | --- |
+| File organizer | Suggest folders from a list of selected filenames. |
+| Spreadsheet assistant | Explain a formula using only the cells you approve. |
+| Game companion | Compare two character builds from exported stats. |
+| Document reader | Turn a selected passage into a checklist. |
+| Desktop assistant | Look up stock through an approved [MCP tool](docs/MCP.md). |
+| Personal knowledge base | Answer a question using notes you explicitly select. |
+
+You build the interface and decide which data and actions to expose. Each person must connect their own eligible account. Sharing one subscription through a backend, reselling access or putting plan usage behind a paywall falls outside this integration. [Host responsibilities](docs/INTEGRATION.md) · [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
+
+## Try it without signing in
+
+**Offline MCP check** · With Node 22+ and Python 3.11+, download the verified Python SDK once, then run the test locally.
+
+```sh
+node scripts/get_sdk.mjs python
+python scripts/check_live.py --offline
+```
+
+The local inventory server refuses an unapproved lookup and returns **12 pencils** after approval. This tests tool permissions without a model request. [Run all four offline examples](examples/README.md)
 
 ## Account and data safety
 
-![The host chooses data and approvals. The local Rust core connects to OpenAI, optional MCP servers and protected local storage.](docs/assets/architecture.svg)
+![The app chooses what to send. AgentPort runs on the computer and connects to OpenAI, optional MCP servers and local storage.](docs/assets/architecture.svg)
 
-- **Sign in only in your browser.** Check `auth.openai.com`. Never paste passwords, codes or callback URLs into an app. The SDK exposes session status, optional email and warnings. It has no token export method.
-- **Model requests go directly to OpenAI.** AgentPort runs no backend or telemetry service. Your app chooses prompts, tool data and saved notes. Connecting your plan does not import [your ChatGPT conversations](https://developers.openai.com/siwc/token-sharing-open-source).
-- **AgentPort is an MCP client.** Review servers before connecting. Discovery can start a local process with your OS privileges. MCP calls ask for approval by default. Local handlers registered by the host default to allow.
-- **Trust the installed app and its distributor.** A malicious host can misuse its access. For prebuilt files, [verify the signed manifest](docs/SIGNING.md). Review [what leaves your machine](docs/FAQ.md#what-leaves-my-computer) and know [how to disconnect](SECURITY.md#disconnect-and-recover).
+- **Sign-in** grants the app identity, email when available and ongoing access. The SDK has no token export method. Closing an app can leave it connected. [How to disconnect](docs/FAQ.md#how-do-i-disconnect)
+- **Local execution** means the connector runs on the user's computer. Prompts and relevant tool data go directly to OpenAI. AgentPort operates no backend or telemetry service. Sign-in does not import [ChatGPT conversations](https://developers.openai.com/siwc/token-sharing-open-source).
+- **Tools** can act with your OS permissions. Review MCP servers before connecting. Discovery can start a local executable. MCP calls ask by default. Local handlers registered by a host default to allow.
 
-[FAQ](docs/FAQ.md) · [Documentation](docs/README.md) · [Security](SECURITY.md) · [Test results](docs/VERIFICATION.md) · [MIT license](LICENSE)
+[FAQ](docs/FAQ.md) · [SDK guide](docs/GUIDE.md) · [Documentation](docs/README.md) · [Security](SECURITY.md) · [Test results](docs/VERIFICATION.md) · [MIT license](LICENSE)
 
 AgentPort is independent of OpenAI.

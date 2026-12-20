@@ -6,9 +6,11 @@
 
 | I want to… | Read |
 | --- | --- |
-| Test a real tool without a ChatGPT account | [Build for this computer](LOCAL-BUILD.md) and [run the inventory examples](../examples/README.md) |
-| Install an SDK | [Build a platform package](LOCAL-BUILD.md) and [install it](GUIDE.md#install-the-sdk). [Verify prebuilt files](SIGNING.md) when available. |
-| Write my first integration | [Python](../sdks/python/README.md), [JavaScript or TypeScript](../sdks/typescript/README.md), [C#](../sdks/dotnet/README.md) |
+| See a folder organizer in action | [Watch the illustrated demo](../README.md#see-it-in-action) |
+| Write my first integration | [Python](../examples/first-chat.md#python), [JavaScript](../examples/first-chat.md#javascript), [TypeScript](../examples/first-chat.md#typescript), [C#](../examples/first-chat.md#c) |
+| Ask a coding assistant for help | [Copy the starter prompt](../README.md#build-with-ai) and [pick a feature](BUILD-WITH-AI.md) |
+| Test a real tool without a ChatGPT account | [Try the offline MCP check](../README.md#try-it-without-signing-in) |
+| Install an SDK | [Verify the release](SIGNING.md) and [install for my platform](GUIDE.md#install-the-sdk), or [build locally](LOCAL-BUILD.md) |
 | Review account access | [What leaves the computer](FAQ.md#what-leaves-my-computer), [security model](../SECURITY.md) and [host responsibilities](INTEGRATION.md) |
 | Connect an MCP server or keep private notes | [Tool permissions, configuration and memory](MCP.md) |
 
