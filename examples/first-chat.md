@@ -119,10 +119,7 @@ beach.jpg       →  Photos
 
 The terminal shows suggestions only. If sign-in or model use is refused, check [plan access](../README.md#will-my-plan-work) and [safe error codes](../docs/FAQ.md#troubleshooting). You can also run the [offline MCP check](../README.md#try-it-without-signing-in) or [build an SDK from source](../docs/LOCAL-BUILD.md).
 
-
-After a successful run the terminal prompt returns. To put this into your own app,
-continue with [Install the SDK](../docs/GUIDE.md#install-the-sdk) and
-[Build with an AI coding assistant](../docs/BUILD-WITH-AI.md).
+**Got a reply?** Add the feature to your own project with [Python](../docs/GUIDE.md#python), [JavaScript or TypeScript](../docs/GUIDE.md#javascript-and-typescript), [C#](../docs/GUIDE.md#c-and-net) or [a prompt for your coding assistant](../docs/BUILD-WITH-AI.md#add-a-feature-to-an-existing-app).
 
 ## Remove local example files
 

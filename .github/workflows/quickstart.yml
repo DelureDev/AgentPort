@@ -74,5 +74,7 @@ jobs:
           check_decline node examples/first_chat.mjs
           check_decline node examples/first_chat.mts
           check_decline dotnet run --project examples/FirstChat.csproj --no-restore
+      - name: Exercise the offline walkthrough with the installed SDK
+        run: python -m unittest discover -s examples/tests -v
       - name: Check signed-out startup and offline MCP approval
         run: python scripts/check_live.py --offline

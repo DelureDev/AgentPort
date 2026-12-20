@@ -2,7 +2,9 @@
 
 [Overview](../README.md) · [Guide](GUIDE.md) · [Security](../SECURITY.md)
 
-AgentPort connects a local app to your ChatGPT account. If an AI helped you build the app, review what it runs and sends before signing in. Generated code still needs your review.
+**New to AgentPort?** [Build with AI](BUILD-WITH-AI.md) · [Try it without signing in](QUICKSTART.md) · [Check account access](#is-my-chatgpt-account-safe) · [Remove the example](QUICKSTART.md#remove-the-example)
+
+If an AI helped you build the app, check what it runs and sends before connecting your account.
 
 ## Does AgentPort run in the background?
 
@@ -52,11 +54,13 @@ AgentPort gives the server no method to request it. Remote services can use a se
 
 ## Can I try tools without signing in?
 
-Yes. [Run the offline MCP check](../README.md#try-it-without-signing-in) with the verified prebuilt wheel. Alternatively, [build the Python SDK](LOCAL-BUILD.md) and run `python scripts/check_live.py --offline --packages out/local`. If you have the verified release files under `out/packages`, omit `--packages out/local`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
+Yes. [Start with the interactive Python demo](QUICKSTART.md). You can decline a lookup, approve just one and close the connection without an account.
+
+For an automated test, [run the offline MCP check](../examples/README.md#automated-check) with the verified prebuilt wheel. Alternatively, [build the Python SDK](LOCAL-BUILD.md) and run `python scripts/check_live.py --offline --packages out/local`. If you have the verified release files under `out/packages`, omit `--packages out/local`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
 
 ## Which package can I trust?
 
-Use a reviewed source build or [verify a signed release](SIGNING.md). The download helper automatically checks the approved digest and project signature. Those checks confirm the expected release bytes, not that the publisher or app is trustworthy or the code is safe. Check the public key independently. The project has not released any packages through a registry. A matching name does not establish who built the package. Local builds are unsigned. A detached project signature does not provide an OS publisher certificate.
+Use a reviewed source build or [verify a signed release](SIGNING.md). The download helper automatically checks the approved digest and project signature. These checks confirm the expected release bytes. Deciding whether to trust the publisher and app is a separate step. Check the public key independently. The project has not released any packages through a registry. A matching name does not establish who built the package. Local builds are unsigned. A detached project signature does not provide an OS publisher certificate.
 
 ## Do I need Node.js for my Python or C# project?
 
@@ -94,9 +98,13 @@ Sign out first and check any revocation warning. Disconnect the app in ChatGPT s
 
 Follow [Remove the example](QUICKSTART.md#remove-the-example) for the example's files and profile. For your own app, remove its SDK dependency and only the profile directory and vault entry you have identified as belonging to it. Do not delete the whole AgentPort data directory or unrelated vault entries when other apps use them. App logs, downloaded packages and copies already sent to services need separate handling.
 
+## What happens if I cancel ChatGPT?
+
+When your paid access ends, the app can use only the capabilities your remaining plan and workspace allow. A connected app may lose access to models or plan usage. The [offline example](QUICKSTART.md) still works. Cancelling does not clear local app data or revoke an app's connection. [Disconnect separately](#how-do-i-disconnect).
+
 ## Does disconnecting cancel my subscription?
 
-No. Signing out, uninstalling AgentPort or disconnecting an app does not cancel your ChatGPT subscription. Manage cancellation with the provider that bills you, such as ChatGPT or your mobile app store. See [OpenAI's cancellation instructions](https://help.openai.com/en/articles/7232927-how-do-i-cancel-my-chatgpt-subscription). An app's own subscription is separate. Cancelling a subscription does not remove local app data or reverse past usage.
+No. Signing out, uninstalling AgentPort or disconnecting an app does not cancel your ChatGPT subscription. Manage cancellation with the provider that bills you, such as ChatGPT or your mobile app store. See [OpenAI's cancellation instructions](https://help.openai.com/en/articles/7232927-canceling-your-chatgpt-subscription). Changing billing settings does not reverse past usage.
 
 ## Can I build an app for friends?
 

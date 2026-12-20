@@ -1,5 +1,11 @@
 # Changelog
 
+## Building with an AI assistant
+
+- Start in an empty folder or [add a feature to an existing app](docs/BUILD-WITH-AI.md). Both prompts link to the SDK and security guidance.
+- Follow the [beginner quickstart](docs/QUICKSTART.md) on Windows, macOS or Linux. [Watch the recording](examples/README.md#recording-transcript) or run a local tool, decline and approve a lookup, then disconnect without signing in.
+- Find [answers about account access, files, costs and removal](docs/FAQ.md). These additions are in the current repository. The signed 0.3.1 release packages are unchanged.
+
 ## Getting started with 0.3.1
 
 - Download [signed packages](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) and try the [first conversation](examples/first-chat.md) in four languages without compiling Rust.

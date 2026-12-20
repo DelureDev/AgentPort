@@ -1,112 +1,104 @@
-# Start your first conversation
+# Try AgentPort on your computer
 
-Use this page if an AI coding assistant sent you here. You will run a small Python
-example, see folder suggestions for three invented filenames, then disconnect.
-It never reads or moves files. You do not need to create an app first.
+You will run a small program in a terminal, the window where you type commands. **Start without signing in.** Ask a sample inventory tool how many pencils it has. Then, if you want, connect ChatGPT for a separate folder suggestion example.
+
+[Watch the 31-second example (MP4)](https://github.com/DelureDev/AgentPort/raw/refs/heads/main/docs/assets/try-offline.mp4) · [Read the transcript](../examples/README.md#recording-transcript) · [Build with AI instead](BUILD-WITH-AI.md) · [Remove the example](#remove-the-example)
 
 ## Check your computer first
 
-Use a desktop with internet access and a browser. Check architecture **before
-installing anything**. Architecture means the processor type used by your runtime.
+Open **PowerShell** from the Windows Start menu, or **Terminal** from your Mac or Linux app list. Run the check for your system. You can paste each command and press Enter. None of these checks installs software.
 
-| System | Check in a terminal | Supported result |
+| System | Check in your terminal | Supported result |
 | --- | --- | --- |
-| Windows PowerShell | `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture` | `X64` |
-| macOS Terminal | `uname -m` and `sw_vers -productVersion` | `arm64` and macOS 11 or newer |
-| Linux terminal | `uname -m` and `ldd --version` | `x86_64` or `aarch64`, glibc 2.35 or newer |
+| Windows | `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture` | `X64` |
+| macOS | `uname -m` and `sw_vers -productVersion` | `arm64` and macOS 11 or newer |
+| Linux | `uname -m` and `ldd --version` | `x86_64` or `aarch64`, glibc 2.35 or newer |
 
-Windows ARM64, Intel Macs, 32-bit runtimes and Alpine/musl are unsupported in this
-release. On Apple silicon use a native ARM64 terminal and Python, without Rosetta.
-Linux needs a desktop browser and an unlocked Secret Service for saved sign-in.
-Stop on an unsupported result and ask your assistant to check [platform support](GUIDE.md#install-the-sdk).
+If the result differs, check [platform support](GUIDE.md#install-the-sdk) before continuing. Windows ARM64, Intel Macs, 32-bit runtimes and Alpine/musl are outside this release. On Apple silicon use native ARM64 software. Internet access is needed for downloads. The optional ChatGPT step needs a browser and an eligible account.
 
 ## Get Python and the example
 
-Install native Python 3.13 from [Python's official downloads](https://www.python.org/downloads/).
-Python 3.10 or newer is supported. Linux users can use their distribution's Python,
-`venv` and pip packages. You need no Rust, Node.js or API key for this Python route.
+Choose your system. Use a native 64-bit Python 3.10 or newer. The Windows commands below use Python 3.13. This path requires no Node.js, Rust compiler or API key.
 
-Open PowerShell on Windows or Terminal on macOS/Linux. Check the version and runtime
-architecture before continuing.
+### Windows
+
+1. In PowerShell, run `py -3.13 --version` and `py -3.13 -m pip --version`. If either fails, [install Python 3.13 for Windows x64](https://www.python.org/downloads/windows/) with the launcher and pip. Reopen PowerShell and repeat the checks.
+2. [Download the project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip), right-click it and select **Extract All**. Open the extracted folder that contains `examples` and `scripts`. It may be one level inside `AgentPort-main`.
+3. Click the File Explorer address bar, type `powershell` and press Enter. Run `dir examples`. You should see `try_offline.py` and `requirements.txt`. [Continue to installation](#install-and-run-offline).
+
+### macOS
+
+1. In Terminal, run `python3 --version` and `python3 -m pip --version`. If needed, [install Python for macOS](https://www.python.org/downloads/macos/) and reopen Terminal. Run `python3 -c "import platform; print(platform.machine())"` and look for `arm64`.
+2. [Download the project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip). Double-click it in Finder if it is still compressed. Open the folder containing `examples` and `scripts`.
+3. In Terminal, type `cd` followed by a space. Drag that folder into Terminal and press Return. Run `ls examples`. You should see `try_offline.py` and `requirements.txt`. [Continue to installation](#install-and-run-offline).
+
+### Linux
+
+1. In Terminal, run `python3 --version` and `python3 -m pip --version`. If needed, use your distribution's software manager to install Python 3, pip and the venv module. On Ubuntu the packages are `python3`, `python3-pip` and `python3-venv`.
+2. [Download the project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip) and extract it. Open the folder containing `examples` and `scripts`. Choose **Open in Terminal**, or use `cd ~/Downloads/AgentPort-main` if you extracted it there.
+3. Run `ls examples`. You should see `try_offline.py` and `requirements.txt`. An unlocked Secret Service is needed to save a ChatGPT session on Linux.
+
+## Install and run offline
+
+Use a fresh copy. The ZIP contains the examples. The next steps create a private Python environment inside `.tmp/first-chat-venv` and install AgentPort there, including its local executable. If that folder already exists, use a fresh extraction. You do not need to activate the environment or change system settings.
+
+**What gets checked?** pip checks the download against the exact hash in [requirements.txt](../examples/requirements.txt). You still need to trust the checkout and publisher. For an independent check of the project signature, see [Verify downloads](SIGNING.md). Stop on an error or mismatch.
+
+Run each line in order. **Use only the block for your system.** The last line launches the [included program](../examples/try_offline.py) and [sample tool](../examples/mcp_inventory.py) locally. Neither needs a ChatGPT account.
 
 **Windows PowerShell**
 
 ```powershell
-py -3.13 --version
-py -3.13 -c "import platform, struct; print(platform.machine(), struct.calcsize('P') * 8)"
-py -3.13 -m pip --version
+py -3.13 -m venv .tmp/first-chat-venv
+.\.tmp\first-chat-venv\Scripts\python.exe -m pip install --no-deps -r examples/requirements.txt
+.\.tmp\first-chat-venv\Scripts\python.exe examples/try_offline.py
 ```
 
 **macOS or Linux**
 
 ```sh
-python3 --version
-python3 -c "import platform, struct; print(platform.machine(), struct.calcsize('P') * 8)"
-python3 -m pip --version
+python3 -m venv .tmp/first-chat-venv
+.tmp/first-chat-venv/bin/python -m pip install --no-deps -r examples/requirements.txt
+.tmp/first-chat-venv/bin/python examples/try_offline.py
 ```
 
-Expect Python 3.10+ and `64` bits with a supported architecture from the table.
-If a command is missing, finish installing Python and reopen your terminal.
+Look for `Successfully installed agentport-0.3.1` and then `Signed out. No ChatGPT requests.`
 
-[Download the current example ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip).
-Extract it completely before running commands. The source folder should contain
-`examples`, `scripts` and `docs`. Do not run inside the ZIP viewer. The source ZIP
-contains example code, while the pinned SDK wheel is downloaded separately below.
-The original v0.3.1 source ZIP predates this example.
+1. Type `pencil` and press Enter. Type `n` when asked. You should see `Declined. The tool did not run.`
+2. Type `pencil` again. This time type `y` and press Enter. Expect `In stock: 12 pencils.`
+3. At the next item prompt, press Enter to disconnect. The tool is closed. No ChatGPT credits were used.
 
-To open the terminal in that folder, use one of these paths.
+## Optional first ChatGPT request
 
-- **Windows** — In File Explorer, open the extracted `AgentPort-main` folder.
-  Click the address bar, type `powershell`, then press Enter. A typical location is
-  `C:\Users\YOUR_NAME\Downloads\AgentPort-main`.
-- **macOS** — Open Terminal, type `cd ` with a trailing space, drag the extracted
-  `AgentPort-main` folder from Finder into Terminal, then press Return. A typical
-  location is `/Users/YOUR_NAME/Downloads/AgentPort-main`.
-- **Linux** — Open the extracted `AgentPort-main` folder in your file manager and
-  choose **Open in Terminal**, or run `cd ~/Downloads/AgentPort-main` if that is
-  where you extracted it. A typical path is `/home/YOUR_NAME/Downloads/AgentPort-main`.
+Check [plan access](../README.md#will-my-plan-work), [what leaves your computer](FAQ.md#what-leaves-my-computer) and [usage settings](https://chatgpt.com/settings/usage). The separate example below sends three invented filenames and instructions to OpenAI only if you approve. A model request uses plan allowance and can spend extra credits if enabled.
 
-If extraction created another folder inside the first, open the inner folder that
-contains `examples`. Paths shown above are examples, not text to paste unchanged.
-Run `dir examples` on Windows or `ls examples` on macOS/Linux. You should see
-`first_chat.py` and `requirements.txt`.
+From the same folder and environment run **one** command.
 
-Git is optional. If you already use it, install it from [Git's official downloads](https://git-scm.com/downloads)
-and use `git clone https://github.com/DelureDev/AgentPort.git` followed by
-`cd AgentPort` instead of downloading the ZIP. Both routes use the repository root.
+**Windows PowerShell**
 
-## Run the Python example
+```powershell
+.\.tmp\first-chat-venv\Scripts\python.exe examples/first_chat.py
+```
 
-Continue at [Python setup and the first run](../examples/first-chat.md#python).
-That section repeats the download and platform reminders so you can share it
-directly. It creates a new virtual environment, a private package folder for this
-example. You do not need to activate it or change PowerShell execution policy.
+**macOS or Linux**
 
-Read the consent notice before approving anything. Only `y` approves. Press Enter
-or type `n` to decline safely. You can try the decline path without signing in or
-sending a model request. Do not pipe input into the example.
+```sh
+.tmp/first-chat-venv/bin/python examples/first_chat.py
+```
 
-Connecting uses your own eligible ChatGPT plan and gives the local app identity,
-email when available and ongoing access. Before any model call it shows the exact
-prompt and asks again. The three invented names go to OpenAI. Usage consumes plan
-allowance and may use extra credits if enabled. Review [usage settings](https://chatgpt.com/settings/usage),
-[privacy](FAQ.md#what-leaves-my-computer) and [disconnect guidance](../SECURITY.md#disconnect-and-recover).
-Never paste passwords, codes, tokens or callback URLs into your terminal or assistant.
-
-Success looks like three streamed folder suggestions followed by the terminal
-prompt returning. Wording varies. See [the expected output](../examples/first-chat.md#what-to-expect).
-Closing the terminal does not sign you out.
+1. Read the notice. Enter or `n` declines. Only `y` approves. If you connect, check `auth.openai.com`, the name **First folder suggestions**, your account and workspace. The app requests identity, email when available and ongoing access. Never paste passwords, codes or callback links into the terminal or assistant.
+2. Return to the program. A previous connection can skip the sign-in step. Review the prompt, then approve or decline the request separately.
+3. If approved, expect [three folder suggestions](../examples/first-chat.md#what-to-expect) in your terminal. No files move. Closing the terminal can leave you signed in.
 
 ## Build your own app next
 
-After the example works, ask your assistant to adapt it using [Install the SDK](GUIDE.md#install-the-sdk)
-and [Build with an AI coding assistant](BUILD-WITH-AI.md). Start with synthetic data
-and keep the separate approvals and disconnect control.
+[Give a coding assistant your idea](BUILD-WITH-AI.md#start-with-an-empty-folder) or [install AgentPort in an existing project](GUIDE.md#install-the-sdk). To try another language, choose [JavaScript](../examples/first-chat.md#javascript), [TypeScript](../examples/first-chat.md#typescript) or [C#](../examples/first-chat.md#c).
 
 ## Remove the example
 
-Before deleting the virtual environment, disconnect the shared `first-chat-example`
-profile from the same repository root and OS account.
+**Only tried the offline tool?** Press Enter at the item prompt, then skip to the file cleanup below. There is no account to disconnect.
+
+**Used the ChatGPT example?** Before deleting its environment, disconnect the shared `first-chat-example` profile from the same folder and OS account.
 
 **Windows PowerShell**
 
@@ -127,8 +119,8 @@ example no longer uses a saved connection without sending a model request.
 If needed, disconnect **First folder suggestions** in ChatGPT settings using the
 [recovery steps](../SECURITY.md#disconnect-and-recover).
 
-Close the program. In your file manager delete only `.tmp/first-chat-venv` inside
-this checkout to remove the Python installation. If you downloaded a separate copy
+**File cleanup.** Close the program. In your file manager delete only `.tmp/first-chat-venv` inside
+this checkout to remove the example environment. Your system Python stays installed. If you downloaded a separate copy
 solely for this trial, you may delete that extracted folder after saving any work.
 Do not delete a checkout that contains your app or other work. Other language
 installations have [their own cleanup steps](../examples/first-chat.md#remove-local-example-files).
