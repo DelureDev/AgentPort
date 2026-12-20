@@ -170,14 +170,16 @@ export class AgentPort {
     });
   }
   configure(config: Config): Promise<{ provider: string; tools: ToolInfo[] }> { return this.request('configure', config as JsonObject); }
-  configureFile(path: string): Promise<{ provider: string; tools: ToolInfo[] }> {
+  async configureFile(path: string): Promise<{ provider: string; tools: ToolInfo[] }> {
     const fd = openSync(path, 'r');
     try {
       const buffer = Buffer.alloc(LIMIT + 1); let size = 0; let count;
       while (size < buffer.length && (count = readSync(fd, buffer, size, buffer.length - size, null))) size += count;
       if (size > LIMIT) throw new AgentPortError('message_too_large');
-      const config = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size)));
-      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new TypeError('config must be an object');
+      let config;
+      try { config = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size))); }
+      catch { throw new AgentPortError('invalid_params'); }
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new AgentPortError('invalid_params');
       return this.configure(config);
     } finally { closeSync(fd); }
   }

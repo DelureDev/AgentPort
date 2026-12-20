@@ -53,6 +53,30 @@ async def exercise(offline):
             await client.clear()
             await client.resume_after_limit()
             print("PASS profile exclusion, sensitive input, invalid timeouts and schema restrictions.")
+            await denied(client.recall("sample"), "memory_disabled")
+            server = {"command": str(Path(sys.executable).resolve()),
+                      "args": ["-I", str(ROOT / "examples" / "mcp_inventory.py")]}
+            await client.configure({"memory": True, "mcpServers": {"inventory": server}})
+            tools = await client.list_tools()
+            if len(tools) != 1 or tools[0]["name"] != "inventory.stock" or tools[0]["permission"] != "ask":
+                raise RuntimeError("mcp_discovery")
+            await denied(client.call_tool("inventory.stock", {"item": "pencil"}), "permission_denied")
+            approved = []
+            def approve(request):
+                approved.append(request["name"])
+                return (request["name"] == "inventory.stock" and request["server"] == "inventory"
+                        and request["arguments"] == {"item": "pencil"})
+            client.on_approval(approve)
+            await denied(client.call_tool("inventory.stock", {"item": "unknown"}), "arguments")
+            result = await client.call_tool("inventory.stock", {"item": "pencil"})
+            if approved != ["inventory.stock"] or result != {"content": [{"type": "text", "text": "12"}]}:
+                raise RuntimeError("mcp_result")
+            if await client.recall("sample") is not None:
+                raise RuntimeError("unexpected_note")
+            await client.sign_out()
+            if await client.list_tools():
+                raise RuntimeError("mcp_cleanup")
+            print("PASS memory opt-in, MCP discovery, refusal, argument validation, approval, stock of 12 and disconnect.")
             return
         if not confirm("CONNECT", "Continue with ChatGPT in your browser at https://auth.openai.com.\n"
                        "Check the name 'AgentPort release check'. This local test requests identity, email,\n"
@@ -140,7 +164,8 @@ def main():
             return 1
         except RuntimeError as error:
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
-                              "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out"}:
+                              "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
+                              "mcp_discovery", "mcp_result", "unexpected_note", "mcp_cleanup"}:
                 print("CHECK", str(error))
             else:
                 print("STOP local runtime error.")

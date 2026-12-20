@@ -213,12 +213,17 @@ class AgentPort:
         try: await self._send({'jsonrpc': '2.0', 'id': frame['id'], 'result': allowed})
         except Exception: pass
 
-    async def configure(self, config): return await self._request('configure', config)
+    async def configure(self, config):
+        if not isinstance(config, dict): raise AgentPortError('invalid_params')
+        return await self._request('configure', config)
     async def configure_file(self, path):
         with open(path, 'rb') as source: data = source.read(_LIMIT + 1)
         if len(data) > _LIMIT: raise AgentPortError('message_too_large')
-        config = json.loads(data)
-        if not isinstance(config, dict): raise TypeError('config must be an object')
+        try:
+            config = json.loads(data.decode('utf-8-sig'))
+        except (ValueError, RecursionError):
+            raise AgentPortError('invalid_params') from None
+        if not isinstance(config, dict): raise AgentPortError('invalid_params')
         return await self.configure(config)
     async def list_tools(self): return await self._request('listTools')
     async def call_tool(self, name, arguments, *, timeout_ms=None):

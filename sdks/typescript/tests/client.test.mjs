@@ -12,6 +12,18 @@ mock.method(fs, 'chmodSync', () => {});
 syncBuiltinESMExports();
 const { AgentPort, AgentPortError } = await import('../dist/index.js');
 
+test('malformed configuration does not expose file contents', async () => {
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = fs.mkdtempSync(join(tmpdir(), 'config-check-'));
+  const config = join(root, 'bad.json');
+  const client = new AgentPort('Test');
+  try {
+    fs.writeFileSync(config, '{"private-marker": }');
+    await assert.rejects(client.configureFile(config), { code: 'invalid_params', message: 'invalid_params' });
+  } finally { await client.close(); fs.unlinkSync(config); fs.rmdirSync(root); }
+});
+
 test('session, concurrent chat, options, streaming, models and lifecycle', async () => {
   const client = new AgentPort('Test');
   try {

@@ -107,6 +107,15 @@ foreach (var text in new[] { "bad", "exit" })
 }
 await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
 {
+    var path = Path.GetTempFileName();
+    try
+    {
+        await File.WriteAllTextAsync(path, "{\"private-marker\": }");
+        await client.ConfigureFileAsync(path);
+        throw new Exception("Invalid config accepted");
+    }
+    catch (AgentPortException error) { Check(error.Message == "invalid_params"); }
+    finally { File.Delete(path); }
     Check((await client.ConfigureAsync(new() { ["provider"] = "chatgpt" }))!["provider"]!.GetValue<string>() == "chatgpt");
     Check((await client.ListToolsAsync())!.AsArray().Count == 0);
     await client.RememberAsync("sample", "stored"); Check(await client.RecallAsync("sample") == "stored"); await client.ForgetAsync("sample");

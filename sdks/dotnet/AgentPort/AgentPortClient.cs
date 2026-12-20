@@ -205,7 +205,14 @@ public sealed class AgentPortClient : IAsyncDisposable
         var buffer = new byte[Limit + 1]; int size = 0, count;
         while (size < buffer.Length && (count = await file.ReadAsync(buffer.AsMemory(size), cancellationToken).ConfigureAwait(false)) > 0) size += count;
         if (size > Limit) throw new AgentPortException("message_too_large");
-        var config = JsonNode.Parse(buffer.AsSpan(0, size)) as JsonObject ?? throw new ArgumentException("config must be an object");
+        JsonObject config;
+        try
+        {
+            var offset = size >= 3 && buffer[0] == 0xef && buffer[1] == 0xbb && buffer[2] == 0xbf ? 3 : 0;
+            config = JsonNode.Parse(buffer.AsSpan(offset, size - offset)) as JsonObject
+                ?? throw new AgentPortException("invalid_params");
+        }
+        catch (JsonException) { throw new AgentPortException("invalid_params"); }
         return await ConfigureAsync(config, cancellationToken).ConfigureAwait(false);
     }
     public Task<JsonNode?> ListToolsAsync(CancellationToken cancellationToken = default) => RequestAsync("listTools", cancellationToken: cancellationToken);

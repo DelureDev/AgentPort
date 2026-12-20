@@ -6,6 +6,16 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
+    async def test_invalid_config(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            config = pathlib.Path(root) / 'bad.json'
+            config.write_text('{"private-marker": }', encoding='utf-8')
+            with self.assertRaisesRegex(AgentPortError, '^invalid_params$'):
+                await self.client.configure_file(config)
+        with self.assertRaisesRegex(AgentPortError, '^invalid_params$'):
+            await self.client.configure(None)
+
     async def test_v03(self):
         self.assertEqual(await self.client.configure({'provider': 'chatgpt'}), {'provider':'chatgpt','tools':[]})
         self.assertEqual(await self.client.list_tools(), [])

@@ -59,7 +59,7 @@ async def main():
         tools = await client.list_tools()
         assert any(t['name'] == 'fixture.echo' and t['permission'] == 'ask' for t in tools)
         try: await client.call_tool('fixture.echo', {'value':'ok'})
-        except AgentPortError: pass
+        except AgentPortError as error: assert error.code == 'permission_denied'
         else: raise AssertionError('missing handler must deny')
         seen = []
         def approve(p):
@@ -82,7 +82,7 @@ const client = new AgentPort('Synthetic MCP check', { profile: PROFILE });
 try {
   await client.configureFile(CONFIG);
   assert.ok((await client.listTools()).some(t => t.name === 'fixture.echo' && t.permission === 'ask'));
-  await assert.rejects(client.callTool('fixture.echo', { value: 'ok' }), AgentPortError);
+  await assert.rejects(client.callTool('fixture.echo', { value: 'ok' }), error => error instanceof AgentPortError && error.code === 'permission_denied');
   const seen = [];
   client.onApproval(async p => { seen.push(p); return p.server === 'fixture' && p.arguments.value === 'ok'; });
   assert.deepEqual(await client.callTool('fixture.echo', { value: 'ok' }), { content: [{ type: 'text', text: 'ok' }] });
@@ -104,7 +104,7 @@ var tools = (await client.ListToolsAsync())!.AsArray();
 if (!tools.Any(t => t!["name"]!.GetValue<string>() == "fixture.echo" && t["permission"]!.GetValue<string>() == "ask")) throw new Exception("missing fixture tool");
 var denied = false;
 try { await client.CallToolAsync("fixture.echo", new() { ["value"] = "ok" }); }
-catch (AgentPortException) { denied = true; }
+catch (AgentPortException error) when (error.Code == "permission_denied") { denied = true; }
 if (!denied) throw new Exception("missing handler must deny");
 int seen = 0;
 client.OnApproval((JsonObject p) => { seen++; return p["server"]!.GetValue<string>() == "fixture" && p["arguments"]!["value"]!.GetValue<string>() == "ok"; });
