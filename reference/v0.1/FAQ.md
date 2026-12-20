@@ -43,4 +43,4 @@ Use separate registrations and private storage. Do not share tokens, pool subscr
 
 ## Why are there no desktop apps or installation binaries?
 
-This repository distributes a connector for developers. The [integration guide](GUIDE.md) covers both plain Node and Electron. Automated tests use simulated services. Only the optional [owner-operated release check](https://github.com/DelureDev/AgentPort/blob/main/RELEASE.md#owner-operated-check-on-windows) uses a real account.
+This repository distributes a connector for developers. The [integration guide](GUIDE.md) covers both plain Node and Electron. Automated tests use simulated services. Only the optional [owner-operated release check](https://github.com/DelureDev/AgentPort/blob/v0.1.0/RELEASE.md#owner-operated-check-on-windows) uses a real account.

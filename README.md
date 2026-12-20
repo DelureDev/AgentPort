@@ -1,77 +1,55 @@
 # AgentPort
 
-A TypeScript library for local Node.js apps that use **Sign in with ChatGPT**. Let a user connect their own account, select an available model, stream a conversation, or run a small set of typed tools. Requests go from the user's runtime to OpenAI. No AgentPort server or developer API key is involved.
+Connect a local **Python, TypeScript, JavaScript or C#** app to the user's ChatGPT plan through [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source). Each SDK launches a bundled Rust process on the user's computer. The core handles browser sign-in, credentials, streaming responses and validated tool calls.
 
-[MIT](LICENSE) · Node.js 24.15+ (24.x) · ESM · TypeScript declarations · Optional Electron adapter
+[Quick start](GUIDE.md) · [FAQ](FAQ.md) · [Security](SECURITY.md) · [Host checklist](INTEGRATION.md) · [Protocol](docs/PROTOCOL.md) · [Verification](VERIFICATION.md) · [MIT](LICENSE)
 
-[Integration guide](GUIDE.md) · [FAQ](FAQ.md) · [Security](SECURITY.md) · [Verification](https://github.com/DelureDev/AgentPort/blob/main/VERIFICATION.md) · [Release guide](https://github.com/DelureDev/AgentPort/blob/main/RELEASE.md)
+## Can AgentPort steal my ChatGPT account?
 
-## Can this steal my ChatGPT account?
+**Never enter your ChatGPT password or one-time code in the host app.** Check that sign-in starts at `https://auth.openai.com` in your browser. Review the app name, account, workspace and permissions. Never share a callback URL, token or screenshot of the login flow.
 
-AgentPort opens sign-in in your browser. **Never paste a password, one-time code, callback link, cookie or token into an app.** Check that sign-in starts at `https://auth.openai.com` and that the name and permissions match the app you chose.
+The standard SDK exposes session status, optional email and a warning. OAuth tokens stay inside the local core. Model requests go directly to OpenAI. There is no AgentPort backend, shared developer key or usage telemetry.
 
-The app you connect receives sensitive OAuth credentials. With permission it can make model requests against your plan, and a refresh token can extend access. The connector has no developer-operated relay or telemetry. A malicious host application, storage adapter or modified build could still copy credentials. Only authorize software you trust. [Review the trust boundaries and revocation steps.](SECURITY.md)
+**You still need to trust the app and its distributor.** With permission, the app can consume your plan and send data to OpenAI. A compromised build or software running with your OS permissions could misuse a session. The local process boundary reduces accidental exposure. It cannot protect against a malicious host. [How storage works and how to disconnect](SECURITY.md).
 
-## What you can build
+## Pick an SDK
 
-| Operation | Behavior |
-| --- | --- |
-| `signIn()` | Browser approval, loopback callback, PKCE, verified identity and granted scopes |
-| `listModels()` | Visible models for the connected account in service order |
-| `chat()` | Stream text and retain completed turns in memory until cleared |
-| `registerTool()` and `run()` | Validate model calls against Zod schemas and return explicit handler results |
-| `signOut()` | Attempt revocation, clear the session and retain local registration metadata |
+| Application | Install from a verified release asset | First example |
+| --- | --- | --- |
+| Python 3.10+ | One platform wheel | [asyncio](sdks/python/README.md) |
+| JavaScript or TypeScript on Node.js 22+ | `agentport-connector-0.2.0.tgz` | [ES modules](sdks/typescript/README.md) |
+| C# on .NET 8+ | `AgentPort.0.2.0.nupkg` | [async and await](sdks/dotnet/README.md) |
 
-The package has no desktop UI. The host supplies the browser handoff, private storage directory, consent UI and tools. Each host uses its own app name and registration. The [Electron adapter](https://github.com/DelureDev/AgentPort/blob/main/src/electron.ts) adds operating-system credential protection when available and uses Chromium networking.
+All three ship the executable for the selected platform. Use Windows x64, macOS 11+ on Apple Silicon, or Linux x64 / ARM64 with glibc 2.35+. End users need only their app's runtime. Python and .NET do not require Node.js. See [installation and platform notes](GUIDE.md#install-the-sdk).
 
-## Try it locally
+## First conversation
 
-The package is unpublished. From a reviewed checkout, with npm 11 and Node.js 24.15 or later in the 24.x line, run the following.
+After the user has reviewed the [data and usage disclosure](INTEGRATION.md) and chosen to connect, a Python application can run the following.
 
-```sh
-npm ci --ignore-scripts
-npm run verify
-npm run release:pack
+```python
+import asyncio
+from agentport import AgentPort
+
+async def main():
+    async with AgentPort("My App") as client:
+        session = await client.get_session()
+        if session["state"] != "connected":
+            session = await client.sign_in()
+        if session.get("warning"):
+            print(session["warning"])
+        if session["state"] == "connected":
+            client.on_text(lambda delta: print(delta, end="", flush=True))
+            await client.chat("Explain a solar eclipse in one sentence.")
+
+asyncio.run(main())
 ```
 
-Verification uses synthetic credentials and responses. The release command writes `agentport-connector-0.1.0.tgz` and `SHA256SUMS` after checking imports in an isolated Node and TypeScript consumer. It does not open a real sign-in or spend model usage. For a downloaded archive, compare its SHA-256 with the digest shown on the trusted GitHub release. Install the verified archive in your project by its local path.
+`chat` keeps completed turns in memory. `run` starts a separate task with the tools you explicitly registered. The host chooses each handler, shows the proposed action and obtains any required approval. There is no built-in access to your documents, shell or clipboard.
 
-```sh
-npm install /path/to/agentport-connector-0.1.0.tgz
-```
+## Limits and release status
 
-## Connect a local application
+Access depends on the selected account, plan, workspace policy, location and model availability. Calls can consume plan allowance and additional credits if enabled. [Review usage settings](https://chatgpt.com/settings/usage). The SDK stops generation after a limit response until the host explicitly resumes it.
 
-This example belongs in a trusted Node process. Pass the host's real app name, an existing private directory, and a function that opens a validated URL in the system browser. Call `signIn` only after the user chooses to connect. With no encryption adapter, only registration metadata persists. Tokens stay in memory.
+Version 0.2.0 is a **private release candidate**. Install reviewed local archives. There is no registry release or automatic binary download. [Verification results](VERIFICATION.md) distinguish offline and OS-backed checks from owner-operated live sign-in. [Version 0.1](reference/) is retained as a regression fixture.
 
-```ts
-import { Connector, profileStorage } from "@agentport/connector";
-
-export function createClient(
-  appName: string,
-  directory: string,
-  openBrowser: (url: string) => Promise<void>,
-) {
-  return new Connector({ appName, storage: profileStorage(directory), openBrowser });
-}
-
-export async function connect(client: Connector) {
-  const session = await client.signIn();
-  if (session.state !== "connected") return { session, models: [] };
-  return { session, models: await client.listModels() };
-}
-```
-
-When the user selects a model and submits a message, pass its `slug` to `client.chat({ model, text, onText })`. [The guide covers streaming, cancellation, safe tools and Electron.](GUIDE.md)
-
-## Before connecting
-
-- Check [plan eligibility and usage controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites). A successful sign-in alone does not grant model access. Review [usage settings](https://chatgpt.com/settings/usage) before testing.
-- Keep one connection per application, user and workspace. Never pool credentials or expose a general-purpose proxy. Review the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
-- Read the [host responsibilities](https://github.com/DelureDev/AgentPort/blob/main/INTEGRATION.md) before distributing an integration. Free access to the plan connection, user control and a clear privacy notice are essential.
-
-## License and support
-
-[MIT](LICENSE) © 2026 DelureDev. See [third-party notices](THIRD_PARTY_NOTICES.md) for runtime dependencies. AgentPort is independently developed and has no affiliation with or endorsement from OpenAI. The license covers this code. Access to OpenAI services is governed separately.
-
-[Report a bug](https://github.com/DelureDev/AgentPort/issues/new/choose) with synthetic data. [Report security issues privately](SECURITY.md#report-a-security-issue).
+AgentPort is an independent project. OpenAI does not operate it. Review [host obligations](INTEGRATION.md) before distributing an integration.

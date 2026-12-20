@@ -1,54 +1,48 @@
-# Verification report
+# AgentPort 0.2.0 verification
 
-AgentPort 0.1.0 was checked locally on Windows 11 x64 with Node.js 24.15.0, npm 11.12.1 and TypeScript 5.9.3. All automated authentication and model responses are synthetic. Test runs use disposable directories.
+Candidate checks on December 20, 2026. **Private draft.** No real sign-in, paid request or user account was used to verify this Rust release. Historical account tests on the 0.1 TypeScript connector do not establish the behavior of 0.2.
+
+## Evidence
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| [Native build](https://github.com/DelureDev/AgentPort/actions/runs/50668677461) | Passed | Commit `2cda5cf`. Four native builds. Each passed 29 Rust unit tests, two real stdio process tests and a separate OS vault round trip with a disposable key. |
+| [SDK and regression jobs](https://github.com/DelureDev/AgentPort/actions/runs/50669151174) | Passed | Commit `b74e10a`. Python, Node and .NET wrappers, plus the historical 73-test suite, package allowlist and Windows Electron integration in isolation. |
+| [Package and install jobs](https://github.com/DelureDev/AgentPort/actions/runs/50669326745) | Passed | Commit `b74e10a`. Same native tree. Six archives, license inventory, binary equality and checksums. Four fresh native installation jobs. |
+| Local Windows | Passed | Rust formatting, release tests, Clippy with warnings denied, native Credential Manager, 15 Python SDK tests, 12 release utilities tests, 10 Node tests and the .NET synthetic harness. Independent package assembly and fresh installs of the CI archives. |
+| Security review | Passed within tested scope | Independent review found secret-filter, refresh-recovery, tool snapshot, stream ordering and shutdown defects. Fixes received regression coverage and a source re-review. Gitleaks 8.30.1 reported no findings in the reviewed release history and three candidate workflow logs. |
+| Dependencies | Passed with maintenance warnings | Cargo Audit 0.23.0 reported zero known vulnerabilities across 362 locked dependencies. Three unmaintained-package notices cover `zbus_names`, `zvariant` and `zvariant_derive`. They are absent from the four release dependency trees. No open GitHub dependency alerts at review. |
+| Live OAuth, catalog, inference and remote revocation | Not run | Reserved for the [owner-operated check](RELEASE.md#owner-operated-check). Requires a supported account, workspace and region. |
+| Public reporting, publisher signatures and registries | Not run | Private candidate. See the [launch checklist](RELEASE.md#before-any-future-public-launch). |
+
+## Native coverage
+
+| Native target | Vault reopened | Python | JS | TypeScript | .NET 8 |
+| --- | --- | --- | --- | --- | --- |
+| Windows x64, MSVC | Credential Manager | Pass | Pass | Pass | Pass |
+| macOS 15 ARM64 | Keychain | Pass | Pass | Pass | Pass |
+| Ubuntu 22.04 x64 | Temporary Secret Service | Pass | Pass | Pass | Pass |
+| Ubuntu 22.04 ARM64 | Temporary Secret Service | Pass | Pass | Pass | Pass |
+
+CI consumers use Python 3.13, Node 24 and .NET SDK 8. Tests do not establish every OS patch level, distribution or runtime minimum. Each isolated consumer verifies a signed-out profile, rejection of model access without a grant, clearing state and releasing the child. No real credentials are supplied. Protocol, model, callback and tool behavior use synthetic fixtures. The package checks confirm architecture and byte identity across all three SDKs.
+
+The SHA-256 digest of the candidate `SHA256SUMS` file is `6b4b9d92d901fb4b398bcde7c2bd2f6b173f2cbb7e485e17d3e9dff55be4870f`. Use a trusted copy of this record. The inventory covers 244 normal dependency packages and uses [pinned supplements](sdks/license-supplements/README.md) for missing upstream archive notices. Security scanning and source review cannot guarantee absence of vulnerabilities.
 
 ## Reproduce the checks
 
-```sh
-npm ci --ignore-scripts
-npm run verify
-npm audit --audit-level=moderate
-npm audit signatures
-```
-
-On Windows, add the following checks. Packaging writes the tested archive and its checksum to the checkout root.
+Use Rust 1.100.1 with rustfmt and Clippy, Python 3.13 with venv, Node.js 24 and .NET SDK 8. Run from the repository root. See [the workflow](.github/workflows/native.yml) for Linux vault setup.
 
 ```sh
-npm --prefix tests/electron ci
-npm run test:electron
-npm --prefix tests/electron audit --audit-level=moderate
-npm --prefix tests/electron audit signatures
-npm run release:pack
-npm run verify:live -- --simulate
+cargo fmt --manifest-path core/Cargo.toml --check
+cargo clippy --manifest-path core/Cargo.toml --release --locked --all-targets -- -D warnings
+cargo test --manifest-path core/Cargo.toml --release --locked
+cargo test --manifest-path core/Cargo.toml --release --locked native_vault_reopens -- --ignored
+npm --prefix sdks/typescript ci --ignore-scripts
+npm --prefix sdks/typescript test
+npm --prefix sdks/typescript audit --audit-level=moderate
+python -m unittest discover -s sdks/python/tests
+python -m unittest discover -s sdks/tests
+dotnet run --project sdks/dotnet/tests/Tests.csproj
 ```
 
-## Local evidence
-
-| Check | Result | Evidence |
-| --- | --- | --- |
-| Clean install, type checking and build | PASS | ESM JavaScript and declarations for five modules. Electron stays outside the core dependency tree. |
-| Node suite | PASS | 73 passed with no failures or skips. Coverage includes OAuth, loopback, signed test identities, rotation, streaming, bounded tools, cancellation, limits and storage. |
-| Packed consumer | PASS | 17 allowlisted files. Checked MIT and notices against all four installed runtime packages, installed the archive in isolation, compiled documentation examples and ran the NodeNext consumer. Both public imports work without Electron installed. Internal subpaths are closed to normal package imports. |
-| Electron 45.8.2 | PASS | Exercised Windows OS protection, isolated memory-only networking, browser URL checks, cookies, headers, form encoding, redirect refusal, SSE, a regional refusal and cancellation against a loopback service. |
-| Synthetic release check | PASS | The packaged connector completed three separate Electron processes. Verified protected restart, catalog, two turns, one bounded tool, cancellation, simulated revocation, signed-out restart and local refusal. |
-| Dependency audit | PASS | No known vulnerabilities reported for either lockfile at review time. Registry signatures verified for 11 core and development packages and 15 Electron test packages, with eight verified attestations in each installation. |
-
-## Independent review
-
-Two read-only `routing_reviewer` agents were requested with `gpt-6.1-sol` at high effort. The runtime confirmed role selection. The model and effort are recorded as requested, with no fallback reported. The lead implemented fixes and reran the checks. The reviews covered credential lifecycle and distribution safety separately. They do not constitute an external security audit.
-
-| Finding | Resolution and regression evidence |
-| --- | --- |
-| Unrelated callback traffic could consume a sign-in attempt | Validate state before claiming the callback. Test unrelated and duplicate traffic with a real loopback listener. |
-| Concurrent sign-out could revoke an old refresh token | Wait for the exchange, revoke the newest known replacement once and clear the session. Test four race points. |
-| Storage or key-service failures after rotation could lead to spent-token reuse | Retire the durable predecessor before submission. Hold the replacement separately until verified and saved. Test recovery, expiry, altered identity and failed writes. |
-| A lost or malformed success could leave the predecessor eligible for retry | Require a fresh sign-in and report uncertainty about remote revocation. Test both outcomes and a separate explicit temporary refusal. |
-| Packaging and privacy disclosures needed verification | Check the package allowlist and dependency notices. Exclude test hosts and fixtures. Keep real sign-in separate and require consent before every model request. |
-
-The focused rotation suite passed all 13 cases on re-review. Packaging and consent handling passed the second read-only review.
-
-## Candidate-specific evidence
-
-Use the [workflow history](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) for the exact tagged commit and the [release assets](https://github.com/DelureDev/AgentPort/releases) for checksums. The [release guide](RELEASE.md) covers ref scanning, asset verification, owner acceptance and settings that depend on visibility. A passing run on a different commit provides no acceptance evidence for a new build.
-
-**Not run in automation** — real sign-in, model use, service-side revocation, account-specific limits or billing. The owner-operated check verifies the provider's revocation acknowledgment and local disconnection. It does not independently replay a revoked token. Live results from an earlier build cannot establish these properties for this package.
+The isolated reference package requires Node.js 24.15+ within the 24.x line. Run `npm --prefix reference/v0.1 ci --ignore-scripts` and `npm --prefix reference/v0.1 run verify`. Windows Electron and synthetic browser checks are specified in [Verify](.github/workflows/verify.yml). Follow the [release procedure](RELEASE.md) for package installation and optional owner testing.

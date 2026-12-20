@@ -1,11 +1,9 @@
 # Contributing to AgentPort
 
-Contributions are accepted under the [MIT license](LICENSE). Coordinate API changes with the maintainer. The scope is a reusable local connector, with an optional Electron adapter.
+Contributions use the [MIT license](LICENSE). Keep the core independent of any desktop framework. Add regression tests for observable changes and run the [verification commands](VERIFICATION.md). Describe the result and list any checks you could not run.
 
-Use Node.js 24.15+ within the 24.x line and npm 11. Run `npm ci --ignore-scripts` and `npm run verify`. For Electron changes, also run `npm --prefix tests/electron ci` and `npm run test:electron` on Windows. See [verification](VERIFICATION.md).
-
-- Keep the core independent of Electron, desktop interfaces and host-specific tools.
-- Add a failing regression test for behavior changes. Use synthetic fixtures, loopback networking and disposable directories. Automated tests must never use live grants, paid requests or user files. The [manual release check](RELEASE.md#owner-operated-check-on-windows) is reserved for the owner.
-- Keep secrets out of logs, fixtures, commits and issue reports. Follow [SECURITY.md](SECURITY.md) for private reports.
-- Document changes to the public API, transmitted data, storage and supported versions. Run Prettier on edited TypeScript and JavaScript.
-- Explain the observable change, the checks you ran and anything still unverified in your pull request.
+- Change the Rust implementation and [protocol](docs/PROTOCOL.md) together. Preserve protocol 1 compatibility or negotiate a new version. Exercise each client through the corresponding SDK tests.
+- Keep request data local to the intended user and app. Never add credential export methods, public listeners, developer-operated relays or implicit paid requests.
+- Use synthetic account data, temporary profiles and local fixtures for automated tests. Only the owner runs the [manual account check](RELEASE.md#owner-operated-check). Never post unredacted logs or login screenshots. Follow the [security policy](SECURITY.md).
+- Update the user guide when changing permissions, tools, storage, supported platforms or installation. Review the dependency lockfile, security advisories and [third-party notices](THIRD_PARTY_NOTICES.md).
+- Keep SDKs free of runtime package dependencies and download hooks. Submit release changes with installed-package tests on all four targets. The [historical regression fixture](reference/) is isolated from release code.

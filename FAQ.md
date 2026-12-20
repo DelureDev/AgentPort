@@ -1,46 +1,59 @@
 # Frequently asked questions
 
-[Overview](README.md) · [Integration guide](GUIDE.md) · [Security](SECURITY.md)
+[Overview](README.md) · [Guide](GUIDE.md) · [Security](SECURITY.md)
 
-## Can AgentPort steal my ChatGPT account?
+## Will you steal my account?
 
-AgentPort does not collect passwords, one-time codes, recovery codes or browser cookies. The browser handles sign-in. The local connector exchanges a one-time authorization code directly with OpenAI. There is no AgentPort account service, analytics endpoint or credential relay in this repository.
+The project has no account collection service. The browser handles your OpenAI login. AgentPort never asks you to paste a password, one-time code, cookie, session token or callback URL. The standard SDK has no method to export tokens.
 
-The connected app does receive sensitive credentials. Its code, browser adapter, storage and network transport are part of the trust boundary. A malicious host can copy credentials or act with the permissions you grant. Inspect the software and its source before connecting. Never send anyone a sign-in URL or your profile directory. [Learn how to disconnect.](SECURITY.md#disconnect-and-recover)
+Approval gives the **local application** useful authority. It can ask OpenAI to use your plan and can send data it has access to. The core can refresh this access. A malicious program running under your OS account could misuse it. Verify the app, publisher, account, requested permissions and source of the binary before granting access. [Review the security model](SECURITY.md).
 
-## Can a developer see my existing ChatGPT conversations?
+## What leaves my computer?
 
-The connector does not import your ChatGPT history, memories, Codex credentials or browser profile. It sends the text, instructions, conversation context and tool data supplied by the host. A host app may implement its own logging, so review that app separately.
+The browser and core communicate with OpenAI. Sign-in exchanges an app name, local installation identifier, permissions and OAuth material. The app can receive session status and an email address. Inference sends model choice, instructions, messages, prior turns or task context and relevant tool definitions and results. The core does not upload documents automatically. A handler you or the host wrote can send file data. Read the host's privacy notice.
 
-## Why does the browser return to 127.0.0.1?
+## Do I need Node.js for my Python or C# project?
 
-An ephemeral listener receives the response on your computer. A matching state and PKCE verifier bind the response to a sign-in attempt. The return page replaces the visible URL using local JavaScript. Keep the original URL private even after it disappears. Check the host application for the final sign-in result.
+No. Python starts a binary included in its wheel. NuGet supplies a native executable for your platform. TypeScript and JavaScript share one Node.js ESM package. A Rust compiler is only needed to build the native runtime from source. There are no package installation hooks that fetch an executable.
 
-## Do I need an API key or a Pro subscription?
+## Can I integrate another language?
 
-No OpenAI API key is required. Eligibility depends on your account, workspace, region and the permissions granted. [Check current plan guidance](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) before purchasing a subscription. An identity-only connection cannot run model requests.
+Yes. Spawn the matching core with private stdin and stdout pipes. Follow [protocol 1](docs/PROTOCOL.md) and enforce the same consent and security rules. The first release includes three SDKs. There is no system service to install or port to configure.
 
-## What counts toward usage?
+## Which plan, workspace and model will work?
 
-The connector has no separate billing service. Model requests use the account's plan when authorized. A single tool run may make up to four model requests. Review [usage settings](https://chatgpt.com/settings/usage), including additional credit spending. The library cannot tell you the exact remaining allowance and never switches to API-key billing.
+The authorization screen and the service decide availability. A paid plan alone cannot guarantee access. License, account, region, individual app settings and workspace policy can each affect the result. A workspace administrator may need to approve plan use by open-source software. Respect that decision. Do not copy credentials between workspaces or try to route around restrictions.
 
-## What if sign-in fails?
+After sign-in, call `listModels` or the corresponding method in your language. Offer returned names in their original order and send the chosen slug. There is no hardcoded model entitlement. [OpenAI's integration documentation](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) describes the model catalog and supported calls.
 
-| Symptom | Next step |
+## Can this cost money?
+
+Requests use the connected user's allowance. Extra credits may be consumed if enabled. A single tool task can make up to four model calls. Check [usage settings](https://chatgpt.com/settings/usage) before authorizing a test. Cancellation cannot reverse usage already incurred.
+
+## Does the app remember conversations?
+
+A client keeps completed chat turns in process memory until you clear them, sign out, switch sessions or close it. A tool task has separate context. AgentPort requests `store: false`. Host logging, browser history and OpenAI's own retention rules are separate. No claim of zero retention is implied.
+
+## How do I disconnect?
+
+Use the host's sign-out button. When the application is unavailable or remote revocation is uncertain, disconnect it in ChatGPT settings. Closing the window alone can leave a protected session ready for next time. See [recovery instructions](SECURITY.md#disconnect-and-recover).
+
+## Troubleshooting
+
+| Symptom or safe code | Action |
 | --- | --- |
-| `invalid_grant` on sign-in | Start a new sign-in. Do not copy or reuse the callback. |
-| `3p_delegated_access_policy_denied` | Check the selected workspace. Ask its administrator to review external app access. |
-| `unsupported_country_region_territory` | Check [supported locations](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories). Contact [OpenAI Support](https://help.openai.com/) if the region appears incorrect. A plan upgrade does not remove regional restrictions. |
-| Browser approval succeeds but the app cannot connect | The app makes separate requests. Check the host's network policy and TLS configuration. Electron hosts can use the provided adapter. |
-| `signed-in-no-plan` | Ask the user whether they want to authorize plan usage. Request consent again only on their action. |
-| `limit` | Review usage before resuming. Repeated sign-ins do not restore allowance. |
+| Browser says to return, app still disconnected | The redirect arrived. Wait for the local exchange and identity verification. Read the app's final state. Never copy the URL into support chat. |
+| `access_denied`, `workspace_denied`, `forbidden` | Review consent and account selection. For a managed workspace, contact its administrator. |
+| `unsupported_region` | The service refused the request for this region. Consult OpenAI support if it appears incorrect. |
+| `signed-in-no-plan`, `plan_required` | Identity succeeded without a usable plan grant. Check eligibility and request consent only when the user asks. |
+| `reauth-required`, `reauth_required`, `unauthorized` | Reconnect in the browser. Do not replay old tokens. |
+| `invalid_client`, `invalid_identity` | Check installation integrity and system time. Start a fresh profile if the registration is no longer valid. |
+| `profile_locked`, `busy` | Close the other owner of this profile or wait for the in-flight call. |
+| `storage` or a persistence warning | Unlock the OS vault. A new profile can run in memory. An unreadable protected session fails closed. |
+| `limit` | Stop requests and review usage. After recovery, explicitly resume. |
+| `temporary`, `timeout`, `network`, `interrupted` | Check connectivity and proxy policy. Review any side effects before a manual retry. |
+| `sensitive_input` | Remove credentials from prompts, instructions, tool metadata or outputs. |
+| `arguments`, `invalid_params`, `tool_failed`, `budget` | Check schemas, timeouts, JSON values, handler approvals and [execution limits](docs/PROTOCOL.md). |
+| `core_unavailable` | Check the package digest, target architecture, executable permissions and endpoint security policy. Reinstall a trusted package. |
 
-For troubleshooting, share a sanitized error code, HTTP status, connector version and operating system. Never include a sign-in screenshot, real tokens, private messages or a network trace.
-
-## Can I share one login between apps or users?
-
-Use separate registrations and private storage. Do not share tokens, pool subscriptions or expose a general-purpose API gateway. Read the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) before integrating.
-
-## Why are there no desktop apps or installation binaries?
-
-This repository distributes a connector for developers. The [integration guide](GUIDE.md) covers both plain Node and Electron. Automated tests use simulated services. Only the optional [owner-operated release check](https://github.com/DelureDev/AgentPort/blob/main/RELEASE.md#owner-operated-check-on-windows) uses a real account.
+For a support report include only the release version, platform, SDK, safe code and synthetic reproduction steps. [Report security issues privately](SECURITY.md#report-a-security-issue).

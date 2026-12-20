@@ -1,24 +1,17 @@
-# AgentPort 0.1.0
+# Changelog
 
-First release of the standalone TypeScript connector for user-controlled Node.js applications.
+## 0.2.0
 
-- Connect through a system browser with PKCE and a local callback. Keep each account registration separate.
-- List eligible models, stream conversations and cancel requests. Register typed local tools with input validation and execution limits.
-- Use memory-only credentials by default or opt into the Electron main-process adapter with protected storage and isolated networking.
-- Recover from interrupted token rotation, reject unrelated callbacks and surface uncertainty when revocation cannot be confirmed.
+AgentPort now ships a local Rust runtime with SDKs for Python, JavaScript/TypeScript and C#.
 
-## Installation
+- Added native packages for Windows x64, macOS ARM64 and glibc Linux x64/ARM64. Installation needs no separate runtime download.
+- Moved browser OAuth, identity verification, token rotation, session storage and model requests into a child process. Added a versioned [JSON-RPC protocol](docs/PROTOCOL.md).
+- Added per-profile locking, encrypted local sessions with OS-protected keys and explicit warnings for memory-only use and uncertain revocation.
+- Added ordered streaming, cancellation, model discovery, in-memory chat, separate tool runs, strict JSON Schema checks and limits on calls and output.
+- Added native vault tests, isolated package installation checks, platform and binary verification, and dependency notices covering all four targets.
 
-Use Node.js 24.15+ within the 24.x line and npm 11. Compare the attached package digest with `SHA256SUMS` and the trusted GitHub release digest before installing.
+**Migration is required.** The 0.1 TypeScript API, Electron adapter and saved sessions are not interchangeable with 0.2. Use a fresh registration. See the [upgrade guide](GUIDE.md#upgrade-from-01).
 
-```sh
-npm install ./agentport-connector-0.1.0.tgz
-```
+## 0.1.0
 
-The archive contains ESM, TypeScript declarations, documentation and license notices. npm resolves the four pinned runtime dependencies. The Electron adapter uses Electron supplied by your host. No npm registry publication is required.
-
-## Limits
-
-Service availability depends on your account, workspace, plan and location. Usage can consume plan allowance or extra credits. The host supplies consent, account selection and tool authorization. The Electron adapter has been exercised on Windows. The connector has no cross-process profile lock.
-
-Read the [guide](https://github.com/DelureDev/AgentPort/blob/v0.1.0/GUIDE.md), [trust boundaries](https://github.com/DelureDev/AgentPort/blob/v0.1.0/SECURITY.md) and [verification report](https://github.com/DelureDev/AgentPort/blob/v0.1.0/VERIFICATION.md). Licensed under MIT. This independent project is unaffiliated with OpenAI.
+The first [TypeScript-only release](https://github.com/DelureDev/AgentPort/tree/v0.1.0) provided browser sign-in, model discovery, streaming chat and typed tools for local Node applications. Its original implementation is retained in the [regression fixture](reference/).

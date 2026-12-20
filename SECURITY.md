@@ -10,50 +10,39 @@ Never post vulnerabilities, exploit details, credentials or private data in publ
 2. If the button is unavailable, create an empty **private** GitHub repository with a neutral name such as `agentport-contact`. Invite only the maintainer [@DelureDev](https://github.com/DelureDev). Wait for acceptance, verify the account and repository visibility, then open a **private** issue there. Keep the invitation and repository description free of sensitive details. Do not send binaries or grant access to existing projects.
 3. Include the affected version, operating system, impact, expected behavior and redacted steps using synthetic data. Never include a real profile, screenshot, callback URL or token. If you have already disclosed a credential, follow the recovery instructions below.
 
-Reports should target the latest 0.1.x release or main. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Reports should target the latest 0.2.x release or main. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 ## Trust boundaries
 
-The user's browser, the host process, dependencies, storage and network adapters must be trustworthy. A hostile host can observe authorization requests and tokens. JavaScript private fields reduce accidental serialization. They do not isolate the connector from other code executing in that process.
+The user trusts the installed host app, the local Rust core, the browser, the OS account and their update channels. The SDK talks to one child process through private pipes. There is no AgentPort account server, developer key or telemetry endpoint. The only listener belongs to an active sign-in and binds an ephemeral IPv4 loopback port.
 
-| Boundary | What the connector does | What the host must do |
-| --- | --- | --- |
-| Authorization | Requests the app's own registration and opens the OpenAI OAuth URL through a host callback. Verifies state, S256 PKCE flow, nonce, issuer, signature, audience, subject and expiration. | Show the real app name, privacy information and requested permissions. Start from an explicit user action in a trusted process. Never collect passwords or manually pasted codes. |
-| Callback | Binds a temporary listener to IPv4 loopback on a random port. Checks the request method, host and path. Returns a non-cacheable page without reflecting the code. | Never log URLs, query strings or browser history. The browser may retain the original URL. |
-| Session | Separates identity from plan permission. Keeps access and refresh tokens out of the public session and discards raw ID tokens after verification. | Limit who can call the connector. Never pass the connector, storage records, transport or browser adapter across renderer IPC. Treat the optional session email as personal data. |
-| Model requests | Uses HTTPS, rejects redirects and sends `store: false`. Sends the host's input, instructions, prior turns and eligible tool definitions or outputs. | Ask for consent before transmitting data, redact secrets and restrict tooling. `store: false` alone does not establish a general retention policy. |
-| Tool calls | Accepts registered handlers, validates completed calls and enforces per-run budgets. Treats streamed text as text. | Treat model output as untrusted. Enforce authorization in code, minimize outputs, support cancellation and obtain approval before side effects. |
+The core owns OAuth credentials. SDK methods never return a verifier, callback URL, ID token, access token or refresh token. A session can disclose the user's email address. Treat prompts, deltas, tool data and the profile identifier as sensitive. Never record pipe traffic, browser URLs, authorization headers, full service errors or private data in analytics and crash reports.
 
-### Storage
+**A child process is not a security sandbox.** A hostile host can replace an executable, call methods on the user's behalf, access local resources or misuse results. App names and profiles separate registrations for cooperating applications. They do not authenticate a local caller. Other software running with the same OS privileges may be able to access files, the credential store, memory or browser data. Verify the app and distributor before authorizing it. Run under a dedicated OS account when stronger isolation is required.
 
-`profileStorage(directory)` keeps tokens in memory and writes only registration metadata to `registration.json`. This metadata includes the host ID and, when available, a client ID and subject. These values may be identifying. They cannot authorize model requests. Never commit or share the directory.
+## Authentication and storage
 
-With a trusted encryption adapter, `session.bin` holds the encrypted session. File replacement uses a temporary file with restrictive creation permissions. The host must create an application-owned directory, restrict Windows ACLs or POSIX permissions, and prevent concurrent writers. Do not use shared, cloud-synced or untrusted directories. Encryption does not protect against a compromised operating-system account.
+- Sign-in opens the system browser at `https://auth.openai.com`. The core uses per-attempt state, nonce and S256 PKCE, validates the callback host and path and checks signed identity claims. Browser completion is provisional until the token exchange and verification finish.
+- The core sends credentials through its configured HTTPS calls to OpenAI. Automatic HTTP redirects are disabled. Trust the machine's certificate roots, proxy configuration and browser. Network inspection software on managed devices may see traffic. Model requests use `https://api.openai.com/v1`.
+- A per-profile random key protects the AES-256-GCM record. The key is held by Windows Credential Manager, macOS Keychain or Linux Secret Service. The record lives under the OS local data directory at `AgentPort/oauth/<profile digest>/session.enc`. Do not copy, sync or share that directory. A file lock excludes concurrent owners.
+- Fresh sessions can fall back to memory with a warning when the vault is unavailable. An existing protected record that cannot be opened fails closed. A storage failure can require sign-in again. Refresh rotation retires the old grant before sending a request. Pending replacements cannot authorize inference until verified.
+- Sign-out removes the local grant first and attempts revocation when a refresh token is available. The installation registration, account binding, protected key, directory and lock file may remain. Closing a client ends the process and clears in-memory conversation state. It preserves any saved grant.
 
-The optional Electron adapter uses `safeStorage` when protected storage is available and rejects the Linux `basic_text` backend. During an outage, opening the app alone leaves an older protected file intact. A new login, invalidation or logout in memory-only mode supersedes that file. A disk failure can prevent durable cleanup. Treat storage errors as a reason to stop, repair the store and confirm remote revocation.
+See the [authentication implementation notes](docs/AUTH.md) and [host responsibilities](INTEGRATION.md).
 
-### Refresh and recovery
+## Tool and data safety
 
-Before exchanging a refresh token, protected storage marks the old grant unusable. A received replacement can be held as an encrypted pending record, including its ID token when supplied. Verification and a successful save are required before use. A temporary key-service or write failure can be retried without resubmitting a spent token. A lost response or unreadable success requires fresh consent and a check of connected apps in ChatGPT. An explicit temporary refusal allows a retry.
+The core applies schema validation, bounded tool rounds and call counts, output size checks and a filter for common secret patterns. This filter cannot recognize every credential, private fact, encoded secret or file. The host must limit data before calling the SDK. Use a fixed set of narrow, permission-checked tools. Never execute arbitrary model text. Require explicit user confirmation for consequential actions and show the actual destination and payload. Treat streamed text as untrusted display data.
 
-Sign-out waits for an in-flight rotation and attempts to revoke the latest known refresh token. A warning means the host must explain the situation to the user. Local deletion cannot prove revocation. A malicious storage implementation can read everything it receives, including pending credentials.
-
-### Network
-
-The connector contacts `auth.openai.com` for authorization, token exchange, keys and revocation. Catalog and inference use `api.openai.com/v1/models` and `api.openai.com/v1/responses`. It has no project-controlled relay or telemetry. A custom `fetch` implementation can see sensitive bodies and headers. Do not instrument it with request logging.
-
-The Electron adapter uses an isolated, memory-only Chromium network session. It restricts destinations, omits cookies, accepts explicit bearer headers only for the API origin and rejects redirects. It honors system network policy and standard TLS checks. A network with a trusted inspection certificate can potentially inspect HTTPS traffic. Networks requiring interactive proxy credentials may fail.
-
-### Limits
-
-Pattern checks reject some recognizable credentials in text, instructions, tool metadata and results. They cannot detect arbitrary secrets. The host must validate all input and authorize tool arguments independently. Completed model output, HTML, URLs and tool arguments are untrusted. A timeout does not reverse a side effect. Avoid running shell commands or writing files directly from model output.
+`store: false` is an inference request option. It does not specify the host's data retention or guarantee that no provider logs exist. Review the [privacy checklist](INTEGRATION.md) for every consuming app.
 
 ## Disconnect and recover
 
-1. Stop model requests and call `await client.signOut()`. This attempts remote revocation and clears the local session while retaining registration metadata. Surface any warning.
-2. If you suspect a leak or revocation is uncertain, disconnect the application in ChatGPT settings from a trusted device. Check usage and credit settings. Contact [OpenAI Support](https://help.openai.com/) about unexpected access or charges.
-3. If an actual password or recovery factor was shared, secure the affected account through its identity provider. Removing a local app or deleting a file does not establish that remote access was revoked.
+1. Stop model use. If the application is trustworthy, sign out and inspect its warning. A local success can coexist with an unconfirmed remote revocation.
+2. In ChatGPT settings, find the connection for the relevant app and disconnect it. Use a trusted device if you suspect compromise. Review [usage and credit settings](https://chatgpt.com/settings/usage).
+3. If you disclosed login credentials or suspect account takeover, use [OpenAI support](https://help.openai.com/) and the account's security controls. Do not reuse the affected profile or send it to a maintainer.
+4. Reinstall a trusted build and connect only after resolving the cause. Report the incident privately with redacted information.
 
-## Evidence
+## Distribution
 
-Review [the implementation](https://github.com/DelureDev/AgentPort/tree/main/src), [synthetic security tests](https://github.com/DelureDev/AgentPort/blob/main/tests/security.test.ts) and [verification report](https://github.com/DelureDev/AgentPort/blob/main/VERIFICATION.md). These checks cover known failure modes. They are not an independent security audit or a guarantee about software built by third parties.
+Release archives have SHA-256 digests and include the MIT license and dependency notices. Verify digests through a trusted channel. The native binaries have no publisher signature or Apple notarization. Signing the consuming app, preserving native file permissions and protecting its update chain are distributor responsibilities. There is no guarantee of immunity from credential theft or other attacks.

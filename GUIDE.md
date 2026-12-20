@@ -1,143 +1,110 @@
-# Integration guide
+# Integrate AgentPort
 
-[Overview](README.md) · [FAQ](FAQ.md) · [Security](SECURITY.md)
+[Overview](README.md) · [FAQ](FAQ.md) · [Host checklist](INTEGRATION.md) · [Security](SECURITY.md)
 
-## Create one connection per profile
+## Install the SDK
 
-Use Node.js 24.15+ in the 24.x line and ESM. The package includes TypeScript declarations. TypeScript hosts should provide the matching `@types/node`. The [README](README.md#try-it-locally) covers building and installing the archive.
+Use a trusted copy of the [release assets](https://github.com/DelureDev/AgentPort/releases) or build them with the [release instructions](RELEASE.md). The examples assume the relevant archives are in `out/packages`. Verify each file against the SHA-256 digest on the trusted release. A checksum downloaded from the same untrusted source as an archive offers no independent authentication.
 
-Create a `Connector` in a trusted process. Reuse it across requests for one app, one user and one workspace. Protect the profile directory with user-only permissions. Never share a profile across running processes. Serialize sign-in, model requests and sign-out. The connector does not provide an interprocess lock.
+| System and runtime architecture | Python wheel suffix | Protected storage |
+| --- | --- | --- |
+| Windows x64 | `win_amd64` | Credential Manager |
+| macOS 11+ ARM64 | `macosx_11_0_arm64` | Keychain |
+| Linux glibc 2.35+ x64 | `manylinux_2_35_x86_64` | Secret Service |
+| Linux glibc 2.35+ ARM64 | `manylinux_2_35_aarch64` | Secret Service |
 
-```ts
-import { mkdir } from "node:fs/promises";
-import { Connector, profileStorage } from "@agentport/connector";
+Use a native runtime on a supported desktop with a system browser. macOS Intel, Windows ARM64, 32-bit processes, Alpine/musl, mobile, browsers and serverless platforms are outside this release. The OS version must also support the chosen language runtime. Linux persistence requires an unlocked Secret Service session. Platform policy may require signed software. These builds do not carry a publisher code signature or Apple notarization. Follow your OS policy.
 
-export async function createLocalClient(
-  appName: string,
-  privateDir: string,
-  launchInSystemBrowser: (url: string) => Promise<void>,
-) {
-  await mkdir(privateDir, { recursive: true, mode: 0o700 });
-  return new Connector({
-    appName,
-    storage: profileStorage(privateDir),
-    async openBrowser(url) {
-      const target = new URL(url);
-      if (target.origin !== "https://auth.openai.com" ||
-          target.pathname !== "/api/accounts/authorize" ||
-          target.username || target.password || target.hash) {
-        throw new Error("Unexpected sign-in URL");
-      }
-      await launchInSystemBrowser(target.href);
-    },
-  });
+### Python
+
+```sh
+python -m pip install --no-index --find-links ./out/packages agentport==0.2.0
+```
+
+Run the [complete Python example](README.md#first-conversation). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
+
+### JavaScript and TypeScript
+
+```sh
+npm install --ignore-scripts ./out/packages/agentport-connector-0.2.0.tgz
+```
+
+Use a Node 22+ ES module. TypeScript users get declarations from the same archive. In Electron, keep the SDK in a trusted main process and ship the executable outside ASAR. Do not expose a generic IPC bridge to web content.
+
+```js
+import { AgentPort } from "@agentport/connector";
+
+const client = new AgentPort("My App");
+try {
+  let session = await client.getSession();
+  if (session.state !== "connected") session = await client.signIn();
+  if (session.warning) console.warn(session.warning);
+  if (session.state === "connected") {
+    await client.chat("Hello!", {
+      onText: text => process.stdout.write(text),
+      signal: AbortSignal.timeout(60000),
+    });
+  }
+} finally {
+  await client.close();
 }
 ```
 
-Use the host's platform URL-opening API. Never interpolate a URL into a shell command, print it, or send it to a renderer. The default Node transport uses the runtime's `fetch`. If a custom transport is required, it receives sensitive request bodies and headers. Use only a trusted implementation that preserves HTTPS verification, rejects redirects, supports cancellation and streams response bodies.
+### C# and .NET
 
-## Sign in and select a model
+From a .NET 8+ project, adjust the source path to point to the directory containing the NuGet archive.
 
-Explain the personal data, plan permissions, storage and usage charges before the user connects. Provide a clear way to cancel. A request to sign in opens the user's browser and temporarily listens on IPv4 loopback for up to three minutes by default. Never ask the user to paste a callback.
+```sh
+dotnet add package AgentPort --version 0.2.0 --source ./out/packages
+```
 
-```ts
-import type { Connector } from "@agentport/connector";
+```csharp
+using AgentPort;
 
-export async function signIn(client: Connector, signal: AbortSignal) {
-  const session = await client.signIn(signal);
-  if (session.state !== "connected") return { session, models: [] };
-  const models = await client.listModels(signal);
-  return { session, models };
+await using var client = new AgentPortClient("My App");
+var session = await client.GetSessionAsync();
+if (session?["state"]?.GetValue<string>() != "connected")
+    session = await client.SignInAsync();
+if (session?["warning"] is { } warning)
+    Console.Error.WriteLine(warning.GetValue<string>());
+if (session?["state"]?.GetValue<string>() == "connected")
+{
+    client.OnText += Console.Write;
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+    await client.ChatAsync("Hello!", cancellationToken: cancellation.Token);
 }
 ```
 
-Use a separate profile when switching accounts. On startup read `await client.getSession()` without automatically opening the browser. Display `session.warning` if present. Recovery may need a request for signing keys to finish verifying a pending token rotation. If the outcome is uncertain, check [refresh and recovery](SECURITY.md#refresh-and-recovery). Model requests require the granted `chatgpt.tokens.use.direct` scope. The model catalog and allowed capabilities may vary. Let the user select an entry and send its `slug`.
+The NuGet package supplies RID-specific native assets. Use normal directory deployment with the executable and library on disk. Single-file and Native AOT publishing are unverified. Keep native assets executable and restrict write access to trusted installers.
 
-| Session state | Host action |
-| --- | --- |
-| `signed-out` | Offer sign-in |
-| `signed-in-no-plan` | Explain that model access is disabled. Offer another consent request through `signIn()` on user action |
-| `connected` | Load the catalog, handle refresh or authorization errors, and enable user-initiated requests |
-| `reauth-required` | Explain the expired or revoked session and offer a fresh sign-in |
+## Manage a connection
 
-## Stream a conversation
-
-```ts
-import type { Connector } from "@agentport/connector";
-
-export function ask(
-  client: Connector,
-  model: string,
-  text: string,
-  signal: AbortSignal,
-  renderText: (chunk: string) => void,
-) {
-  return client.chat({ model, text, signal, onText: renderText });
-}
-```
-
-The promise resolves to the complete answer. Avoid appending it to an already rendered stream. Treat every fragment as untrusted text. Render it as plain text or sanitize any markup. Abort the signal to stop. Only completed turns enter local history. `client.clear()` resets it while idle. Prior turns are resent on later messages, so clear history at privacy boundaries and before a conversation grows too large.
+1. Use your actual app name and a stable, opaque local profile ID. The default profile is `default`. A profile holds one registration and one verified identity. Use separate profiles for separate accounts. Run one client at a time for a profile.
+2. Start with the session query. Show the account and any warning. Ask the user before invoking browser sign-in. A successful browser redirect only indicates that the callback arrived. Check the returned state in the app.
+3. Enable model use only for `connected`. Offer sign-in for `signed-out` or `reauth-required`. For `signed-in-no-plan`, explain the missing permission and offer a user-initiated consent retry.
+4. List models for the connected account. Use a returned `slug` or omit `model` to select the first visible model. Do not assume a particular model or workspace is available.
+5. Serialize operations. Cancellation and sign-out can interrupt an active turn. Wait for in-flight work to settle. Refrain from automatic retries, especially after tool execution. Handle the [safe error codes](FAQ.md#troubleshooting).
+6. Call `clear` to forget conversation history. Closing releases the profile lock while preserving any protected registration. Invoke `sign_out`, `signOut` or `SignOutAsync` to retire the local grant and request revocation. Check warnings and offer [manual disconnection](SECURITY.md#disconnect-and-recover).
 
 ## Add a read-only tool
 
-Install a matching Zod 4 version in your host if you use schemas directly. This example exposes one bounded calculation. The model can ask for it only during `run()`. Register tools once, before running a request.
+`run` exposes registered tools for that request only. It starts with an empty task context and leaves chat history unchanged. Use strict object schemas with every property in `required`. Express optional values as nullable fields. Schema references and extra properties are rejected. Tool outputs must be JSON values. Keep them small and free of private information.
 
-```ts
-import { z } from "zod";
-import type { Connector } from "@agentport/connector";
+```python
+def get_stock(args):
+    return {"quantity": {"pencil": 12, "pen": 4}[args["item"]]}
 
-export function registerConversion(client: Connector) {
-  client.registerTool(
-    "minutes_to_seconds",
-    "Convert a duration from whole minutes to seconds.",
-    z.strictObject({ minutes: z.number().int().min(0).max(1440) }),
-    ({ minutes }) => ({ seconds: minutes * 60 }),
-  );
-}
-
-export function convert(client: Connector, model: string, signal: AbortSignal) {
-  return client.run({
-    model, text: "Use the conversion tool to convert 12 minutes to seconds.",
-    signal,
-    onTool({ name, phase }) { console.info(name, phase); },
-  });
-}
+client.register_tool("get_stock", "Look up sample inventory", {
+    "type": "object",
+    "properties": {"item": {"type": "string", "enum": ["pencil", "pen"]}},
+    "required": ["item"],
+    "additionalProperties": False,
+}, get_stock)
+reply = await client.run("Use get_stock to check the pencil quantity.")
 ```
 
-`run()` starts with fresh context. It may make up to four model requests and accepts up to 16 tool calls in total. Serialized tool results have a combined 1 MiB budget. Each model stream is limited to 8 MiB. A handler receives validated arguments and `{ round, signal }`. Return JSON-serializable, non-sensitive data. Treat model output as untrusted. Authorize every action inside the handler, enforce resource boundaries, and require separate human approval before making changes. Cancelling an operation cannot undo a running handler's side effects.
+See [Node](sdks/typescript/README.md) and [.NET](sdks/dotnet/README.md) for the corresponding registrations. A model request is untrusted input. Never give the model a generic shell or arbitrary file access. Check authorization and obtain confirmation inside the handler before a consequential action. Cancellation cannot undo side effects.
 
-## Use Electron when appropriate
+## Upgrade from 0.1
 
-The optional adapter runs in the main process. It takes the host's Electron objects and does not install Electron in Node consumers. It was tested with Electron 45 on Windows. Set up a private profile directory and a single-instance lock before opening the connector. Keep Node integration disabled in the renderer and expose only a narrow, validated IPC interface.
-
-```ts
-import { app, safeStorage, session, shell } from "electron";
-import { join } from "node:path";
-import { Connector } from "@agentport/connector";
-import { electronOptions } from "@agentport/connector/electron";
-
-await app.whenReady();
-const options = await electronOptions(
-  { safeStorage, session, shell },
-  app.getName(),
-  join(app.getPath("userData"), "agentport"),
-);
-const client = new Connector(options);
-```
-
-The adapter creates a separate in-memory network session, omits cookies and uses system network policy. It keeps tokens in memory when protected storage is unavailable. See the [storage and network boundaries](SECURITY.md).
-
-## Handle errors and disconnect
-
-Catch `AuthError` and `ConnectorError`. Branch on `error.code` and use the numeric `status` when present. Do not log full exceptions, authentication URLs, service bodies or credentials. Default deadlines are 30 seconds for the catalog and 120 seconds for a turn. A turn accepts `timeoutMs`.
-
-| Error code | Action |
-| --- | --- |
-| `plan_required`, `reauth_required`, `unauthorized` | Recheck the session and let the user reconnect |
-| `forbidden` | Check account, region and workspace policy |
-| `limit` | Pause. Show [usage settings](https://chatgpt.com/settings/usage). Call `client.resumeAfterLimit()` only when the user is ready to try again |
-| `sensitive_input` | Remove secrets from prompts, instructions or tool data |
-| `arguments`, `unknown_tool`, `duplicate`, `budget`, `tool_output` | Stop the operation and review the tool contract |
-| `cancelled`, `timeout`, `interrupted`, `incomplete` | Discard incomplete output. Do not replay actions automatically |
-
-Use `await client.signOut()` to attempt revocation and clear the local session. Display any warning. Registration metadata is retained for the same account. If storage fails, stop using that profile until it is repaired. Disconnect the integration in ChatGPT settings if remote revocation was not confirmed.
+Replace the TypeScript-only `Connector` and storage adapter with the SDK's `AgentPort` client. The native process now owns browser handoff and persistence. Replace Zod tool definitions with JSON Schema and pass explicit handlers. Create fresh profiles. Never copy old credentials into the SDK. Disconnect any unused registration separately. See the [API map and protocol](docs/PROTOCOL.md).

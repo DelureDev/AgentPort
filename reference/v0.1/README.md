@@ -4,7 +4,7 @@ A TypeScript library for local Node.js apps that use **Sign in with ChatGPT**. L
 
 [MIT](LICENSE) · Node.js 24.15+ (24.x) · ESM · TypeScript declarations · Optional Electron adapter
 
-[Integration guide](GUIDE.md) · [FAQ](FAQ.md) · [Security](SECURITY.md) · [Verification](https://github.com/DelureDev/AgentPort/blob/main/VERIFICATION.md) · [Release guide](https://github.com/DelureDev/AgentPort/blob/main/RELEASE.md)
+[Integration guide](GUIDE.md) · [FAQ](FAQ.md) · [Security](SECURITY.md) · [Verification](https://github.com/DelureDev/AgentPort/blob/v0.1.0/VERIFICATION.md) · [Release guide](https://github.com/DelureDev/AgentPort/blob/v0.1.0/RELEASE.md)
 
 ## Can this steal my ChatGPT account?
 
@@ -22,7 +22,7 @@ The app you connect receives sensitive OAuth credentials. With permission it can
 | `registerTool()` and `run()` | Validate model calls against Zod schemas and return explicit handler results |
 | `signOut()` | Attempt revocation, clear the session and retain local registration metadata |
 
-The package has no desktop UI. The host supplies the browser handoff, private storage directory, consent UI and tools. Each host uses its own app name and registration. The [Electron adapter](https://github.com/DelureDev/AgentPort/blob/main/src/electron.ts) adds operating-system credential protection when available and uses Chromium networking.
+The package has no desktop UI. The host supplies the browser handoff, private storage directory, consent UI and tools. Each host uses its own app name and registration. The [Electron adapter](https://github.com/DelureDev/AgentPort/blob/v0.1.0/src/electron.ts) adds operating-system credential protection when available and uses Chromium networking.
 
 ## Try it locally
 
@@ -68,7 +68,7 @@ When the user selects a model and submits a message, pass its `slug` to `client.
 
 - Check [plan eligibility and usage controls](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites). A successful sign-in alone does not grant model access. Review [usage settings](https://chatgpt.com/settings/usage) before testing.
 - Keep one connection per application, user and workspace. Never pool credentials or expose a general-purpose proxy. Review the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
-- Read the [host responsibilities](https://github.com/DelureDev/AgentPort/blob/main/INTEGRATION.md) before distributing an integration. Free access to the plan connection, user control and a clear privacy notice are essential.
+- Read the [host responsibilities](https://github.com/DelureDev/AgentPort/blob/v0.1.0/INTEGRATION.md) before distributing an integration. Free access to the plan connection, user control and a clear privacy notice are essential.
 
 ## License and support
 

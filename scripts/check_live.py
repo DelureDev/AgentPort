@@ -1,0 +1,172 @@
+"""Check a verified release wheel. Only interactive confirmation can start OAuth or inference."""
+import argparse
+import asyncio
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "AgentPort release check"
+
+
+def confirm(word, description):
+    print(description, flush=True)
+    return sys.stdin.isatty() and input(f"Type {word} to proceed, or press Enter to skip: ").strip() == word
+
+
+async def exercise(offline):
+    from agentport import AgentPort, AgentPortError
+    profile = "manual-" + uuid.uuid4().hex
+    client = AgentPort(APP, profile=profile)
+    connected = False
+    try:
+        if (await client.get_session())["state"] != "signed-out":
+            raise RuntimeError("fresh_profile")
+        try:
+            await client.list_models()
+        except AgentPortError as error:
+            if error.code != "reauth_required":
+                raise
+        else:
+            raise RuntimeError("unexpected_access")
+        print("PASS signed-out startup and model access check.")
+        if offline:
+            async def denied(awaitable, expected):
+                try:
+                    await awaitable
+                except AgentPortError as error:
+                    if error.code == expected:
+                        return
+                    raise
+                raise RuntimeError("unexpected_access")
+            async with AgentPort(APP, profile=profile) as other:
+                await denied(other.get_session(), "profile_locked")
+            await denied(client.chat("access_token=synthetic", model="offline"), "sensitive_input")
+            await denied(client.chat("Hello", model="offline", timeout_ms=0), "invalid_params")
+            client.register_tool("schema_test", "Local schema check",
+                                 {"type": "object", "$ref": "#"}, lambda _: None)
+            await denied(client.run("Test", model="offline"), "invalid_params")
+            await client.clear()
+            await client.resume_after_limit()
+            print("PASS profile exclusion, sensitive input, invalid timeouts and schema restrictions.")
+            return
+        if not confirm("CONNECT", "Continue with ChatGPT in your browser at https://auth.openai.com.\n"
+                       "Check the name 'AgentPort release check'. This local test requests identity, email,\n"
+                       "ongoing access and permission to use your ChatGPT plan. It stores a protected local\n"
+                       "session when available and signs out at the end. Never paste passwords or links here.\n"
+                       "Read SECURITY.md and review usage settings at https://chatgpt.com/settings/usage."):
+            print("SKIP sign-in and inference.")
+            return
+        connected = True
+        session = await client.sign_in()
+        if session["state"] != "connected":
+            raise RuntimeError("plan_required")
+        print("PASS delegated plan permission.")
+        if session.get("warning"):
+            print("WARNING", session["warning"])
+            print("SKIP persistence check.")
+        else:
+            await client.close()
+            client = AgentPort(APP, profile=profile)
+            if (await client.get_session())["state"] != "connected":
+                raise RuntimeError("session_reopen")
+            print("PASS reopened session in another core process.")
+        models = await client.list_models()
+        print("PASS model catalog. Visible models:", len(models))
+        if not confirm("TEST", "Send two short arithmetic prompts and a read-only local tool exercise to OpenAI.\n"
+                       "Uses the first listed model. Up to six generation requests can consume your plan\n"
+                       "and extra credits if enabled. No personal files or application data are used."):
+            print("SKIP generation.")
+            return
+        chosen = models[0]["slug"]
+        deltas = []
+        client.on_text(deltas.append)
+        first = await client.chat("Remember the number 37. Reply with just 37.", model=chosen)
+        if "37" not in first or not deltas:
+            raise RuntimeError("stream")
+        second = await client.chat("Add 5 to the number I asked you to remember. Return only the result.", model=chosen)
+        if "42" not in second:
+            raise RuntimeError("conversation")
+        print("PASS streamed responses and conversation memory.")
+        await client.clear()
+        calls = []
+        def lookup(_):
+            calls.append(True)
+            return {"value": 173}
+        client.register_tool("lookup_sample", "Read the sample value", {
+            "type": "object", "properties": {}, "required": [], "additionalProperties": False
+        }, lookup)
+        answer = await client.run("Use the local lookup_sample function once, then return just its value.", model=chosen)
+        if len(calls) != 1 or "173" not in answer:
+            raise RuntimeError("tool_behavior")
+        print("PASS tool dispatch and follow-up.")
+    finally:
+        try:
+            if connected:
+                try:
+                    state = await client.sign_out()
+                    if state.get("warning"):
+                        print("WARNING", state["warning"])
+                    if state["state"] != "signed-out":
+                        raise RuntimeError("sign_out")
+                    print("PASS local sign-out.")
+                except BaseException:
+                    print("Sign-out could not be confirmed. Disconnect AgentPort release check in ChatGPT settings.")
+                    raise
+        finally:
+            await client.close()
+    async with AgentPort(APP, profile=profile) as fresh:
+        if (await fresh.get_session())["state"] != "signed-out":
+            raise RuntimeError("persisted_sign_out")
+        print("PASS signed-out state after restart.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--packages", type=Path, default=ROOT / "out/packages")
+    parser.add_argument("--offline", "--simulate", action="store_true")
+    parser.add_argument("--installed", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.installed:
+        from agentport import AgentPortError
+        try:
+            asyncio.run(exercise(args.offline))
+        except AgentPortError as error:
+            print("STOP", error.code, "See FAQ.md.")
+            return 1
+        except RuntimeError as error:
+            if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
+                              "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out"}:
+                print("CHECK", str(error))
+            else:
+                print("STOP local runtime error.")
+            return 1
+        except (KeyboardInterrupt, EOFError):
+            return 130
+        except Exception:
+            print("STOP unexpected failure. No account data printed.")
+            return 1
+        return 0
+    sys.path.insert(0, str(ROOT / "sdks"))
+    from verify_install import host_target
+    wheel = args.packages.resolve() / f"agentport-0.2.0-py3-none-{host_target()}.whl"
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    lines = (wheel.parent / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+    if [line for line in lines if line.endswith("  " + wheel.name)] != [f"{digest}  {wheel.name}"]:
+        raise SystemExit("Package checksum mismatch.")
+    with tempfile.TemporaryDirectory(prefix="agentport-manual-") as directory:
+        root = Path(directory)
+        subprocess.run([sys.executable, "-I", "-m", "venv", root], check=True)
+        python = root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        subprocess.run([python, "-I", "-m", "pip", "--isolated", "install", "--no-index",
+                        "--no-deps", "--disable-pip-version-check", wheel], cwd=root, check=True)
+        flags = ["--offline"] if args.offline else []
+        return subprocess.call([python, "-I", Path(__file__).resolve(), "--installed", *flags], cwd=root)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

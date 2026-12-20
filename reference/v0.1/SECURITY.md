@@ -56,4 +56,4 @@ Pattern checks reject some recognizable credentials in text, instructions, tool 
 
 ## Evidence
 
-Review [the implementation](https://github.com/DelureDev/AgentPort/tree/main/src), [synthetic security tests](https://github.com/DelureDev/AgentPort/blob/main/tests/security.test.ts) and [verification report](https://github.com/DelureDev/AgentPort/blob/main/VERIFICATION.md). These checks cover known failure modes. They are not an independent security audit or a guarantee about software built by third parties.
+Review [the implementation](https://github.com/DelureDev/AgentPort/tree/main/src), [synthetic security tests](https://github.com/DelureDev/AgentPort/blob/v0.1.0/tests/security.test.ts) and [verification report](https://github.com/DelureDev/AgentPort/blob/v0.1.0/VERIFICATION.md). These checks cover known failure modes. They are not an independent security audit or a guarantee about software built by third parties.

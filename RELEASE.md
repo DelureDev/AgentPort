@@ -1,52 +1,59 @@
-# Releasing AgentPort
+# Release procedure
 
-Version 0.1.0 targets GitHub source distribution and an attached npm-compatible archive. The package keeps `private: true`. Publishing to the npm registry requires a separate decision about scope ownership, registry credentials and provenance.
+AgentPort 0.2.0 ships as a private GitHub draft. Keep the repository private, preserve prior tags and drafts, and leave registry publication disabled. The steps below describe how to reproduce and verify the candidate.
 
-## Prepare a candidate
+## Build the native runtimes
 
-1. Review the [changes](CHANGELOG.md), [host obligations](INTEGRATION.md), [security policy](SECURITY.md), MIT license, dependency notices and any changes in service requirements.
-2. Follow [verification](VERIFICATION.md) on a clean checkout. Require green [Windows and Linux jobs](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) for the exact commit. Rebuild and compare the tarball digest in a second checkout with the same toolchain.
-3. Inspect the history and author metadata of every ref that will become visible, including pull requests, issues, workflow logs, artifacts and release assets. Run a redacting scanner such as `gitleaks git --redact --log-opts=--all .` in a fresh clone of the release repository. Review any finding before upload. Never push a mirror or local backup refs.
-4. Tag the reviewed commit with an annotated version tag. Attach only the verified `agentport-connector-0.1.0.tgz` and `SHA256SUMS` to a draft release. Compare the downloaded bytes, local checksums and GitHub asset digests. A checksum detects differences. It cannot authenticate an untrusted source on its own.
-5. Keep visibility and the release draft unchanged until the owner completes the check below and approves publication. If the code changes, repeat the checks against a new candidate.
-
-## Owner-operated check on Windows
-
-Use a trusted checkout of the candidate, Node.js 24.15+ within the 24.x line, npm 11 and an eligible account you control. Review [usage and credit settings](https://chatgpt.com/settings/usage) before and after the check. Install dependencies if needed.
+1. Review the [changes](CHANGELOG.md), [host checklist](INTEGRATION.md), [security model](SECURITY.md), [licensing](THIRD_PARTY_NOTICES.md) and [verification matrix](VERIFICATION.md).
+2. Run [Native](https://github.com/DelureDev/AgentPort/actions/workflows/native.yml) on `main`. The workflow pins Rust 1.100.1, builds with `--locked --release` on each supported OS and architecture, runs the Rust and stdio tests, and reopens a temporary credential in the native vault. Save the successful run ID.
+3. Start [Packages](https://github.com/DelureDev/AgentPort/actions/workflows/packages.yml) on `main` with that ID as `native_run`. It checks the source repository, workflow path, event, successful conclusion and Git object IDs of both the core tree and native workflow. It accepts a prior successful run only when both objects match.
+4. The build job assembles four platform wheels and two universal archives. It checks architecture headers, executable identity across SDKs, the license inventory, package metadata and SHA-256. Four fresh runners install the resulting packages and run Python, JavaScript, compiled TypeScript and C# consumers. Confirm all jobs and [Verify](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) passed.
+5. Download the `packages` artifact into an empty `out/packages` directory. Keep the exact downloaded bytes. NuGet and tar metadata can differ across independent builds.
 
 ```sh
-npm ci --ignore-scripts
-npm --prefix tests/electron ci
+gh run download PACKAGE_RUN_ID --name packages --dir out/packages
+python sdks/package_release.py --verify-only
+python sdks/verify_install.py out/packages
+python scripts/check_live.py --offline
 ```
 
-Place the two verified release assets in the checkout root. Do not repack over the downloaded archive. For a local candidate without assets, create both with `npm run release:pack`. To exercise the flow with synthetic credentials only, run `npm run verify:live -- --simulate`.
-
-To test a real connection, the owner runs the following command outside CI.
+For an independent build, download the trusted native artifacts before they expire, preserving the four RID directories. Use Python 3.13, Node 24, .NET SDK 8 and Cargo 1.100.1.
 
 ```sh
-npm run verify:live
+gh run download NATIVE_RUN_ID --dir out/cores
+npm --prefix sdks/typescript ci --ignore-scripts
+python sdks/package_release.py --cores out/cores --output out/independent
+python sdks/package_release.py --verify-only --output out/independent
 ```
 
-Keep the terminal open. Consent prompts appear in a separate **AgentPort Release Check** window. If the terminal says it is waiting for approval, use **Alt+Tab** to switch to that window. The first prompt must appear both at sign-in and after the restart. The simulated flow skips these prompts.
+Compare the four reported native digests with the approved candidate. Do not mix cores from different source revisions. Repeat the affected jobs for any runtime, packaging, lockfile or SDK change.
 
-- **Connect.** Review the disclosure and select **Continue with ChatGPT**. Check the browser origin, app name **AgentPort Release Check**, workspace and permissions. Never share a sign-in URL. The test stores credentials in a disposable OS-protected profile.
-- **Exercise.** After a restart, the check requests the catalog and offers its first visible model. It asks for approval before each model request. The expected five calls cover a streamed turn, a follow-up that should return 42, one read-only time conversion and its result of 720 seconds, and a stream cancelled on first text. Even cancelled requests can consume usage. The tool has no file or network access. The check attempts sign-out on completion or cancellation.
-- **Confirm.** A successful run requires a revocation acknowledgment, a second restart with no active session and local refusal of a catalog request. The check never replays a revoked credential. Verify the app's status in ChatGPT settings. Disconnect it there if necessary, particularly after any error or forced termination.
+## Owner-operated check
 
-The launcher deletes the temporary profile on normal exit. A crash or forced termination may leave files under the system temporary directory. If cleanup fails, close the test and remove only its own disposable profile after reviewing access. Record the archive SHA-256, runtime versions and the three stage results privately. On failure retain only a sanitized error code. Do not attach account identifiers or screenshots.
+The live check is optional for offline engineering and outstanding before a public launch. Use an eligible account you control. Review [usage and credit settings](https://chatgpt.com/settings/usage) before and after the test. The script installs only the matching verified wheel in a temporary environment. It uses a fresh app profile and never asks for account secrets.
 
-## At public launch
+From a trusted checkout with the downloaded assets, run the following in a terminal.
 
-Only the repository owner can authorize the visibility change. The following actions do not change visibility. Some controls are unavailable on a private personal repository with the current plan.
-
-1. Once available, enable [private vulnerability reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Confirm receipt notifications and verify the reporting link from a non-maintainer account. Keep the [fallback](SECURITY.md#report-a-security-issue) available until then.
-2. In GitHub security settings, verify Dependabot alerts and security updates, secret scanning and push protection. Review active alerts and restrict Actions to read-only by default. Require approval for external contributors' workflows.
-
-```sh
-gh api -X PUT repos/DelureDev/AgentPort/private-vulnerability-reporting
-gh api repos/DelureDev/AgentPort/private-vulnerability-reporting
-gh api repos/DelureDev/AgentPort --jq .security_and_analysis
+```powershell
+py -3.13 scripts/check_live.py
 ```
 
-3. Protect `main` with a [branch rule](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) requiring both `connector (ubuntu-latest)` and `connector (windows-latest)` checks. Block deletion and force pushes. Verify the effective rules and protect version tags.
-4. Verify the public landing page and issue templates. Confirm the draft tag, checksums and approval before publishing the release. Test a fresh checkout and archive installation as an outside user.
+On macOS or Linux, substitute `python3`. Type `CONNECT` only if you wish to open the browser. Confirm `auth.openai.com`, the app name **AgentPort release check**, the personal account and intended workspace. The script verifies the plan grant, reopens a persistent session when available and fetches the visible catalog.
+
+Type `TEST` to authorize two short synthetic chat turns and a read-only sample lookup. A maximum of six inference calls can consume plan allowance and extra credits. The model may decline a tool or phrase its answer differently. Review the reported stage before repeating a failed test. Press Enter to skip either step. The script attempts sign-out on exit from the live path. If it reports uncertainty, disconnect manually in ChatGPT settings.
+
+Record only the version, platform, date, pass/fail stage and safe error code. Do not attach account identifiers, model output, browser history, requests or credentials.
+
+## Prepare the private draft
+
+1. Verify the origin and visibility. Compare the candidate runtime and SDK trees to the successful builds. Inspect all remote refs, author metadata, Actions logs and assets. Scan a fresh clone using `gitleaks git --redact --log-opts=--all .` and check the lockfile with `cargo audit --file core/Cargo.lock`. Review all findings.
+2. Create an annotated tag on the reviewed commit. Push the exact tag only. Create a **draft** with the four wheels, npm archive, NuGet package, generated notices and `SHA256SUMS`. Never upload local backups, profile data, caches or developer toolchains.
+3. Compare every uploaded digest with its approved local file. Download the eight assets again, verify the checksums, and rerun the installation checks. Ensure the repository is private and the release is still a draft.
+
+## Before any future public launch
+
+- Obtain the owner's explicit approval and complete the live check. Review the [current OpenAI integration requirements](https://developers.openai.com/siwc/token-sharing-open-source), the complete host app and license notices, including the objc2 declaration.
+- Decide on publisher signing, macOS notarization and artifact provenance. These private builds do not carry a publisher signature.
+- Verify private reporting delivery, secret scanning and push protection where available. Keep [confidential reporting instructions](SECURITY.md#report-a-security-issue) available. Require approval for external contributor workflows. Maintain least-privilege tokens and actions pinned to full revisions.
+- Protect `main` and version tags from forced updates and deletion. Require applicable SDK, reference and native checks. Recheck effective settings after any visibility change, then verify the public repository and downloads from outside the maintainer account.
+- Changing repository visibility, publishing a GitHub release and uploading to a package registry are separate decisions.
