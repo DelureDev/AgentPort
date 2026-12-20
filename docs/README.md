@@ -6,11 +6,14 @@
 
 | I want to… | Read |
 | --- | --- |
+| Turn an idea into an app | [Open an empty folder and copy a prompt](BUILD-WITH-AI.md#start-with-an-empty-folder) |
+| Try an example for the first time | [Guided setup for Windows, macOS and Linux](QUICKSTART.md) · [Watch the recording](../examples/README.md#recording-transcript) |
 | See a folder organizer in action | [Watch the illustrated demo](../README.md#see-it-in-action) |
 | Write my first integration | [Python](../examples/first-chat.md#python), [JavaScript](../examples/first-chat.md#javascript), [TypeScript](../examples/first-chat.md#typescript), [C#](../examples/first-chat.md#c) |
-| Ask a coding assistant for help | [Copy the starter prompt](../README.md#build-with-ai) and [pick a feature](BUILD-WITH-AI.md) |
-| Test a real tool without a ChatGPT account | [Try the offline MCP check](../README.md#try-it-without-signing-in) |
+| Improve my own app with AI | [Copy a prompt for an existing app](BUILD-WITH-AI.md#add-a-feature-to-an-existing-app) · [Choose a feature](BUILD-WITH-AI.md#pick-a-first-feature) |
+| Test a real tool without a ChatGPT account | [Use the interactive example](QUICKSTART.md#install-and-run-offline) · [Run the automated check](../examples/README.md#automated-check) |
 | Install an SDK | [Verify the release](SIGNING.md) and [install for my platform](GUIDE.md#install-the-sdk), or [build locally](LOCAL-BUILD.md) |
+| Remove the example | [Disconnect and clean up](QUICKSTART.md#remove-the-example) |
 | Review account access | [What leaves the computer](FAQ.md#what-leaves-my-computer), [security model](../SECURITY.md) and [host responsibilities](INTEGRATION.md) |
 | Connect an MCP server or keep private notes | [Tool permissions, configuration and memory](MCP.md) |
 

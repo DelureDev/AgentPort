@@ -2,61 +2,75 @@
 
 [![0.3.1 Public Beta · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1)
 
-**Add ChatGPT to a desktop app or script using each person's own eligible plan.** AgentPort is a developer toolkit for Python, JavaScript, TypeScript and C#. It handles browser sign-in, session refresh, streaming and optional tools. The SDK includes a local Rust executable. You don't need a developer API key, a relay server or a Rust compiler.
-
-[Watch the demo](#see-it-in-action) · [Run an example](#get-started) · [Build with AI](#build-with-ai) · [Check your plan](#will-my-plan-work)
-
-> **Is my account safe?** You sign in at `auth.openai.com` in your browser. Never give an app your password, a code or a callback link. A connected app can send data to OpenAI and spend your plan allowance. Only connect apps you trust. [See the permissions](docs/FAQ.md#is-my-chatgpt-account-safe) · [Disconnect](SECURITY.md#disconnect-and-recover)
-
-## See it in action
-
-Imagine a file organizer that asks before sending three filenames to ChatGPT. You review the suggested folders before anything moves.
-
-![Illustration. After approval, both invoice PDFs go on the proposed Invoices list and beach.jpg goes on the Photos list. No files move.](docs/assets/folder-preview.gif)
-
-This 13-second illustration uses a sample answer. The [runnable terminal examples](examples/first-chat.md) stream a real answer after consent. They use invented names and never open or move your files.
+**Build a desktop app that works with your ChatGPT plan.** Start with an idea and an AI coding assistant, or add ChatGPT to an app you already have. AgentPort is the library your app uses to sign people in and stream replies. Each person connects their own eligible account. No developer API key required.
 
 ## Get started
 
-Choose a language for the same folder suggestion task. Each guide starts with installation and ends with sign-out.
+| What do you want to do? | Start here |
+| --- | --- |
+| **Build with AI** | [Turn an idea into an app](#build-with-ai) with Codex, Claude Code or Cursor. No project needed. |
+| **Try it first** | [Run a beginner example](docs/QUICKSTART.md). No ChatGPT account needed. |
+| **Add it to my app** | [Install the library](docs/GUIDE.md#install-the-sdk) for Python, JavaScript, TypeScript or C#. |
 
-[**Python**](examples/first-chat.md#python) · [**JavaScript**](examples/first-chat.md#javascript) · [**TypeScript**](examples/first-chat.md#typescript) · [**C#**](examples/first-chat.md#c)
+> **Is my account safe?** Sign in only at `auth.openai.com` in your browser. Never paste passwords, codes or callback links into an app or assistant. A connected app can send data and spend your plan allowance. Only connect apps you trust. [What the app can see](docs/FAQ.md#is-my-chatgpt-account-safe) · [Disconnect](SECURITY.md#disconnect-and-recover)
 
-Use a fresh checkout for the examples. [Download the project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip) or run the following.
-
-```sh
-git clone https://github.com/DelureDev/AgentPort.git
-cd AgentPort
-```
-
-**Python on Windows** · Run in PowerShell with Python 3.13 installed. [macOS and Linux commands](examples/first-chat.md#python)
-
-```powershell
-py -3.13 -m venv .tmp/first-chat-venv
-.\.tmp\first-chat-venv\Scripts\python.exe -m pip install --no-deps -r examples/requirements.txt
-.\.tmp\first-chat-venv\Scripts\python.exe examples/first_chat.py
-```
-
-The installer checks the wheel against a pinned SHA-256 digest. The example asks before browser sign-in and again before using your plan. Press Enter to decline. To disconnect, rerun the last command with `--sign-out`.
-
-[Signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) cover Windows x64, Apple Silicon macOS and glibc Linux x64 and ARM64. [Verify the release](docs/SIGNING.md) or [build locally](docs/LOCAL-BUILD.md). We have no registry packages on PyPI, npm or NuGet.
+[Supported computers](docs/QUICKSTART.md#check-your-computer-first) · [Check your plan](#will-my-plan-work) · [Watch the 31-second recording](https://github.com/DelureDev/AgentPort/raw/refs/heads/main/docs/assets/try-offline.mp4) · [See the folder preview](#see-it-in-action) · [FAQ](docs/FAQ.md)
 
 ## Build with AI
 
-Copy this prompt into Codex, Claude Code, Cursor or your coding assistant. Add the feature you want to build.
+Create an empty folder called `MyApp`. Open it in a coding assistant that can create files and run programs on your computer. Paste this prompt. For a different idea, use the [customizable prompt and six examples](docs/BUILD-WITH-AI.md#start-with-an-empty-folder).
 
 ```text
-Add AgentPort to my local app. Start with one read-only feature.
-Read https://github.com/DelureDev/AgentPort and docs/INTEGRATION.md.
-Use the verified SDK for my language and platform from the official release.
-Show what will go to OpenAI and explain plan usage and possible extra credits.
-Ask separately before browser sign-in and before using my plan.
-Stream the answer, show safe errors and provide a visible sign-out action.
-Never collect passwords, tokens or callback URLs. Keep the SDK in the local app.
-Test with synthetic data offline. Leave real login and model requests to me.
+Build a small desktop app in this empty folder. I want a folder
+organizer that suggests where to put files. Choose a supported
+language, set it up, run it and give me one command to reopen it.
+
+Use AgentPort for ChatGPT. Read the official project guides first.
+https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
+https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
+https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
+Check my OS and processor. Verify the SDK before installing locally.
+https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1
+
+Start with invoice-24.pdf, invoice-25.pdf and beach.jpg as text.
+Show a preview and a table of suggested folders. Never scan or move
+files. Make a clearly labeled offline preview using sample answers.
+
+For live use, show "Continue with ChatGPT" for browser sign-in.
+Show exactly what will go to OpenAI. Explain plan usage and possible
+extra credits. Ask separately before sending.
+Stream suggestions, show safe errors and include a sign-out button.
+Keep the SDK local. Never ask for secrets or callback URLs.
+
+Test the preview, refusal and sign-out with synthetic data.
+Leave real sign-in and model requests to me. Stop if verification fails.
 ```
 
-[Choose a feature and check the integration](docs/BUILD-WITH-AI.md)
+Expect a window with three sample names and a preview you can try before connecting. Check that declining sends nothing. [Step-by-step guide](docs/BUILD-WITH-AI.md) · [Prompt for an existing app](docs/BUILD-WITH-AI.md#add-a-feature-to-an-existing-app)
+
+## See it in action
+
+This 13-second illustration shows what the file organizer above could look like. The suggestions are sample data. You decide what to do with them.
+
+![Folder preview. After approval, both invoice PDFs are listed under Invoices and beach.jpg under Photos. No files move.](docs/assets/folder-preview.gif)
+
+For a real ChatGPT reply, try the [terminal examples](examples/first-chat.md). The app asks before connecting and again before sending three invented filenames to OpenAI. It never opens or moves those files.
+
+## Try it without signing in
+
+[Download the 31-second screen recording (MP4)](https://github.com/DelureDev/AgentPort/raw/refs/heads/main/docs/assets/try-offline.mp4) · [Read the transcript](examples/README.md#recording-transcript)
+
+The [offline example](docs/QUICKSTART.md) runs a local inventory tool. Say no and the lookup stops. Approve once and it returns **12 pencils**. The recording uses the released Python SDK and sample inventory. No ChatGPT connection or credits are involved.
+
+[Run an automated check](examples/README.md#automated-check) · [See the four language examples](examples/README.md#offline-inventory-examples)
+
+## Choose a language
+
+Prebuilt packages support **Windows x64**, **macOS 11+ on Apple silicon** and **Linux with glibc 2.35+ on x64 or ARM64**. [Check your computer](docs/QUICKSTART.md#check-your-computer-first) before installing. The SDK includes the native runtime, so you can skip building Rust.
+
+[Python](examples/first-chat.md#python) · [JavaScript](examples/first-chat.md#javascript) · [TypeScript](examples/first-chat.md#typescript) · [C#](examples/first-chat.md#c)
+
+[Download the examples ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip). The walkthroughs fetch the matching package from [the signed release](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1). We have no registry packages on PyPI, npm or NuGet. [Verify downloads](docs/SIGNING.md) · [Build from source](docs/LOCAL-BUILD.md)
 
 ## Will my plan work?
 
@@ -81,17 +95,6 @@ The consent screen determines access for your app, workspace and region. Model a
 | Personal knowledge base | Answer a question using notes you explicitly select. |
 
 You build the interface and decide which data and actions to expose. Each person must connect their own eligible account. Sharing one subscription through a backend, reselling access or putting plan usage behind a paywall falls outside this integration. [Host responsibilities](docs/INTEGRATION.md) · [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
-
-## Try it without signing in
-
-**Offline MCP check** · With Node 22+ and Python 3.11+, download the verified Python SDK once, then run the test locally.
-
-```sh
-node scripts/get_sdk.mjs python
-python scripts/check_live.py --offline
-```
-
-The local inventory server refuses an unapproved lookup and returns **12 pencils** after approval. This tests tool permissions without a model request. [Run all four offline examples](examples/README.md)
 
 ## Account and data safety
 

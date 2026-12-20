@@ -1,6 +1,33 @@
 # AgentPort examples
 
-[Try a first conversation](first-chat.md) in Python, JavaScript, TypeScript or C# with a verified release package. For a tool exercise without an account, continue below.
+**Try a real local tool without signing in.** [Set up the Python example](../docs/QUICKSTART.md) or [download the 31-second screen recording (MP4)](https://github.com/DelureDev/AgentPort/raw/refs/heads/main/docs/assets/try-offline.mp4). If you already installed the wheel, run `python examples/try_offline.py` with that environment's Python from the repository root.
+
+[Try a first conversation](first-chat.md) in Python, JavaScript, TypeScript or C# for real ChatGPT suggestions with separate sign-in and sending decisions. [Build your own app](../docs/BUILD-WITH-AI.md) when you're ready.
+
+## Recording transcript
+
+The recording shows [this Python program](try_offline.py) in a terminal on Windows x64 with the published 0.3.1 SDK. Captions describe the steps. Input is scripted and the tool's responses come from the running local sample server. It uses synthetic data. There is no browser sign-in, model call or account access.
+
+| Action | What appears |
+| --- | --- |
+| Start the example | `Signed out. No ChatGPT requests.` |
+| Enter `pencil` | `Allow inventory.stock to check pencil once? [y/N]` |
+| Decline with `n` | `Declined. The tool did not run.` |
+| Enter `pencil` again and approve with `y` | `In stock: 12 pencils.` |
+| Press Enter at the item prompt | `Inventory disconnected. Still signed out.` |
+
+The example starts only the included [local inventory server](mcp_inventory.py). It asks before each lookup. You can also try `pen`. Redirecting input or output stops the interactive demo before starting the server. For a scripted check, follow the steps below.
+
+## Automated check
+
+Use [a supported computer](../docs/QUICKSTART.md#check-your-computer-first) with Node.js 22+ and Python 3.11+. Open the [extracted project folder](../docs/QUICKSTART.md#get-python-and-the-example). Use `python3` or `py -3.13` for `python` if needed.
+
+```sh
+node scripts/get_sdk.mjs python
+python scripts/check_live.py --offline
+```
+
+The first command downloads and verifies the SDK. The second runs the checks locally. Expect the final line to confirm approval, stock of 12 and disconnect.
 
 ## Offline inventory examples
 
