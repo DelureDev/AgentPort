@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageId>AgentPort</PackageId>
+    <Version>0.2.0</Version>
+    <Description>Local AgentPort client with bundled native core.</Description>
+    <Authors>AgentPort</Authors>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+    <None Include="../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="$(CoreBinaries)/THIRD_PARTY_NOTICES.md" Condition="Exists('$(CoreBinaries)/THIRD_PARTY_NOTICES.md')" Pack="true" PackagePath="/" />
+    <None Include="$(CoreBinaries)/win-x64/agentport-core.exe" Pack="true" PackagePath="runtimes/win-x64/native/" />
+    <None Include="$(CoreBinaries)/osx-arm64/agentport-core" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
+    <None Include="$(CoreBinaries)/linux-x64/agentport-core" Pack="true" PackagePath="runtimes/linux-x64/native/" />
+    <None Include="$(CoreBinaries)/linux-arm64/agentport-core" Pack="true" PackagePath="runtimes/linux-arm64/native/" />
+  </ItemGroup>
+  <Target Name="ValidateNativeCore" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(CoreBinaries)/win-x64/agentport-core.exe') Or !Exists('$(CoreBinaries)/osx-arm64/agentport-core') Or !Exists('$(CoreBinaries)/linux-x64/agentport-core') Or !Exists('$(CoreBinaries)/linux-arm64/agentport-core')" Text="CoreBinaries must contain all four RID binaries." />
+  </Target>
+</Project>

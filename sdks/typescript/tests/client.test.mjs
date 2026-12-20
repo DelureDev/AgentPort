@@ -1,0 +1,75 @@
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const realSpawn = childProcess.spawn;
+mock.method(childProcess, 'spawn', (_file, _args, options) => realSpawn(process.execPath, [fileURLToPath(new URL('./fake-core.mjs', import.meta.url))], options));
+// Executable mode probing is synthetic here; native layout is checked by install smoke.
+mock.method(fs, 'statSync', () => ({ mode: 0o644 }));
+mock.method(fs, 'chmodSync', () => {});
+syncBuiltinESMExports();
+const { AgentPort, AgentPortError } = await import('../dist/index.js');
+
+test('session, concurrent chat, options, streaming, models and lifecycle', async () => {
+  const client = new AgentPort('Test');
+  try {
+    assert.equal((await client.getSession()).state, 'signed-out');
+    const deltas = [];
+    assert.deepEqual(await Promise.all([client.chat('one', { onText: value => deltas.push(value), model: 'fake', instructions: 'test', timeoutMs: 1000 }), client.chat('two')]), ['one', 'two']);
+    assert.deepEqual(deltas, ['hello']);
+    assert.equal((await client.listModels())[0].slug, 'fake');
+    await client.clear(); await client.resumeAfterLimit(); await client.signOut();
+  } finally { await client.close(); await client.close(); }
+  await assert.rejects(client.chat('closed'), AgentPortError);
+});
+test('initialization errors retain the safe core code', async () => {
+  const client = new AgentPort('Test', { profile: 'locked' });
+  try { await assert.rejects(client.getSession(), { code: 'profile_locked' }); }
+  finally { await client.close(); }
+});
+test('inline/async tools and sanitized handler errors', async () => {
+  const client = new AgentPort('Test');
+  try {
+    client.registerTool('echo', 'Echo', { type: 'object' }, args => args);
+    assert.match(await client.run('go'), /ok/);
+    client.registerTool('echo', 'Echo', {}, async args => args);
+    assert.match(await client.run('go'), /ok/);
+    client.registerTool('echo', 'Echo', {}, () => { throw new Error('secret'); });
+    const result = await client.run('go'); assert.match(result, /tool_failed/); assert.doesNotMatch(result, /secret/);
+    client.registerTool('echo', 'Echo', {}, () => 'x'.repeat(8 * 1024 * 1024));
+    assert.match(await client.run('go'), /tool_failed/);
+  } finally { await client.close(); }
+});
+test('cancellation and oversized requests preserve connection', async () => {
+  const client = new AgentPort('Test');
+  try {
+    await client.getSession();
+    await assert.rejects(client.chat('wait', { signal: AbortSignal.timeout(50) }));
+    await assert.rejects(client.chat('x'.repeat(8 * 1024 * 1024)), { code: 'message_too_large' });
+    assert.equal(await client.chat('after'), 'after');
+  } finally { await client.close(); }
+});
+for (const text of ['bad', 'exit', 'huge']) test(`fails pending request on ${text}`, async () => {
+  const client = new AgentPort('Test');
+  try { await assert.rejects(client.chat(text), AgentPortError); } finally { await client.close(); }
+});
+test('close settles active requests', async () => {
+  const client = new AgentPort('Test');
+  await client.getSession();
+  const request = assert.rejects(client.chat('wait'), AgentPortError);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await client.close(); await request;
+});
+test('spawn failure settles initialization and close', async () => {
+  childProcess.spawn.mock.mockImplementationOnce((_file, _args, options) => realSpawn(fileURLToPath(new URL('./intentionally-missing-core', import.meta.url)), [], options));
+  const client = new AgentPort('Test');
+  await assert.rejects(client.getSession(), AgentPortError);
+  await client.close();
+});
+test('pre-aborted requests do not start a child', async () => {
+  const client = new AgentPort('Test');
+  await assert.rejects(client.chat('hello', { signal: AbortSignal.abort() }));
+  await client.close();
+});

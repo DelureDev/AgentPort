@@ -1,0 +1,33 @@
+{
+  "name": "@agentport/connector",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-free local AgentPort SDK",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "native",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack:native": "node scripts/pack.mjs",
+    "prepack": "node scripts/check-package.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

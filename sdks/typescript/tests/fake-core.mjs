@@ -1,0 +1,28 @@
+import readline from 'node:readline';
+const lines = readline.createInterface({ input: process.stdin });
+let run;
+const send = frame => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n');
+lines.on('line', line => {
+  const frame = JSON.parse(line);
+  if (typeof frame.id === 'string') { send({ id: run, result: JSON.stringify(frame.result ?? frame.error) }); return; }
+  let result = null;
+  switch (frame.method) {
+    case 'initialize':
+      if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
+      result = { protocol: 1, version: '0.2.0' }; break;
+    case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
+    case 'listModels': result = [{ slug: 'fake', display_name: 'Fake' }]; break;
+    case 'cancel': return;
+    case 'chat':
+      if (frame.params.text === 'wait') return;
+      if (frame.params.text === 'exit') process.exit(0);
+      if (frame.params.text === 'bad') { process.stdout.write('oops\n'); return; }
+      if (frame.params.text === 'huge') { process.stdout.write('x'.repeat(8 * 1024 * 1024) + '\n'); return; }
+      send({ method: 'text', params: { requestId: frame.id, delta: 'hello' } });
+      result = frame.params.text; break;
+    case 'run':
+      run = frame.id;
+      send({ id: 'tool-1', method: 'tool', params: { requestId: frame.id, name: 'echo', arguments: { value: 'ok' }, callId: 'one', round: 1 } }); return;
+  }
+  send({ id: frame.id, result });
+});

@@ -1,0 +1,226 @@
+"""AgentPort 0.2.0: local, asynchronous desktop AI client."""
+import asyncio
+import inspect
+from copy import deepcopy
+import json
+from pathlib import Path
+
+__version__ = '0.2.0'
+_LIMIT = 8 * 1024 * 1024
+
+class AgentPortError(Exception):
+    def __init__(self, code='core_unavailable'):
+        self.code = code
+        super().__init__(code)
+
+class AgentPort:
+    def __init__(self, app_name, profile='default', *, _command=None):
+        import os
+        self._command = _command or [str(Path(__file__).parent / 'bin' / ('agentport-core.exe' if os.name == 'nt' else 'agentport-core'))]
+        self._app_name, self._profile = app_name, profile
+        self._process = None
+        self._pending, self._tools, self._tasks = {}, {}, set()
+        self._runs, self._queues = {}, {}
+        self._next_id = 0
+        self._start_lock, self._write_lock = asyncio.Lock(), asyncio.Lock()
+        self._closed = False
+        self._on_text = None
+
+    def on_text(self, handler):
+        self._on_text = handler
+        return self
+
+    def register_tool(self, name, description, parameters, handler):
+        if not isinstance(parameters, dict):
+            raise TypeError('parameters must be a JSON Schema object')
+        self._tools[name] = ({'name': name, 'description': description, 'parameters': deepcopy(parameters)}, handler)
+        return self
+
+    async def _start(self):
+        async with self._start_lock:
+            if self._closed:
+                raise AgentPortError('client_closed')
+            if self._process is None:
+                try:
+                    self._process = await asyncio.create_subprocess_exec(*self._command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT + 1)
+                    self._reader = asyncio.create_task(self._read())
+                    result = await self._request('initialize', {'protocol': 1, 'appName': self._app_name, 'profile': self._profile}, start=False)
+                    if result.get('protocol') != 1:
+                        raise AgentPortError('protocol_error')
+                except BaseException:
+                    await self.close()
+                    raise
+
+    async def _send(self, frame):
+        if self._closed:
+            raise AgentPortError('client_closed')
+        data = (json.dumps(frame, separators=(',', ':'), ensure_ascii=False, allow_nan=False) + '\n').encode()
+        if len(data) > _LIMIT:
+            raise AgentPortError('message_too_large')
+        async with self._write_lock:
+            try:
+                self._process.stdin.write(data)
+                await self._process.stdin.drain()
+            except (OSError, RuntimeError):
+                raise AgentPortError('core_unavailable') from None
+
+    async def _request(self, method, params=None, *, start=True, tools=None):
+        if start:
+            await self._start()
+        self._next_id += 1
+        request_id = self._next_id
+        future = asyncio.get_running_loop().create_future()
+        self._pending[request_id] = future
+        if tools is not None:
+            self._runs[request_id] = tools
+        stream = None
+        if method in ('chat', 'run') and self._on_text:
+            queue = asyncio.Queue()
+            stream = self._spawn(self._text(queue, self._on_text))
+            self._queues[request_id] = queue
+        try:
+            await self._send({'jsonrpc': '2.0', 'id': request_id, 'method': method, 'params': params or {}})
+            result = await future
+            if stream:
+                queue.put_nowait(None)
+                await stream
+            return result
+        except asyncio.CancelledError:
+            try:
+                await self._send({'jsonrpc': '2.0', 'method': 'cancel', 'params': {'id': request_id}})
+            except Exception:
+                pass
+            raise
+        finally:
+            self._pending.pop(request_id, None)
+            self._runs.pop(request_id, None)
+            if stream:
+                self._queues.pop(request_id, None)
+                if not stream.done() and not self._closed:
+                    stream.cancel()
+
+    def _spawn(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _read(self):
+        try:
+            while True:
+                line = await self._process.stdout.readline()
+                if not line:
+                    break
+                if len(line) > _LIMIT or not line.endswith(b'\n'):
+                    raise ValueError()
+                frame = json.loads(line.decode('utf-8'))
+                if not isinstance(frame, dict) or frame.get('jsonrpc') != '2.0':
+                    raise ValueError()
+                if frame.get('method') == 'tool' and isinstance(frame.get('id'), str):
+                    self._spawn(self._tool(frame))
+                elif frame.get('method') == 'text':
+                    queue = self._queues.get(frame['params']['requestId'])
+                    if queue is not None:
+                        queue.put_nowait(frame['params']['delta'])
+                elif 'id' in frame:
+                    future = self._pending.get(frame['id'])
+                    if future and not future.done():
+                        if 'error' in frame:
+                            code = frame['error'].get('data', {}).get('code', 'core_error')
+                            future.set_exception(AgentPortError(code))
+                        elif 'result' in frame:
+                            future.set_result(frame['result'])
+                        else:
+                            raise ValueError()
+                else:
+                    raise ValueError()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+        finally:
+            self._closed = True
+            for future in list(self._pending.values()):
+                if not future.done():
+                    future.set_exception(AgentPortError('core_unavailable'))
+            if self._process.returncode is None:
+                self._process.kill()
+            for queue in self._queues.values():
+                queue.put_nowait(None)
+
+    async def _text(self, queue, handler):
+        while not self._closed:
+            delta = await queue.get()
+            if delta is None:
+                return
+            try:
+                result = handler(delta)
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:
+                pass
+
+    async def _tool(self, frame):
+        response = {'jsonrpc': '2.0', 'id': frame['id']}
+        try:
+            params = frame['params']
+            handler = self._runs[params['requestId']][params['name']][1]
+            if not isinstance(params['arguments'], dict):
+                raise ValueError()
+            if inspect.iscoroutinefunction(handler):
+                result = await handler(params['arguments'])
+            else:
+                result = await asyncio.to_thread(handler, params['arguments'])
+                if inspect.isawaitable(result):
+                    result = await result
+            json.dumps(result, allow_nan=False)
+            response['result'] = result
+            if len((json.dumps(response, separators=(',', ':'), ensure_ascii=False) + '\n').encode()) > _LIMIT:
+                del response['result']
+                raise ValueError()
+        except Exception:
+            response.pop('result', None)
+            response['error'] = {'code': -32000, 'message': 'tool_failed'}
+        try:
+            await self._send(response)
+        except Exception:
+            pass
+
+    async def sign_in(self): return await self._request('signIn')
+    async def get_session(self): return await self._request('getSession')
+    async def sign_out(self): return await self._request('signOut')
+    async def list_models(self): return await self._request('listModels')
+    async def clear(self): return await self._request('clear')
+    async def resume_after_limit(self): return await self._request('resumeAfterLimit')
+    async def chat(self, text, *, model=None, instructions=None, timeout_ms=None):
+        return await self._conversation('chat', text, model, instructions, timeout_ms)
+    async def run(self, text, *, model=None, instructions=None, timeout_ms=None):
+        return await self._conversation('run', text, model, instructions, timeout_ms)
+    async def _conversation(self, method, text, model, instructions, timeout_ms):
+        params = {'text': text}
+        for key, value in [('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms)]:
+            if value is not None: params[key] = value
+        tools = dict(self._tools) if method == 'run' else None
+        if tools is not None:
+            params['tools'] = [entry[0] for entry in tools.values()]
+        return await self._request(method, params, tools=tools)
+    async def close(self):
+        self._closed = True
+        if self._process:
+            if self._process.returncode is None:
+                self._process.stdin.close()
+                try:
+                    await asyncio.wait_for(self._process.wait(), timeout=2)
+                except asyncio.TimeoutError:
+                    if self._process.returncode is None:
+                        self._process.kill()
+            await self._process.wait()
+        reader = getattr(self, '_reader', None)
+        if reader and reader is not asyncio.current_task():
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+        tasks = list(self._tasks - {asyncio.current_task()})
+        for task in tasks: task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    async def __aenter__(self): return self
+    async def __aexit__(self, *args): await self.close()

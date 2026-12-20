@@ -1,0 +1,187 @@
+"""Verify installed release SDKs without sign-in. Requires Python 3.11+, Node 22+,
+.NET SDK 8, and `npm --prefix sdks/typescript ci --ignore-scripts` beforehand.
+
+Usage: python sdks/verify_install.py PATH_TO_DIR_OF_PACKAGES
+All consumers, package caches and working directories are external temporary files.
+Only randomly named new profiles are used; no existing profile is inspected.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from xml.sax.saxutils import escape
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def host_target(system=None, machine=None):
+    system = system or platform.system()
+    machine = (machine or platform.machine()).lower()
+    arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
+    targets = {
+        ("Windows", "x64"): "win_amd64",
+        ("Darwin", "arm64"): "macosx_11_0_arm64",
+        ("Linux", "x64"): "manylinux_2_35_x86_64",
+        ("Linux", "arm64"): "manylinux_2_35_aarch64",
+    }
+    if (system, arch) not in targets:
+        raise ValueError("unsupported verification host")
+    return targets[system, arch]
+
+
+def single(directory, pattern):
+    matches = list(directory.glob(pattern))
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one {pattern} artifact")
+    return matches[0].resolve()
+
+
+def run(command, cwd, env, timeout=180):
+    subprocess.run([str(arg) for arg in command], cwd=cwd, env=env, check=True, timeout=timeout)
+
+
+def write(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def profile():
+    return "sdk-verify-" + uuid.uuid4().hex
+
+
+def main():
+    if sys.version_info < (3, 11):
+        raise SystemExit("Python 3.11+ is required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packages", type=Path)
+    args = parser.parse_args()
+    packages = args.packages.resolve(strict=True)
+    wheel = single(packages, f"agentport-0.2.0-py3-none-{host_target()}.whl")
+    tgz = single(packages, "*.tgz")
+    nupkg = single(packages, "*.nupkg")
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    node, dotnet = shutil.which("node"), shutil.which("dotnet")
+    if not all((npm, node, dotnet)):
+        parser.error("npm, Node 22+ and .NET SDK 8 must be installed")
+    if int(subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[0]) < 22:
+        parser.error("Node 22+ is required")
+    compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
+    if not compiler.is_file():
+        parser.error("run npm --prefix sdks/typescript ci --ignore-scripts first")
+    versions = subprocess.check_output([dotnet, "--list-sdks"], text=True)
+    sdks = re.findall(r"^(8\.0\.\d+) \[", versions, re.MULTILINE)
+    if not sdks:
+        parser.error(".NET SDK 8 is required; this verifier never downloads an SDK")
+    sdk = max(sdks, key=lambda version: tuple(map(int, version.split("."))))
+    with tempfile.TemporaryDirectory(prefix="agentport-installed-") as temporary:
+        root = Path(temporary).resolve()
+        if root == REPO or REPO in root.parents:
+            parser.error("temporary directory must be outside the repository; set TMPDIR/TEMP")
+        env = {key: value for key, value in os.environ.items()
+               if not key.upper().startswith(("PIP_", "NPM_CONFIG_"))
+               and key.upper() not in {"PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS"}}
+        env.update({"npm_config_cache": str(root / "npm-cache"),
+                    "npm_config_userconfig": str(root / "npmrc"),
+                    "npm_config_globalconfig": str(root / "npmrc-global"),
+                    "NUGET_PACKAGES": str(root / "nuget-packages"),
+                    "NUGET_HTTP_CACHE_PATH": str(root / "nuget-http-cache"),
+                    "NUGET_SCRATCH": str(root / "nuget-scratch"),
+                    "DOTNET_CLI_HOME": str(root / "dotnet-home"),
+                    "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+                    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+                    "DOTNET_NOLOGO": "1", "PYTHONNOUSERSITE": "1",
+                    "PIP_CONFIG_FILE": os.devnull, "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "1"})
+        # Prevent any SDK/core from resolving the user's real profile directories.
+        for name, relative in {
+            "HOME": "home", "USERPROFILE": "home", "APPDATA": "home/AppData/Roaming",
+            "LOCALAPPDATA": "home/AppData/Local", "XDG_CONFIG_HOME": "home/.config",
+            "XDG_DATA_HOME": "home/.local/share", "XDG_CACHE_HOME": "home/.cache",
+        }.items():
+            directory = root / relative
+            directory.mkdir(parents=True, exist_ok=True)
+            env[name] = str(directory)
+        # venv uses the bundled ensurepip, then installs only our local wheel.
+        run([sys.executable, "-m", "venv", root / "python"], root, env)
+        python = root / "python" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        run([python, "-m", "pip", "install", "--no-index", "--no-deps", "--disable-pip-version-check", wheel], root, env)
+        write(root / "python-check.py", f'''
+import asyncio
+from agentport import AgentPort, AgentPortError
+async def main():
+    async with AgentPort("SDK installed verification", profile={profile()!r}) as client:
+        assert (await client.get_session())["state"] == "signed-out", "expected signed-out"
+        try:
+            await client.list_models()
+        except AgentPortError as error:
+            assert error.code == "reauth_required", "unexpected model error"
+        else:
+            raise AssertionError("models should require authentication")
+        await client.clear()
+asyncio.run(main())
+print("PASS installed Python SDK")
+''')
+        run([python, "-I", root / "python-check.py"], root, env)
+        js = root / "javascript"
+        write(js / "package.json", json.dumps({"private": True, "type": "module"}))
+        run([npm, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", "--no-package-lock", tgz], js, env)
+        def js_check(selected_profile):
+            return f'''
+import {{ AgentPort, AgentPortError }} from '@agentport/connector';
+const client = new AgentPort('SDK installed verification', {{ profile: {json.dumps(selected_profile)} }});
+try {{
+  if ((await client.getSession()).state !== 'signed-out') throw new Error('expected signed-out');
+  let rejected = false;
+  try {{ await client.listModels(); }} catch (error) {{
+    if (!(error instanceof AgentPortError) || error.code !== 'reauth_required') throw new Error('unexpected model error');
+    rejected = true;
+  }}
+  if (!rejected) throw new Error('models should require authentication');
+  await client.clear();
+}} finally {{ await client.close(); }}
+console.log('PASS installed JavaScript/TypeScript SDK');
+'''
+        write(js / "check.mjs", js_check(profile()))
+        run([node, js / "check.mjs"], js, env)
+        # Compile and execute a standalone consumer of installed declarations.
+        write(js / "check.mts", js_check(profile()))
+        run([node, compiler, "--strict", "--target", "ES2022", "--module", "NodeNext",
+             "--moduleResolution", "NodeNext", "--outDir", js / "compiled", js / "check.mts"], js, env)
+        run([node, js / "compiled/check.mjs"], js, env)
+        cs = root / "csharp"
+        write(cs / "global.json", json.dumps({"sdk": {"version": sdk, "rollForward": "disable"}}))
+        source = root / "nuget-source"
+        source.mkdir()
+        shutil.copy2(nupkg, source / nupkg.name)
+        write(cs / "NuGet.Config", f'''<configuration><packageSources><clear/><add key="local" value="{escape(str(source), {'"': '&quot;'})}" /></packageSources></configuration>''')
+        write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
+<OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort" Version="0.2.0" /></ItemGroup></Project>''')
+        write(cs / "Program.cs", f'''
+using AgentPort;
+await using var client = new AgentPortClient("SDK installed verification", {json.dumps(profile())});
+if ((await client.GetSessionAsync())?["state"]?.GetValue<string>() != "signed-out") throw new Exception("expected signed-out");
+var rejected = false;
+try {{ await client.ListModelsAsync(); }} catch (AgentPortException error) {{
+    if (error.Code != "reauth_required") throw new Exception("unexpected model error");
+    rejected = true;
+}}
+if (!rejected) throw new Exception("models should require authentication");
+await client.ClearAsync();
+Console.WriteLine("PASS installed C# SDK");
+''')
+        run([dotnet, "restore", cs / "Consumer.csproj", "--configfile", cs / "NuGet.Config", "--packages", root / "nuget-packages"], cs, env)
+        run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
+    print("PASS all installed release SDKs; no sign-in performed")
+
+
+if __name__ == "__main__":
+    main()

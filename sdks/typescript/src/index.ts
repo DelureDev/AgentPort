@@ -1,0 +1,186 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { chmodSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const LIMIT = 8 * 1024 * 1024;
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type JsonObject = { [key: string]: Json };
+export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-plan' | 'reauth-required'; email?: string; warning?: string }
+export interface Model { slug: string; display_name: string }
+export interface ConversationOptions { model?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
+type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
+type Tool = { schema: JsonObject; handler: ToolHandler };
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
+export class AgentPortError extends Error {
+  constructor(public readonly code: string) { super(code); this.name = 'AgentPortError'; }
+}
+function corePath(): string {
+  const rid = `${process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : 'linux'}-${process.arch}`;
+  if (!['win-x64', 'osx-arm64', 'linux-x64', 'linux-arm64'].includes(rid) || !['win32', 'darwin', 'linux'].includes(process.platform)) throw new AgentPortError('unsupported_platform');
+  const path = fileURLToPath(new URL(`../native/${rid}/agentport-core${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+  if (process.platform !== 'win32') {
+    const mode = statSync(path).mode;
+    if (!(mode & 0o111)) chmodSync(path, mode | 0o100);
+  }
+  return path;
+}
+/** Local AgentPort client. Call close() when finished. */
+export class AgentPort {
+  private child?: ChildProcessWithoutNullStreams;
+  private initialization?: Promise<void>;
+  private readonly pending = new Map<number, Pending>();
+  private readonly tools = new Map<string, Tool>();
+  private nextId = 0;
+  private closed = false;
+  private closePromise?: Promise<void>;
+  private readonly profile: string;
+  constructor(private readonly appName: string, options: { profile?: string } = {}) { this.profile = options.profile ?? 'default'; }
+  private start(): Promise<void> {
+    if (this.closed) return Promise.reject(new AgentPortError('client_closed'));
+    return this.initialization ??= (async () => {
+      try {
+        this.child = spawn(corePath(), [], { stdio: 'pipe', windowsHide: true });
+        let chunks: Buffer[] = []; let size = 0;
+        this.child.stderr.resume();
+        this.child.on('error', () => this.fail());
+        this.child.on('close', () => this.fail());
+        this.child.stdin.on('error', () => this.fail());
+        this.child.stdout.on('error', () => this.fail());
+        this.child.stderr.on('error', () => this.fail());
+        this.child.stdout.on('data', (data: Buffer) => {
+          try {
+            let start = 0;
+            while (start < data.length) {
+              const end = data.indexOf(10, start);
+              const part = data.subarray(start, end === -1 ? data.length : end);
+              size += part.length;
+              if (size + 1 > LIMIT) throw new Error();
+              chunks.push(part);
+              if (end === -1) break;
+              const line = Buffer.concat(chunks, size); chunks = []; size = 0;
+              this.frame(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line)));
+              start = end + 1;
+            }
+          } catch { this.fail(); }
+        });
+        const result = await this.request('initialize', { protocol: 1, appName: this.appName, profile: this.profile }, {}, false);
+        if (result?.protocol !== 1) throw new AgentPortError('protocol_error');
+      } catch (error) {
+        this.fail();
+        if (error instanceof AgentPortError) throw error;
+        throw new AgentPortError('core_unavailable');
+      }
+    })();
+  }
+  private fail(): void {
+    this.closed = true;
+    for (const entry of this.pending.values()) entry.reject(new AgentPortError('core_unavailable'));
+    this.pending.clear();
+    this.child?.kill('SIGKILL');
+  }
+  private send(frame: JsonObject): void {
+    if (this.closed) throw new AgentPortError('client_closed');
+    const line = JSON.stringify(frame) + '\n';
+    if (Buffer.byteLength(line) > LIMIT) throw new AgentPortError('message_too_large');
+    this.child!.stdin.write(line, 'utf8');
+  }
+  private frame(frame: any): void {
+    if (!frame || typeof frame !== 'object' || frame.jsonrpc !== '2.0') throw new Error();
+    if (frame.method === 'text') {
+      if (!Number.isSafeInteger(frame.params?.requestId) || typeof frame.params?.delta !== 'string') throw new Error();
+      const callback = this.pending.get(frame.params.requestId)?.onText;
+      if (callback) { try { callback(frame.params.delta); } catch { /* User callback errors never terminate RPC. */ } }
+    } else if (frame.method === 'tool' && typeof frame.id === 'string') {
+      void this.tool(frame);
+    } else if (Number.isSafeInteger(frame.id)) {
+      const pending = this.pending.get(frame.id);
+      if (!pending) return;
+      if (frame.error) pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error'));
+      else if (Object.hasOwn(frame, 'result')) pending.resolve(frame.result);
+      else throw new Error();
+    } else throw new Error();
+  }
+  private async tool(frame: any): Promise<void> {
+    const response: JsonObject = { jsonrpc: '2.0', id: frame.id };
+    try {
+      const params = frame.params;
+      const tool = this.pending.get(params.requestId)?.tools?.get(params.name);
+      if (!tool || !params.arguments || typeof params.arguments !== 'object' || Array.isArray(params.arguments)) throw new Error();
+      response.result = await tool.handler(params.arguments);
+      // Reject undefined, cycles, BigInts, non-finite numbers and oversized results.
+      const serialized = JSON.stringify(response, (_key, value) => {
+        if (value === undefined || typeof value === 'bigint' || typeof value === 'number' && !Number.isFinite(value)) throw new Error();
+        return value;
+      });
+      if (Buffer.byteLength(serialized) + 1 > LIMIT) throw new Error();
+    } catch { delete response.result; response.error = { code: -32000, message: 'tool_failed' }; }
+    try { this.send(response); } catch { /* Closing cancels outstanding callbacks. */ }
+  }
+  private async request(method: string, params: JsonObject = {}, options: ConversationOptions = {}, initialize = true, runTools?: Map<string, Tool>): Promise<any> {
+    options.signal?.throwIfAborted();
+    if (initialize) {
+      // Caller cancellation must not cancel shared initialization for other callers.
+      await this.abortable(this.start(), options.signal);
+    }
+    options.signal?.throwIfAborted();
+    const id = ++this.nextId;
+    let abort: (() => void) | undefined;
+    try {
+      return await new Promise((resolve, reject) => {
+        this.pending.set(id, { resolve, reject, onText: options.onText, tools: runTools });
+        abort = () => {
+          try { this.send({ jsonrpc: '2.0', method: 'cancel', params: { id } }); } catch { }
+          this.pending.delete(id);
+          reject(options.signal!.reason ?? new DOMException('Aborted', 'AbortError'));
+        };
+        options.signal?.addEventListener('abort', abort, { once: true });
+        this.send({ jsonrpc: '2.0', id, method, params });
+      });
+    } finally { this.pending.delete(id); if (abort) options.signal?.removeEventListener('abort', abort); }
+  }
+  private abortable<T>(task: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return task;
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      signal.addEventListener('abort', abort, { once: true });
+      task.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      if (signal.aborted) abort();
+    });
+  }
+  getSession(): Promise<Session> { return this.request('getSession'); }
+  signIn(options: { signal?: AbortSignal } = {}): Promise<Session> { return this.request('signIn', {}, options); }
+  signOut(): Promise<Session> { return this.request('signOut'); }
+  listModels(): Promise<Model[]> { return this.request('listModels'); }
+  async clear(): Promise<void> { await this.request('clear'); }
+  async resumeAfterLimit(): Promise<void> { await this.request('resumeAfterLimit'); }
+  registerTool(name: string, description: string, parameters: JsonObject, handler: ToolHandler): this {
+    if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) throw new TypeError('parameters must be a JSON Schema object');
+    this.tools.set(name, { schema: { name, description, parameters: structuredClone(parameters) }, handler });
+    return this;
+  }
+  chat(text: string, options: ConversationOptions = {}): Promise<string> { return this.conversation('chat', text, options); }
+  run(text: string, options: ConversationOptions = {}): Promise<string> { return this.conversation('run', text, options); }
+  private conversation(method: string, text: string, options: ConversationOptions): Promise<string> {
+    const params: JsonObject = { text };
+    if (options.model !== undefined) params.model = options.model;
+    if (options.instructions !== undefined) params.instructions = options.instructions;
+    if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
+    const runTools = method === 'run' ? new Map(this.tools) : undefined;
+    if (runTools) params.tools = [...runTools.values()].map(tool => tool.schema);
+    return this.request(method, params, options, true, runTools);
+  }
+  close(): Promise<void> {
+    return this.closePromise ??= (async () => {
+      const child = this.child;
+      let exited: Promise<void> | undefined;
+      if (child?.pid && child.exitCode === null && child.signalCode === null) exited = new Promise(resolve => child.once('close', () => resolve()));
+      this.closed = true;
+      if (exited && child) {
+        const timeout = setTimeout(() => child.kill('SIGKILL'), 2000);
+        child.stdin.end();
+        try { await exited; } finally { clearTimeout(timeout); }
+      }
+      this.fail();
+    })();
+  }
+}

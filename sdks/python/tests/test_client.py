@@ -1,0 +1,83 @@
+import asyncio, pathlib, sys, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from agentport import AgentPort, AgentPortError
+
+class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
+    async def asyncTearDown(self): await self.client.close()
+    async def test_surface_and_concurrency(self):
+        self.assertEqual((await self.client.get_session())['state'], 'signed-out')
+        self.assertEqual(await asyncio.gather(self.client.chat('one'), self.client.chat('two')), ['one', 'two'])
+        self.assertEqual((await self.client.list_models())[0]['slug'], 'fake')
+        await self.client.clear()
+        await self.client.resume_after_limit()
+        await self.client.sign_out()
+    async def test_inline_and_async_tools(self):
+        self.client.register_tool('echo', 'Echo', {'type':'object'}, lambda args: args)
+        self.assertIn('ok', await self.client.run('go'))
+        async def handler(args): return args
+        self.client.register_tool('echo', 'Echo', {}, handler)
+        self.assertIn('ok', await self.client.run('go'))
+    async def test_tool_error_is_safe(self):
+        def fail(args): raise ValueError('secret')
+        self.client.register_tool('echo', 'Echo', {}, fail)
+        result = await self.client.run('go')
+        self.assertIn('tool_failed', result)
+        self.assertNotIn('secret', result)
+    async def test_events(self):
+        event = asyncio.Event()
+        self.client.on_text(lambda delta: event.set())
+        await self.client.chat('hello')
+        await asyncio.wait_for(event.wait(), 2)
+    async def test_ordered_deltas_finish_before_chat(self):
+        received = []
+        async def handler(delta):
+            if delta == "a": await asyncio.sleep(.05)
+            received.append(delta)
+        self.client.on_text(handler)
+        await self.client.chat('ordered')
+        self.assertEqual(received, list('abc'))
+
+    async def test_tool_snapshot(self):
+        self.client.register_tool('echo', 'original', {}, lambda args: 'original')
+        running = asyncio.create_task(self.client.run('go'))
+        await asyncio.sleep(0)
+        self.client.register_tool('echo', 'replacement', {}, lambda args: 'replacement')
+        self.assertIn('original', await running)
+        self.assertIn('replacement', await self.client.run('go'))
+
+    async def test_bad_process(self):
+        with self.assertRaises(AgentPortError): await self.client.chat('malformed')
+    async def test_exit(self):
+        with self.assertRaises(AgentPortError): await self.client.chat('exit')
+    async def test_close_in_callback(self):
+        closed = asyncio.Event()
+        async def handler(delta):
+            await asyncio.sleep(.05)
+            await self.client.close()
+            closed.set()
+        self.client.on_text(handler)
+        await asyncio.wait_for(self.client.chat('ordered'), 4)
+        self.assertTrue(closed.is_set())
+
+    async def test_close(self):
+        await self.client.close()
+        with self.assertRaises(AgentPortError): await self.client.get_session()
+    async def test_cancellation(self):
+        task = asyncio.create_task(self.client.chat('wait'))
+        await asyncio.sleep(.1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError): await task
+        self.assertEqual(await self.client.chat('after'), 'after')
+    async def test_oversized_request(self):
+        with self.assertRaises(AgentPortError): await self.client.chat('x' * (8 * 1024 * 1024))
+        self.assertEqual(await self.client.chat('after'), 'after')
+    async def test_close_pending(self):
+        task = asyncio.create_task(self.client.chat('wait'))
+        await asyncio.sleep(.1)
+        await self.client.close()
+        with self.assertRaises(AgentPortError): await task
+    async def test_oversized_tool_result(self):
+        self.client.register_tool('echo', 'Echo', {}, lambda args: 'x' * (8 * 1024 * 1024))
+        self.assertIn('tool_failed', await self.client.run('go'))

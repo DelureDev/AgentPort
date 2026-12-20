@@ -1,0 +1,219 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Tests")]
+namespace AgentPort;
+
+public sealed class AgentPortException(string code) : Exception(code)
+{
+    public string Code { get; } = code;
+}
+
+public sealed class AgentPortClient : IAsyncDisposable
+{
+    const int Limit = 8 * 1024 * 1024;
+    readonly string appName, profile;
+    readonly ProcessStartInfo startInfo;
+    readonly SemaphoreSlim startLock = new(1), writeLock = new(1);
+    sealed class Pending : TaskCompletionSource<JsonNode?>
+    {
+        public Pending() : base(TaskCreationOptions.RunContinuationsAsynchronously) { }
+        public volatile bool Active = true;
+        public Task Text { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
+        // Only the RPC reader appends. Consumer code never blocks that reader.
+        public void Append(Action<string> handler, string delta)
+        {
+            var previous = Text;
+            Text = System.Threading.Tasks.Task.Run(async () => {
+                await previous.ConfigureAwait(false);
+                if (!Active) return;
+                try { handler(delta); } catch { }
+            });
+        }
+    }
+    readonly ConcurrentDictionary<long, Pending> pending = new();
+    readonly ConcurrentDictionary<string, (JsonObject Schema, Func<JsonObject, Task<JsonNode?>> Handler)> tools = new();
+    readonly ConcurrentDictionary<Task, byte> handlers = new();
+    readonly ConcurrentDictionary<long, Dictionary<string, (JsonObject Schema, Func<JsonObject, Task<JsonNode?>> Handler)>> runs = new();
+    Process? process;
+    Task? reader;
+    long nextId;
+    volatile bool closed;
+    readonly object disposalLock = new();
+    Task? disposalTask;
+    public event Action<string>? OnText;
+
+    public AgentPortClient(string appName, string profile = "default")
+        : this(appName, new ProcessStartInfo(FindCore()), profile) { }
+    internal AgentPortClient(string appName, ProcessStartInfo processStartInfo, string profile = "default")
+    {
+        this.appName = appName; this.profile = profile;
+        startInfo = processStartInfo;
+        startInfo.UseShellExecute = false; startInfo.RedirectStandardInput = true;
+        startInfo.RedirectStandardOutput = true; startInfo.RedirectStandardError = true;
+        startInfo.CreateNoWindow = true;
+        startInfo.StandardInputEncoding = new UTF8Encoding(false);
+    }
+    static string FindCore()
+    {
+        if (!(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) throw new PlatformNotSupportedException();
+        if (RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)) throw new PlatformNotSupportedException();
+        if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture != Architecture.X64 || OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture != Architecture.Arm64) throw new PlatformNotSupportedException();
+        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+        var name = OperatingSystem.IsWindows() ? "agentport-core.exe" : "agentport-core";
+        var root = Path.GetDirectoryName(typeof(AgentPortClient).Assembly.Location)!;
+        var path = Path.Combine(root, "runtimes", $"{os}-{arch}", "native", name);
+        if (!File.Exists(path)) path = Path.Combine(root, name);
+        if (!File.Exists(path)) throw new AgentPortException("core_unavailable");
+        if (!OperatingSystem.IsWindows())
+        {
+            var mode = File.GetUnixFileMode(path);
+            if ((mode & UnixFileMode.UserExecute) == 0) File.SetUnixFileMode(path, mode | UnixFileMode.UserExecute);
+        }
+        return path;
+    }
+    async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (closed) throw new AgentPortException("client_closed");
+            if (process != null) return;
+            process = Process.Start(startInfo) ?? throw new AgentPortException("core_unavailable");
+            process.ErrorDataReceived += (_, _) => { }; process.BeginErrorReadLine();
+            reader = ReadAsync();
+            if (closed) throw new AgentPortException("client_closed");
+            var result = await RequestAsync("initialize", new() { ["protocol"] = 1, ["appName"] = appName, ["profile"] = profile }, cancellationToken, false).ConfigureAwait(false);
+            if (result?["protocol"]?.GetValue<int>() != 1) throw new AgentPortException("protocol_error");
+        }
+        catch { closed = true; try { process?.Kill(true); } catch { } throw; }
+        finally { startLock.Release(); }
+    }
+    async Task SendAsync(JsonObject frame)
+    {
+        if (closed) throw new AgentPortException("client_closed");
+        var data = Encoding.UTF8.GetBytes(frame.ToJsonString(new JsonSerializerOptions { WriteIndented = false }) + "\n");
+        if (data.Length > Limit) throw new AgentPortException("message_too_large");
+        await writeLock.WaitAsync().ConfigureAwait(false);
+        try { await process!.StandardInput.BaseStream.WriteAsync(data).ConfigureAwait(false); await process.StandardInput.BaseStream.FlushAsync().ConfigureAwait(false); }
+        finally { writeLock.Release(); }
+    }
+    async Task<JsonNode?> RequestAsync(string method, JsonObject? parameters = null, CancellationToken cancellationToken = default, bool start = true)
+    {
+        var snapshot = method == "run" ? tools.ToDictionary(t => t.Key, t => t.Value) : null;
+        if (snapshot != null)
+            parameters!["tools"] = new JsonArray(snapshot.Values.Select(t => (JsonNode)t.Schema.DeepClone()).ToArray());
+        if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var id = Interlocked.Increment(ref nextId);
+        var source = new Pending();
+        pending[id] = source;
+        if (snapshot != null) runs[id] = snapshot;
+        try
+        {
+            await SendAsync(new() { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters ?? new() }).ConfigureAwait(false);
+            try
+            {
+                var response = await source.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await source.Text.WaitAsync(cancellationToken).ConfigureAwait(false);
+                return response;
+            }
+            catch (OperationCanceledException) { await SendAsync(new() { ["jsonrpc"] = "2.0", ["method"] = "cancel", ["params"] = new JsonObject { ["id"] = id } }).ConfigureAwait(false); throw; }
+        }
+        finally { source.Active = false; pending.TryRemove(id, out _); runs.TryRemove(id, out _); }
+    }
+    void Spawn(Func<Task> action)
+    {
+        var task = Task.Run(async () => { try { await action().ConfigureAwait(false); } catch { } });
+        handlers[task] = 0;
+        _ = task.ContinueWith(t => { handlers.TryRemove(t, out _); }, TaskScheduler.Default);
+    }
+    async Task ReadAsync()
+    {
+        try
+        {
+            var stream = process!.StandardOutput.BaseStream;
+            var buffer = new byte[8192]; using var line = new MemoryStream();
+            while (true)
+            {
+                var count = await stream.ReadAsync(buffer).ConfigureAwait(false);
+                if (count == 0) break;
+                for (int i = 0; i < count; i++)
+                {
+                    if (line.Length >= Limit) throw new AgentPortException("protocol_error");
+                    if (buffer[i] != 10) { line.WriteByte(buffer[i]); continue; }
+                    var frame = JsonNode.Parse(new UTF8Encoding(false, true).GetString(line.ToArray()))!.AsObject(); line.SetLength(0);
+                    if (frame["jsonrpc"]?.GetValue<string>() != "2.0") throw new AgentPortException("protocol_error");
+                    var method = frame["method"]?.GetValue<string>();
+                    if (method == "tool" && frame["id"] is JsonValue toolId && toolId.TryGetValue<string>(out _)) Spawn(() => HandleToolAsync(frame));
+                    else if (method == "text")
+                    {
+                        var requestId = frame["params"]!["requestId"]!.GetValue<long>();
+                        if (OnText is { } handler && pending.TryGetValue(requestId, out var request))
+                            request.Append(handler, frame["params"]!["delta"]!.GetValue<string>());
+                    }
+                    else if (frame["id"] is JsonValue value && value.TryGetValue<long>(out var id))
+                    {
+                        if (pending.TryGetValue(id, out var source))
+                        {
+                            if (frame["error"] != null) source.TrySetException(new AgentPortException(frame["error"]?["data"]?["code"]?.GetValue<string>() ?? "core_error"));
+                            else if (frame.ContainsKey("result")) source.TrySetResult(frame["result"]?.DeepClone());
+                            else throw new AgentPortException("protocol_error");
+                        }
+                    }
+                    else throw new AgentPortException("protocol_error");
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            closed = true;
+            foreach (var source in pending.Values) source.TrySetException(new AgentPortException("core_unavailable"));
+            try { process?.Kill(true); } catch { }
+        }
+    }
+    async Task HandleToolAsync(JsonObject frame)
+    {
+        var response = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = frame["id"]!.DeepClone() };
+        try { var p = frame["params"]!; var result = await runs[p["requestId"]!.GetValue<long>()][p["name"]!.GetValue<string>()].Handler(p["arguments"]!.AsObject()).ConfigureAwait(false); response["result"] = result?.DeepClone(); if (Encoding.UTF8.GetByteCount(response.ToJsonString()) + 1 > Limit) throw new AgentPortException("message_too_large"); }
+        catch { response.Remove("result"); response["error"] = new JsonObject { ["code"] = -32000, ["message"] = "tool_failed" }; }
+        await SendAsync(response).ConfigureAwait(false);
+    }
+    public void RegisterTool(string name, string description, JsonObject parameters, Func<JsonObject, Task<JsonNode?>> handler) => tools[name] = (new() { ["name"] = name, ["description"] = description, ["parameters"] = parameters.DeepClone() }, handler);
+    public void RegisterTool(string name, string description, JsonObject parameters, Func<JsonObject, JsonNode?> handler) => RegisterTool(name, description, parameters, args => Task.FromResult(handler(args)));
+    public Task<JsonNode?> SignInAsync(CancellationToken cancellationToken = default) => RequestAsync("signIn", cancellationToken: cancellationToken);
+    public Task<JsonNode?> GetSessionAsync(CancellationToken cancellationToken = default) => RequestAsync("getSession", cancellationToken: cancellationToken);
+    public Task<JsonNode?> SignOutAsync(CancellationToken cancellationToken = default) => RequestAsync("signOut", cancellationToken: cancellationToken);
+    public Task<JsonNode?> ListModelsAsync(CancellationToken cancellationToken = default) => RequestAsync("listModels", cancellationToken: cancellationToken);
+    public Task<JsonNode?> ClearAsync(CancellationToken cancellationToken = default) => RequestAsync("clear", cancellationToken: cancellationToken);
+    public Task<JsonNode?> ResumeAfterLimitAsync(CancellationToken cancellationToken = default) => RequestAsync("resumeAfterLimit", cancellationToken: cancellationToken);
+    public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default) => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken);
+    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken);
+    async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token)
+    {
+        var p = new JsonObject { ["text"] = text };
+        if (model != null) p["model"] = model; if (instructions != null) p["instructions"] = instructions; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
+        return (await RequestAsync(method, p, token).ConfigureAwait(false))!.GetValue<string>();
+    }
+    public ValueTask DisposeAsync()
+    {
+        lock (disposalLock) return new ValueTask(disposalTask ??= DisposeCoreAsync());
+    }
+    async Task DisposeCoreAsync()
+    {
+        closed = true;
+        try { process?.Kill(true); } catch { }
+        if (process != null) await process.WaitForExitAsync().ConfigureAwait(false);
+        if (reader != null) await reader.ConfigureAwait(false);
+        await startLock.WaitAsync().ConfigureAwait(false);
+        try { try { process?.Kill(true); } catch { } process?.Dispose(); process = null; }
+        finally { startLock.Release(); }
+    }
+    public ValueTask CloseAsync() => DisposeAsync();
+}
