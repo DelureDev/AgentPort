@@ -51,13 +51,13 @@ jobs:
         shell: bash
         run: |
           case "${{ matrix.rid }}" in
-            win-x64) previous=7128064 ;;
-            osx-arm64) previous=7495088 ;;
-            linux-x64) previous=8475904 ;;
-            linux-arm64) previous=7750368 ;;
+            win-x64) previous=7444480 ;;
+            osx-arm64) previous=7768544 ;;
+            linux-x64) previous=8722496 ;;
+            linux-arm64) previous=7971584 ;;
           esac
           full=$(wc -c < core/target/release/agentport-core${{ matrix.suffix }} | tr -d '[:space:]')
-          printf 'Core sizes for %s in bytes. Base %s, full %s, full change from 0.2.0 %+d.\n' \
+          printf 'Core sizes for %s in bytes. Base %s, full %s, full change from 0.3.0 %+d.\n' \
             "${{ matrix.rid }}" "$BASE_BYTES" "$full" "$((full - previous))" | tee -a "$GITHUB_STEP_SUMMARY"
           if (( BASE_BYTES > 10000000 || full > 20000000 )); then
             echo "::notice::Review binary growth when convenient. Size guidance is advisory."
