@@ -91,6 +91,24 @@ fn local_schema(v: &mut Value, depth: u32) -> Result<()> {
                 }
                 obj.insert("additionalProperties".into(), Value::Bool(false));
                 obj.entry("properties").or_insert_with(|| json!({}));
+                let properties = obj["properties"]
+                    .as_object()
+                    .ok_or(Error::new("invalid_params"))?;
+                if !properties.is_empty() {
+                    let required = obj
+                        .get("required")
+                        .and_then(Value::as_array)
+                        .ok_or(Error::new("invalid_params"))?;
+                    if properties.len() != required.len()
+                        || !properties
+                            .keys()
+                            .all(|key| required.iter().any(|item| item == key))
+                    {
+                        return Err(Error::new("invalid_params"));
+                    }
+                } else {
+                    obj.entry("required").or_insert_with(|| json!([]));
+                }
             }
             for child in obj.values_mut() {
                 local_schema(child, depth + 1)?;

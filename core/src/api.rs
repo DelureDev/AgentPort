@@ -87,7 +87,7 @@ pub async fn within<T>(
         r=timeout_at(deadline,f)=>r.map_err(|_|Error::new("timeout"))?
     }
 }
-async fn limited(mut response: reqwest::Response, limit: usize) -> Result<Value> {
+pub(crate) async fn limited(mut response: reqwest::Response, limit: usize) -> Result<Value> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()

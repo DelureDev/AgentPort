@@ -74,6 +74,34 @@ fn random() -> String {
 fn invalid() -> Error {
     Error::new("invalid_identity")
 }
+fn auth_refusal(status: u16, body: &Value) -> Error {
+    // Normalize only known categories. OAuth error descriptions can contain PII.
+    for field in [
+        &body["error"],
+        &body["error"]["code"],
+        &body["error_code"],
+        &body["detail"]["code"],
+        &body["detail"]["error_code"],
+        &body["code"],
+    ] {
+        let kind = match field.as_str() {
+            Some("unsupported_country_region_territory") => "unsupported_region",
+            Some("3p_delegated_access_policy_denied") => "workspace_denied",
+            Some("access_denied" | "consent_required") => "access_denied",
+            Some("invalid_client" | "invalid_client_id") => "invalid_client",
+            _ => continue,
+        };
+        return Error::http(kind, status);
+    }
+    Error::http(
+        if status == 403 {
+            "forbidden"
+        } else {
+            "network"
+        },
+        status,
+    )
+}
 fn client_valid(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 256
@@ -157,14 +185,16 @@ impl Auth {
             .send()
             .await
             .map_err(|_| Error::new("network"))?;
-        if !r.status().is_success() {
-            return Err(Error::http("network", r.status().as_u16()));
-        }
+        let status = r.status();
         // Caller must supply a client with redirects disabled; reject unexpected final origins too.
         if r.url().origin() != Url::parse(ISSUER).unwrap().origin() {
             return Err(Error::new("network"));
         }
-        r.json().await.map_err(|_| Error::new("network"))
+        let body = crate::api::limited(r, 1024 * 1024).await;
+        if !status.is_success() {
+            return Err(auth_refusal(status.as_u16(), &body.unwrap_or(Value::Null)));
+        }
+        body.map_err(|_| Error::new("network"))
     }
     async fn identity(&self, token: &str, client: &str, nonce: Option<&str>) -> Result<Value> {
         let keys = self
@@ -380,7 +410,7 @@ impl Auth {
             return e;
         }
         self.record = base;
-        Error::http("network", status)
+        auth_refusal(status, body)
     }
     async fn renew(&mut self) -> Result<()> {
         let base = self.record.clone();
@@ -412,7 +442,9 @@ impl Auth {
                 .await
                 .map_err(|_| Error::new("reauth_required"))?;
             let status = response.status();
-            let body: Value = response.json().await.unwrap_or(Value::Null);
+            let body = crate::api::limited(response, 1024 * 1024)
+                .await
+                .unwrap_or(Value::Null);
             if !status.is_success() {
                 return Err(self.refused(status.as_u16(), &body, base));
             }
@@ -468,6 +500,9 @@ impl Auth {
     }
     pub async fn sign_out(&mut self) -> Result<Value> {
         let old = self.record.clone();
+        if old.grant.is_none() && old.pending.is_none() && !old.reauth {
+            return Ok(self.view());
+        }
         self.record = old.retired();
         self.record.reauth = false;
         let token = old
@@ -647,6 +682,29 @@ fn verify_identity(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auth_error_details_are_allowlisted() {
+        assert_eq!(
+            auth_refusal(
+                403,
+                &json!({"error":{"code":"unsupported_country_region_territory"}})
+            )
+            .code,
+            "unsupported_region"
+        );
+        assert_eq!(
+            auth_refusal(
+                403,
+                &json!({"detail":{"error_code":"3p_delegated_access_policy_denied"}})
+            )
+            .code,
+            "workspace_denied"
+        );
+        assert_eq!(
+            auth_refusal(403, &json!({"error":"private text"})).code,
+            "forbidden"
+        );
+    }
     fn claims() -> Value {
         json!({"iss":ISSUER,"aud":"client","sub":"subject","iat":now(),"exp":now()+3600,"nonce":"nonce"})
     }
@@ -658,11 +716,12 @@ mod tests {
         static PAIR: std::sync::OnceLock<(jsonwebtoken::EncodingKey, Value)> =
             std::sync::OnceLock::new();
         PAIR.get_or_init(|| {
-            let private=rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng,2048).unwrap();
-            let public=rsa::RsaPublicKey::from(&private);
+            use rsa::Generate;
+            let private=rsa::PrivateKey::generate();
+            let public=private.to_public_key();
             let pem=private.to_pkcs8_pem(LineEnding::LF).unwrap();
             let key=jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap();
-            let jwks=json!({"keys":[{"kty":"RSA","kid":"synthetic","alg":"RS256","use":"sig","n":URL_SAFE_NO_PAD.encode(public.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(public.e().to_bytes_be())}]});
+            let jwks=json!({"keys":[{"kty":"RSA","kid":"synthetic","alg":"RS256","use":"sig","n":URL_SAFE_NO_PAD.encode(public.n().to_be_bytes_trimmed_vartime()),"e":URL_SAFE_NO_PAD.encode(public.e().to_be_bytes_trimmed_vartime())}]});
             (key,jwks)
         })
     }
@@ -730,7 +789,7 @@ mod tests {
         let t = jsonwebtoken::encode(
             &jsonwebtoken::Header::default(),
             &claims(),
-            &jsonwebtoken::EncodingKey::from_secret(b"synthetic-only"),
+            &jsonwebtoken::EncodingKey::from_secret(&[9u8; 32]).unwrap(),
         )
         .unwrap();
         assert!(verify_identity(&t, keys, "client", None, now()).is_err());

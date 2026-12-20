@@ -188,8 +188,11 @@ async fn schemas_and_secrets_stop_before_network() {
     let mut fixture = Fixture::default();
     let mut reference = params();
     reference["tools"][0]["parameters"]["properties"]["x"] = json!({"$ref":"file:///not-allowed"});
+    let mut invalid_required = params();
+    invalid_required["tools"][0]["parameters"]["required"] = json!([]);
     for p in [
         reference,
+        invalid_required,
         json!({"text":"access_token=synthetic"}),
         json!({"text":"http://127.0.0.1:1234/auth/callback?test"}),
         json!({"text":"hello","instructions":"refresh_token=synthetic"}),

@@ -11,7 +11,7 @@ aes-gcm = "0.10"
 base64 = "0.22"
 dirs = "6"
 fs2 = "0.4"
-jsonwebtoken = "9"
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 jsonschema = { version = "0.33", default-features = false }
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 rand = "0.8"
@@ -38,4 +38,4 @@ debug = 0
 libdbus-sys = { version = "0.2", features = ["vendored"] }
 
 [dev-dependencies]
-rsa = "0.9"
+rsa = "0.10"
