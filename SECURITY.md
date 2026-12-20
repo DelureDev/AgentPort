@@ -1,6 +1,6 @@
 # Security and privacy
 
-[Overview](README.md) · [Integration guide](GUIDE.md) · [FAQ](FAQ.md)
+[Overview](README.md) · [Integration guide](docs/GUIDE.md) · [FAQ](docs/FAQ.md)
 
 ## Report a security issue
 
@@ -29,7 +29,7 @@ The core owns OAuth credentials. SDK methods never return a verifier, callback U
 - Notes are opt-in. The core stores them in the same encrypted profile. Writes fail if protected storage is unavailable. The host can read any note in its profile and can select notes to send to OpenAI. Never use notes as a password manager. Removing a note does not erase previously sent copies.
 - Sign-out clears profile notes and removes the local grant before attempting revocation when a refresh token is available. The installation registration, account binding, protected key, directory and lock file may remain. Closing a client ends the process and clears in-memory conversation state. It preserves any saved grant.
 
-See the [authentication implementation notes](docs/AUTH.md) and [host responsibilities](INTEGRATION.md).
+See the [authentication implementation notes](docs/AUTH.md) and [host responsibilities](docs/INTEGRATION.md).
 
 ## MCP server trust
 
@@ -46,7 +46,7 @@ The MCP client is disabled until configured. Trust the server, its administrator
 
 The core applies schema validation, bounded tool rounds and call counts, output size checks and a filter for common secret patterns. This filter cannot recognize every credential, private fact, encoded secret or file. The host must limit data before calling the SDK. Use a fixed set of narrow, permission-checked tools. Never execute arbitrary model text. Require explicit user confirmation for consequential actions and show the actual destination and payload. Treat streamed text as untrusted display data.
 
-`store: false` is an inference request option. It does not specify the host's data retention or guarantee that no provider logs exist. Review the [privacy checklist](INTEGRATION.md) for every consuming app.
+`store: false` is an inference request option. It does not specify the host's data retention or guarantee that no provider logs exist. Review the [privacy checklist](docs/INTEGRATION.md) for every consuming app.
 
 ## Disconnect and recover
 
@@ -57,4 +57,4 @@ The core applies schema validation, bounded tool rounds and call counts, output 
 
 ## Distribution
 
-Release archives have SHA-256 digests and include the MIT license and dependency notices. Verify digests through a trusted channel. The native binaries have no publisher signature or Apple notarization. Signing the consuming app, preserving native file permissions and protecting its update chain are distributor responsibilities. There is no guarantee of immunity from credential theft or other attacks.
+Before installation, [verify the signed manifest](docs/SIGNING.md) with a trusted checkout and independently checked public key. It covers each release archive, the embedded native cores and the checksum and notice files. Each archive includes the MIT license and dependency notices. There is no Windows Authenticode signature, Apple Developer ID signature or Apple notarization. Signing the consuming app, preserving native file permissions and protecting its update chain are distributor responsibilities. There is no guarantee of immunity from credential theft or other attacks.

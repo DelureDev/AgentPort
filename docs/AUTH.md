@@ -16,4 +16,4 @@ Synthetic tests use temporary directories and test-only keys; they never read re
 
 Run the synthetic suite with `cargo test --release --locked --manifest-path core/Cargo.toml`. A separate vault test uses a random temporary key in the local OS vault, reopens a synthetic record, and removes both. Run it explicitly with `cargo test --release --locked --manifest-path core/Cargo.toml native_vault_reopens -- --ignored`. It never uses an account.
 
-The Rust core does not migrate Electron credential files. Use a fresh registration when upgrading. The host app must provide consent and usage disclosures. See the [integration notes](../INTEGRATION.md).
+The Rust core does not migrate Electron credential files. Use a fresh registration when upgrading. The host app must provide consent and usage disclosures. See the [integration notes](INTEGRATION.md).

@@ -1,6 +1,6 @@
 # Use MCP tools and saved notes
 
-[Install a platform SDK](../GUIDE.md) · [Security](../SECURITY.md) · [Protocol](PROTOCOL.md) · [Transport details](MCP-TRANSPORT.md)
+[Install a platform SDK](GUIDE.md) · [Security](../SECURITY.md) · [Protocol](PROTOCOL.md) · [Transport details](MCP-TRANSPORT.md)
 
 AgentPort is an MCP **client**. It connects your local app to servers you choose. It does not expose your ChatGPT session as an MCP server. ChatGPT is the only supported model provider. A host can use tools without any model.
 
@@ -14,7 +14,7 @@ AgentPort is an MCP **client**. It connects your local app to servers you choose
 
 ## Run the sample
 
-Install the [Python wheel](../GUIDE.md#python) and run this from the checkout root. The [example server](../examples/mcp_inventory.py) returns fixed stock counts. It requires only Python. Inspect the script before starting it.
+Install the [Python wheel](GUIDE.md#python) and run this from the checkout root. The [example server](../examples/mcp_inventory.py) returns fixed stock counts. It requires only Python. Inspect the script before starting it.
 
 ```python
 import asyncio
@@ -48,7 +48,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Declining the call raises `permission_denied`. For a noninteractive demonstration of both paths run `python scripts/check_live.py --offline`. For a model-assisted task, first show the [usage disclosure](../INTEGRATION.md), obtain a connected session and ask the user before calling `await client.run("Check how many pencils are in stock.")`. Model selection and tool use can vary.
+Declining the call raises `permission_denied`. For both outcomes use the [offline examples in four languages](../examples/README.md) or run `python scripts/check_live.py --offline` with the signed draft files. Add `--packages out/local` after a [local build](LOCAL-BUILD.md). For a model-assisted task, first show the [usage disclosure](INTEGRATION.md), obtain a connected session and ask the user before calling `await client.run("Check how many pencils are in stock.")`. Model selection and tool use can vary.
 
 ## Configure a server
 

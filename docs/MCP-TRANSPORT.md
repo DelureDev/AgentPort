@@ -42,7 +42,7 @@ fresh initialization, never an automatic tool-call retry.
 The [portable process test](../core/tests/mcp_stdio.rs) runs a separate Rust
 server and checks environment isolation, discovery, approval and execution.
 Other tests cover loopback HTTP JSON and SSE, session headers, pagination,
-fragmented events, invalid IDs and unsolicited requests. See [verification](../VERIFICATION.md).
+fragmented events, invalid IDs and unsolicited requests. See [verification](VERIFICATION.md).
 
 The implementation targets the MCP [transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 and [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)

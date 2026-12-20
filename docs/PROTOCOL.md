@@ -8,7 +8,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.3.0","capabilities":{"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.3.1","capabilities":{"mcp":true,"memory":true}}}
 ```
 
 ## SDK map
@@ -104,4 +104,4 @@ Standard JSON-RPC error numbers cover parsing, invalid requests, missing methods
 {"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"reauth_required","data":{"code":"reauth_required"}}}
 ```
 
-See the [troubleshooting table](../FAQ.md#troubleshooting) and [authentication design](AUTH.md).
+See the [troubleshooting table](FAQ.md#troubleshooting) and [authentication design](AUTH.md).

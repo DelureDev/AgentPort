@@ -1,27 +1,43 @@
-# Local source build
+# Build an SDK for this computer
 
-Use Python 3.11+ and a current Rust toolchain (rustc and Cargo). From the repository root:
+Use this route if you have the source tree and no release downloads. Work from the checkout root. The first build can fetch dependencies. It never signs in or contacts a model.
+
+## Prerequisites
+
+- Python 3.11+ with `venv` and `pip`, current Rust and Cargo (CI uses 1.100.1), a C compiler and a linker. On Windows the examples can use `py -3.13` in place of `python`. On macOS and Linux you may need `python3`.
+- Windows x64 with Visual Studio C++ Build Tools and Windows SDK or a working Rust GNU toolchain. On Apple Silicon install Xcode Command Line Tools. On x64 or ARM64 Linux use glibc 2.35+ with a native build toolchain and `pkg-config`. Durable Linux storage needs an unlocked Secret Service session.
+- For `--sdk node` install Node.js 22+ and npm. For `--sdk dotnet` install .NET SDK 8.0.x as specified by [global.json](../global.json). For `--sdk all` install both.
+
+## Choose a build
+
+For the shortest path run the following in a fresh checkout.
 
 ```sh
 python scripts/build_local.py --sdk python
 python scripts/check_live.py --offline --packages out/local
 ```
 
-The default SDK is Python. `--sdk node` requires Node 22+ and npm;
-`--sdk dotnet` requires .NET SDK 8+; `--sdk all` requires both.
-Cargo and package-manager dependencies may need network access. No account is connected.
-Only the supported current host is built: Windows x64, macOS arm64, Linux x64 or arm64.
-Linux wheel tags follow the release platform policy; build on a compatible glibc host.
+The check installs the wheel into a temporary environment. Expect a refused call followed by one approved lookup of 12 pencils. Neither step calls a model.
 
-Artifacts, LICENSE, third-party notices and SHA256SUMS go to `out/local`.
-Move previous artifacts before rebuilding: the builder refuses nonempty output.
-Cargo uses a temporary target directory that is removed after the build, unless
-CARGO_TARGET_DIR is already configured, in which case that directory is respected.
-Remove that external directory yourself when no longer needed. No full release matrix
-is built or verified by this command; full release verification remains unchanged.
+To exercise all languages in one build use a separate clean checkout or move the previous `out/local` directory first.
 
-The live checker defaults to `out/packages`. Pass `--packages DIRECTORY` for local
-or downloaded packages. Missing files and digest failures stop before installation.
-Each successful check installs its wheel in a new temporary environment, avoiding
-changes or downgrades to your existing Python installation. Without `--offline`,
-real sign-in and inference still require separate interactive confirmations.
+```sh
+python scripts/build_local.py --sdk all
+python sdks/verify_install.py --local out/local
+```
+
+The Node build installs the development compiler from the lockfile. The [examples](../examples/README.md) run in temporary consumer projects. Local verification requires all three SDKs. Full release verification checks twelve archives across the four supported platforms.
+
+## Output and cleanup
+
+`out/local` contains the selected packages, license, third-party notices and `SHA256SUMS`. Install from this directory using the [SDK guide](GUIDE.md#install-the-sdk). A local build has no project release signature. Use it on the build host only. In particular, a local Linux wheel can depend on the host's newer glibc.
+
+The builder refuses a nonempty output directory. It uses a temporary Cargo target directory unless you set `CARGO_TARGET_DIR` to keep a build cache. npm development files remain under `sdks/typescript`. A temporary environment keeps the verification install separate from your application.
+
+You can also run the Rust protocol test without installing an SDK.
+
+```sh
+cargo test --manifest-path core/Cargo.toml --locked --release --test mcp_stdio
+```
+
+Look for `PASS native MCP stdio handshake, isolated environment, approval and call`.

@@ -1,11 +1,18 @@
 # Changelog
 
+## 0.3.1
+
+- Added a [host-only build](docs/LOCAL-BUILD.md) and actionable recovery when the account check cannot find a verified wheel.
+- Added [offline inventory consumers](examples/README.md) in Python, JavaScript, TypeScript and C#. CI runs the installed examples and an offline [npm staging rehearsal](docs/PACKAGING.md) on all four targets.
+- Added [project signatures](docs/SIGNING.md) for private release archives and native core digests. No OS publisher signature or registry publication.
+- Reworked the [integration guide](docs/GUIDE.md), [FAQ](docs/FAQ.md) and [documentation index](docs/README.md). The SDK wire protocol remains at version 1.
+
 ## 0.3.0
 
 - Added an opt-in MCP tools client for local stdio and Streamable HTTP endpoints, atomic discovery, per-tool policies and per-call approval callbacks across all SDKs. ChatGPT remains the sole model provider.
 - Added encrypted profile notes with explicit selection per turn, deletion and sign-out cleanup.
 - Added a [read-only inventory example](examples/mcp_inventory.py) and an offline end-to-end check.
-- Split npm and NuGet artifacts by target. Use [the migration guide](GUIDE.md#upgrade-from-02) to choose the right package. Python continues to use platform wheels.
+- Split npm and NuGet artifacts by target. Use [the migration guide](docs/GUIDE.md#upgrade-from-02) to choose the right package. Python continues to use platform wheels.
 - Added a base build without MCP and memory, a CI size report, and installed MCP checks for all four targets.
 
 ## 0.2.0
@@ -18,7 +25,7 @@ AgentPort now ships a local Rust runtime with SDKs for Python, JavaScript/TypeSc
 - Added ordered streaming, cancellation, model discovery, in-memory chat, separate tool runs, strict JSON Schema checks and limits on calls and output.
 - Added native vault tests, isolated package installation checks, platform and binary verification, and dependency notices covering all four targets.
 
-**Migration is required.** The 0.1 TypeScript API, Electron adapter and saved sessions are not interchangeable with 0.2. Use a fresh registration. See the [upgrade guide](GUIDE.md#upgrade-from-01).
+**Migration is required.** The 0.1 TypeScript API, Electron adapter and saved sessions are not interchangeable with 0.2. Use a fresh registration. See the [upgrade guide](docs/GUIDE.md#upgrade-from-01).
 
 ## 0.1.0
 

@@ -1,6 +1,6 @@
 # Host responsibilities
 
-This engineering review covers the local connector in version 0.3.0. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
+This engineering review covers the local connector in version 0.3.1. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
 
 ## Which integrations fit?
 
@@ -19,7 +19,7 @@ Do not use the connector to serve other users from one subscription, rotate acco
 | MCP | Optional client-side tools over stdio or Streamable HTTP. The core performs discovery before approval. Direct calls can run without a ChatGPT session. | Review each executable and endpoint. Disclose service recipients, arguments and tool results. Never give a server a ChatGPT token. Confirm consequential actions and enforce your own access controls. |
 | Notes | Optional encrypted values scoped to the app profile. Only explicitly selected keys are included in model input. Sign-out clears saved notes. | Obtain consent to save and transmit data. Offer review and deletion. Explain that answers and tool calls can repeat selected information. |
 | Request authority | Calls begin through host code. A tool run can issue up to four model requests. No built-in background jobs or telemetry. | Restrict actions to the connected user's activity. Require express consent for automation. Treat model output as untrusted. Obtain separate approval for consequential tool actions and show [usage controls](https://chatgpt.com/settings/usage). |
-| Storage and recovery | Encrypted sessions with an OS-held key, memory fallback for new profiles, refresh recovery, revocation attempt and local sign-out. | Protect the process, files, IPC, logs and network adapters. Show warnings. Stop using a failed profile and explain how to disconnect in ChatGPT settings. Follow the [security guide](SECURITY.md). |
+| Storage and recovery | Encrypted sessions with an OS-held key, memory fallback for new profiles, refresh recovery, revocation attempt and local sign-out. | Protect the process, files, IPC, logs and network adapters. Show warnings. Stop using a failed profile and explain how to disconnect in ChatGPT settings. Follow the [security guide](../SECURITY.md). |
 | Operations | The MIT license covers AgentPort code. Third-party dependencies retain their respective licenses. | Provide user support, maintain the app and comply with applicable terms, licenses and law. Respect workspace, regional and plan limits. Do not alter or sublicense OpenAI technology or imply endorsement. Promptly report relevant incidents to OpenAI. |
 
 ## Example disclosure for a local host
@@ -28,6 +28,6 @@ Adapt this text to your implementation, data retention and support channel. Link
 
 > This app opens OpenAI in your browser. If you connect, it receives your account identifier, profile information, email when available and permission to stay connected. If you allow plan usage, it can send your messages, earlier turns and approved tool data to OpenAI. Requests use your ChatGPT allowance and may spend extra credits if you enabled them. Review [usage settings](https://chatgpt.com/settings/usage). You can cancel, sign out here or disconnect the app in ChatGPT settings. Never paste passwords or verification codes into the app.
 
-If the host offers integrations, name each server and explain which data it will receive before configuring it. Give users a way to remove servers and review individual calls. Show selected notes before sending them. See the [MCP guide](docs/MCP.md).
+If the host offers integrations, name each server and explain which data it will receive before configuring it. Give users a way to remove servers and review individual calls. Show selected notes before sending them. See the [MCP guide](MCP.md).
 
 Tell users whether your host protects credentials with the operating system or keeps them in memory. Explain any additional destinations, logging, deletion schedule, support contact and data rights. Keep the core inside the local application boundary. Never relay arbitrary protocol frames from an untrusted process. Review host packaging, update mechanisms, tool handlers and logging before connecting.

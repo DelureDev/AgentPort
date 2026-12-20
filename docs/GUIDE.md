@@ -1,10 +1,15 @@
 # Integrate AgentPort
 
-[Overview](README.md) · [FAQ](FAQ.md) · [Host checklist](INTEGRATION.md) · [Security](SECURITY.md)
+[Overview](../README.md) · [FAQ](FAQ.md) · [Host checklist](INTEGRATION.md) · [Security](../SECURITY.md)
 
 ## Install the SDK
 
-Use a trusted copy of the [release assets](https://github.com/DelureDev/AgentPort/releases) or build them with the [release instructions](RELEASE.md). The examples assume the relevant archives are in `out/packages`. Verify each file against the SHA-256 digest on the trusted release. A checksum downloaded from the same untrusted source as an archive offers no independent authentication.
+Choose one route. No project package has been published to a registry.
+
+- **From source**, [build the SDK for this computer](LOCAL-BUILD.md). Choose `--sdk python`, `--sdk node`, `--sdk dotnet` or `--sdk all`. Replace `out/packages` with `out/local` below.
+- **From the private draft**, download the matching package, `SHA256SUMS` and the two proof files. [Verify the signature and the chosen file](SIGNING.md) before installation.
+
+The commands assume you are in your app or virtual environment. Adjust the archive paths to your checkout. The chat snippets require informed consent, open the system browser when needed and can consume plan allowance and extra credits. [Try an offline example first](../examples/README.md).
 
 | System and runtime architecture | RID | Python wheel suffix | Protected storage |
 | --- | --- | --- | --- |
@@ -20,15 +25,15 @@ Each SDK archive includes only its target binary. Replace `win-x64` in the npm a
 ### Python
 
 ```sh
-python -m pip install --no-index --find-links ./out/packages agentport==0.3.0
+python -m pip install --no-index --find-links ./out/packages agentport==0.3.1
 ```
 
-Run the [complete Python example](README.md#first-conversation). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
+Run the [complete Python example](../README.md#first-conversation). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
 
 ### JavaScript and TypeScript
 
 ```sh
-npm install --ignore-scripts ./out/packages/agentport-connector-0.3.0-win-x64.tgz
+npm install --ignore-scripts --offline --no-audit --no-fund ./out/packages/agentport-connector-0.3.1-win-x64.tgz
 ```
 
 Use a Node 22+ ES module. TypeScript users get declarations from the same archive. In Electron, keep the SDK in a trusted main process and ship the executable outside ASAR. Do not expose a generic IPC bridge to web content.
@@ -57,7 +62,7 @@ try {
 From a .NET 8+ project, adjust the source path to point to the directory containing the NuGet archive.
 
 ```sh
-dotnet add package AgentPort.win-x64 --version 0.3.0 --source ./out/packages
+dotnet add package AgentPort.win-x64 --version 0.3.1 --source ./out/packages
 ```
 
 ```csharp
@@ -86,11 +91,11 @@ The NuGet package supplies RID-specific native assets. Use normal directory depl
 3. Enable model use only for `connected`. Offer sign-in for `signed-out` or `reauth-required`. For `signed-in-no-plan`, explain the missing permission and offer a user-initiated consent retry.
 4. List models for the connected account. Use a returned `slug` or omit `model` to select the first visible model. Do not assume a particular model or workspace is available.
 5. Serialize operations. Cancellation and sign-out can interrupt an active turn. Wait for in-flight work to settle. Refrain from automatic retries, especially after tool execution. Handle the [safe error codes](FAQ.md#troubleshooting).
-6. Call `clear` to forget conversation history. Closing releases the profile lock while preserving any protected registration. Invoke `sign_out`, `signOut` or `SignOutAsync` to retire the local grant and request revocation. Check warnings and offer [manual disconnection](SECURITY.md#disconnect-and-recover).
+6. Call `clear` to forget conversation history. Closing releases the profile lock while preserving any protected registration. Invoke `sign_out`, `signOut` or `SignOutAsync` to retire the local grant and request revocation. Check warnings and offer [manual disconnection](../SECURITY.md#disconnect-and-recover).
 
 ## Add a read-only tool
 
-`run` exposes registered tools for that request only. It starts with an empty task context and leaves chat history unchanged. Use strict object schemas with every property in `required`. Express optional values as nullable fields. Schema references and extra properties are rejected. Tool outputs must be JSON values. Keep them small and free of private information.
+Use this snippet inside an active, connected Python client. `run` exposes registered tools for that request only. It starts with an empty task context and leaves chat history unchanged. Use strict object schemas with every property in `required`. Express optional values as nullable fields. Schema references and extra properties are rejected. Tool outputs must be JSON values. Keep them small and free of private information.
 
 ```python
 def get_stock(args):
@@ -105,11 +110,11 @@ client.register_tool("get_stock", "Look up sample inventory", {
 reply = await client.run("Use get_stock to check the pencil quantity.")
 ```
 
-See [Node](sdks/typescript/README.md) and [.NET](sdks/dotnet/README.md) for the corresponding registrations. A model request is untrusted input. Never give the model a generic shell or arbitrary file access. Check authorization and obtain confirmation inside the handler before a consequential action. Cancellation cannot undo side effects.
+See [Node](../sdks/typescript/README.md) and [.NET](../sdks/dotnet/README.md) for the corresponding registrations. A model request is untrusted input. Never give the model a generic shell or arbitrary file access. Check authorization and obtain confirmation inside the handler before a consequential action. Cancellation cannot undo side effects.
 
 ## Connect tools and save notes
 
-Follow the [MCP and memory guide](docs/MCP.md) for a runnable example, permission defaults, remote connections, note deletion and failure handling. The full runtime supports both features. They stay inactive until you configure them. A direct tool call needs no ChatGPT session. A model-assisted `run` needs the usual connected plan and can send tool metadata and results to OpenAI.
+Follow the [MCP and memory guide](MCP.md) for a runnable example, permission defaults, remote connections, note deletion and failure handling. The full runtime supports both features. They stay inactive until you configure them. A direct tool call needs no ChatGPT session. A model-assisted `run` needs the usual connected plan and can send tool metadata and results to OpenAI.
 
 ## Upgrade from 0.2
 
@@ -117,4 +122,4 @@ The existing SDK imports and protocol version remain valid. Pick a platform-spec
 
 ## Upgrade from 0.1
 
-Replace the TypeScript-only `Connector` and storage adapter with the SDK's `AgentPort` client. The native process now owns browser handoff and persistence. Replace Zod tool definitions with JSON Schema and pass explicit handlers. Create fresh profiles. Never copy old credentials into the SDK. Disconnect any unused registration separately. See the [API map and protocol](docs/PROTOCOL.md).
+Replace the TypeScript-only `Connector` and storage adapter with the SDK's `AgentPort` client. The native process now owns browser handoff and persistence. Replace Zod tool definitions with JSON Schema and pass explicit handlers. Create fresh profiles. Never copy old credentials into the SDK. Disconnect any unused registration separately. See the [API map and protocol](PROTOCOL.md).
