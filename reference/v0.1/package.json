@@ -37,7 +37,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:electron": "npm --prefix tests/electron test",
     "test:package": "node scripts/test-package.mjs",
     "release:pack": "npm run build && node scripts/test-package.mjs --keep",

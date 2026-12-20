@@ -4,10 +4,12 @@
 
 ## Install the SDK
 
-The Public Beta starts with a local build. No project package has been published to a registry.
+**New here?** Follow one [complete example](../examples/first-chat.md) for Python, JavaScript, TypeScript or C#. It includes setup, consent, a streamed answer and sign-out. For an existing app, use the commands below.
 
-- **From source**, [build the SDK for this computer](LOCAL-BUILD.md). Choose `--sdk python`, `--sdk node`, `--sdk dotnet` or `--sdk all`. Replace `out/packages` with `out/local` below.
-- **Prebuilt files** are optional. If the [official releases page](https://github.com/DelureDev/AgentPort/releases) offers a matching signed package, [verify it](SIGNING.md) before installing from `out/packages`. If a signed set is unavailable, use the source path above. Avoid CI artifacts and third-party mirrors.
+The [GitHub prerelease](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) includes the native runtime. The project has no PyPI, npm or NuGet registry release. Avoid CI artifacts and third-party mirrors.
+
+- **Prebuilt packages.** From a trusted checkout of current `main` with Node 22+, run `node scripts/get_sdk.mjs python`, `node scripts/get_sdk.mjs node` or `node scripts/get_sdk.mjs dotnet`. The helper verifies the signature, approved manifest and source commit, checks the package and checksum file, then saves them in `out/packages` and the proofs in `out/proofs`. It never installs or runs a download. You can also [verify files manually](SIGNING.md).
+- **From source.** [Build for this computer](LOCAL-BUILD.md) and replace `out/packages` with `out/local` below.
 
 The commands assume you are in your app or virtual environment. Adjust the archive paths to your checkout. The chat snippets require informed consent, open the system browser when needed and can consume plan allowance and extra credits. [Try an offline example first](../examples/README.md).
 
@@ -28,7 +30,7 @@ Each SDK archive includes only its target binary. Replace `win-x64` in the npm a
 python -m pip install --no-index --find-links ./out/packages agentport==0.3.1
 ```
 
-Run the [complete Python example](../sdks/python/README.md). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
+[Run a Python example](../examples/first-chat.md#python) or [review the SDK](../sdks/python/README.md). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
 
 ### JavaScript and TypeScript
 
@@ -38,7 +40,7 @@ npm install --ignore-scripts --offline --no-audit --no-fund ./out/packages/agent
 
 Use a Node 22+ ES module. TypeScript users get declarations from the same archive. In Electron, keep the SDK in a trusted main process and ship the executable outside ASAR. Do not expose a generic IPC bridge to web content.
 
-Run the [interactive Node.js example](../sdks/typescript/README.md). It asks separately for sign-in and model use, shows session warnings and closes its client on exit.
+Run the [JavaScript](../examples/first-chat.md#javascript) or [TypeScript](../examples/first-chat.md#typescript) example. The [Node SDK](../sdks/typescript/README.md) includes type declarations. For compilation use NodeNext modules, Node type declarations and an ES2022 target.
 
 ### C# and .NET
 
@@ -48,7 +50,7 @@ From a .NET 8+ project, adjust the source path to point to the directory contain
 dotnet add package AgentPort.win-x64 --version 0.3.1 --source ./out/packages
 ```
 
-Run the [interactive C# example](../sdks/dotnet/README.md). It asks separately for sign-in and model use. Subscribe to `client.OnText` to receive text as it arrives.
+[Run the C# example](../examples/first-chat.md#c) or [review the SDK](../sdks/dotnet/README.md). It asks separately for sign-in and model use. Subscribe to `client.OnText` to receive text as it arrives.
 
 The NuGet package supplies RID-specific native assets. Use normal directory deployment with the executable and library on disk. Single-file and Native AOT publishing are unverified. Keep native assets executable and restrict write access to trusted installers.
 

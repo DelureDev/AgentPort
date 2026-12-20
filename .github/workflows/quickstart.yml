@@ -1,0 +1,78 @@
+name: First conversation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/quickstart.yml'
+      - 'examples/**'
+      - 'scripts/get_sdk*.mjs'
+      - 'scripts/verify_release*.mjs'
+      - 'keys/agentport-v1.pub'
+      - 'sdks/typescript/package.json'
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-22.04
+            rid: linux-x64
+          - os: ubuntu-22.04-arm
+            rid: linux-arm64
+    env:
+      RID: ${{ matrix.rid }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - name: Fetch and authenticate all three release SDKs
+        run: |
+          node scripts/get_sdk.mjs python
+          node scripts/get_sdk.mjs node
+          node scripts/get_sdk.mjs dotnet
+          AGENTPORT_TEST_FIXTURES=out node --test scripts/get_sdk.test.mjs scripts/verify_release.test.mjs
+      - name: Install using the documented package sources
+        run: |
+          python -m pip install --no-deps -r examples/requirements.txt
+          npm install --ignore-scripts --offline --no-save --no-audit --no-fund --package-lock=false --prefix examples "./out/packages/agentport-connector-0.3.1-$RID.tgz"
+          dotnet restore examples/FirstChat.csproj --source ./out/packages
+          dotnet build examples/FirstChat.csproj --no-restore
+      - name: Confirm every language declines redirected consent
+        run: |
+          set -euo pipefail
+          check_decline() {
+            local result
+            result=$(printf 'y\ny\n' | "$@")
+            grep -Fxq 'Declined. No sign-in or model request made.' <<<"$(tr -d '\r' <<<"$result")"
+          }
+          check_decline python examples/first_chat.py
+          check_decline node examples/first_chat.mjs
+          check_decline node examples/first_chat.mts
+          check_decline dotnet run --project examples/FirstChat.csproj --no-restore
+      - name: Check signed-out startup and offline MCP approval
+        run: python scripts/check_live.py --offline

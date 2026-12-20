@@ -1,4 +1,8 @@
-# Offline inventory examples
+# AgentPort examples
+
+[Try a first conversation](first-chat.md) in Python, JavaScript, TypeScript or C# with a verified release package. For a tool exercise without an account, continue below.
+
+## Offline inventory examples
 
 `mcp_inventory.py` is a read-only stdio MCP server with fixed synthetic stock:
 12 pencils and 4 pens. It reads protocol messages from stdin and writes replies

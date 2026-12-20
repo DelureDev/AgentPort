@@ -2,5 +2,6 @@
 *.tgz binary
 *.zip binary
 *.png binary
+*.gif binary
 # Archived TypeScript suite remains runnable but is excluded from active language statistics.
 reference/v0.1/** linguist-vendored=true
