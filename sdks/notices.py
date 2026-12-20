@@ -109,6 +109,60 @@ def dbus_headers(root):
             yield path.relative_to(root).as_posix() + " (library source header)", header[1]
 
 
+SUPPLEMENTS = Path(__file__).resolve().parent / "license-supplements"
+
+
+def supplement_texts(package, directory=SUPPLEMENTS):
+    """Use only explicitly recorded, revision- and byte-verified local supplements."""
+    index = json.loads((directory / "index.json").read_text(encoding="utf-8"))
+    matches = [entry for entry in index
+               if (entry["name"], entry["version"]) == (package["name"], package["version"])]
+    if not matches:
+        return []
+    if len(matches) != 1:
+        raise ValueError("duplicate notice supplement")
+    entry = matches[0]
+    vcs = json.loads((Path(package["manifest_path"]).parent / ".cargo_vcs_info.json").read_text(encoding="utf-8"))
+    if (not re.fullmatch(r"[0-9a-f]{40}", entry["revision"])
+            or vcs["git"].get("dirty", False)
+            or vcs["git"]["sha1"] != entry["revision"]
+            or vcs["path_in_vcs"] != entry["path_in_vcs"]
+            or package.get("license") != entry["license"]
+            or package.get("repository") != entry["repository"]):
+        raise ValueError("notice supplement does not match archived upstream provenance")
+    upstream = "https://raw.githubusercontent.com/" + entry["repository"].removeprefix("https://github.com/") + "/" + entry["revision"] + "/"
+    results = []
+    kinds = set()
+    identifiers = set()
+    for record in entry["files"]:
+        path = (directory / record["file"]).resolve()
+        if path.parent != directory.resolve():
+            raise ValueError("supplement file escapes its directory")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != record["sha256"]:
+            raise ValueError("notice supplement SHA-256 mismatch")
+        kind = record["kind"]
+        if kind in {"upstream-notice", "upstream-license"}:
+            if not record["url"].startswith(upstream):
+                raise ValueError("supplement URL does not match pinned upstream")
+        elif kind == "standard-reference":
+            if not re.fullmatch(r"https://raw\.githubusercontent\.com/spdx/license-list-data/[0-9a-f]{40}/text/[^/]+\.txt", record["url"]):
+                raise ValueError("standard reference must use a pinned SPDX source")
+            identifiers.add(record["identifier"])
+        else:
+            raise ValueError("unknown supplement kind")
+        kinds.add(kind)
+        label = f"{kind}: {record['url']}; raw SHA-256 {record['sha256']}"
+        results.append((label, read_notice(path)))
+    # Upstream declarations may incorporate standard license terms by reference.
+    # Preserve the declaration and its uncertainty; reference texts do not invent
+    # upstream copyright statements or establish a legal conclusion.
+    if "upstream-license" not in kinds:
+        if "upstream-notice" not in kinds or not set(entry["license"].split(" OR ")) <= identifiers:
+            raise ValueError("supplement has no upstream license or complete referenced terms")
+    return results
+
+
 def generate(packages, targets, features):
     texts = {}
     origins = defaultdict(set)
@@ -145,6 +199,14 @@ def generate(packages, targets, features):
             for source, text in dbus_headers(root):
                 references.add(retain(text, owner, source))
         if not primary:
+            try:
+                supplements = supplement_texts(package)
+                for source, text in supplements:
+                    references.add(retain(text, owner, source))
+                primary = bool(supplements)
+            except (OSError, ValueError, KeyError) as error:
+                missing.append(f"{owner}: invalid audited supplement: {error}")
+        if not primary:
             missing.append(f"{owner}: no packaged license/COPYING text (SPDX: {package.get('license') or 'undeclared'})")
         records.append((package, references))
 
@@ -156,11 +218,17 @@ def generate(packages, targets, features):
               "proc-macro normal dependencies are included conservatively. Nested packaged notices",
               "and embedded vendored libdbus library copyright/license headers are retained.",
               "Identical text is stored once with every originating package/file listed.",
-              "SPDX declarations are copied from manifests; alternatives are not selected here.", "",
+              "SPDX declarations are copied from manifests; alternatives are not selected here.",
+              "Missing archive texts may use local audited supplements bound to the exact crate",
+              "version, upstream VCS revision, manifest license and repository. Supplement file",
+              "hashes and pinned source URLs are included with each text. Standard SPDX reference",
+              "texts are labeled separately from upstream notices and copyrights; upstream",
+              "uncertainties, including the objc2 Apple SDK declaration, are preserved verbatim.",
+              "This inventories notice sources and does not establish legal sufficiency.", "",
               "## Missing notice text", ""]
     lines.extend(f"- {item}" for item in missing)
     if not missing:
-        lines.append("No missing packaged license texts detected.")
+        lines.append("No uncovered license/notice sources detected (including audited supplements).")
     lines += ["", "## Dependency inventory", ""]
     for package, references in records:
         lines += [f"### {package['name']} {package['version']}", "",

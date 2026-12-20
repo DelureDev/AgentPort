@@ -89,3 +89,46 @@ class NoticeTests(unittest.TestCase):
         trees = [args for args in calls if args[0] == 'tree']
         self.assertEqual(len(trees), 4)
         self.assertTrue(all(args[1:3] == ('--edges', 'normal') for args in trees))
+    def audited_fixture(self):
+        import json
+        import shutil
+        root = self.fixture()
+        directory = root/'supplements'
+        directory.mkdir()
+        entry = next(item for item in json.loads((notices.SUPPLEMENTS/'index.json').read_text(encoding='utf8')) if item['name'] == 'uuid-simd')
+        (directory/'index.json').write_text(json.dumps([entry]), encoding='utf8')
+        for record in entry['files']:
+            shutil.copyfile(notices.SUPPLEMENTS/record['file'], directory/record['file'])
+        (root/'.cargo_vcs_info.json').write_text(json.dumps({'git': {'sha1': entry['revision']}, 'path_in_vcs': entry['path_in_vcs']}), encoding='utf8')
+        package = self.package(root, entry['name'])
+        package.update(version=entry['version'], repository=entry['repository'], license=entry['license'])
+        return root, directory, entry, package
+
+    def test_pinned_supplement_verifies_bytes_and_reports_source(self):
+        _root, directory, entry, package = self.audited_fixture()
+        texts = notices.supplement_texts(package, directory)
+        self.assertEqual(len(texts), 1)
+        self.assertIn(entry['files'][0]['url'], texts[0][0])
+        self.assertIn(entry['files'][0]['sha256'], texts[0][0])
+        self.assertIn('Copyright (c) 2021 Nugine', texts[0][1])
+        package['version'] = 'future-version'
+        self.assertEqual(notices.supplement_texts(package, directory), [])
+
+    def test_modified_supplement_is_rejected(self):
+        _root, directory, entry, package = self.audited_fixture()
+        (directory/entry['files'][0]['file']).write_text('tampered', encoding='utf8')
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            notices.supplement_texts(package, directory)
+
+    def test_wrong_archive_revision_is_rejected(self):
+        root, directory, _entry, package = self.audited_fixture()
+        (root/'.cargo_vcs_info.json').write_text('{"git":{"sha1":"wrong"},"path_in_vcs":"crates/uuid-simd"}', encoding='utf8')
+        with self.assertRaisesRegex(ValueError, 'provenance'):
+            notices.supplement_texts(package, directory)
+
+    def test_failed_supplement_keeps_generation_failing_closed(self):
+        _root, _directory, _entry, package = self.audited_fixture()
+        with patch.object(notices, 'supplement_texts', side_effect=ValueError('bad audited source')):
+            _document, missing = notices.generate([package], defaultdict(set), defaultdict(set))
+        self.assertTrue(any('invalid audited supplement' in item for item in missing))
+        self.assertTrue(any('no packaged license' in item for item in missing))
