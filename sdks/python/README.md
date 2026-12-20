@@ -2,16 +2,48 @@
 
 Python 3.10+; no runtime dependencies. Install the wheel matching your platform.
 
+AgentPort 0.3.1 Public Beta is source-only; registry packages are not published.
+[Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
+For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
+
+Run the terminal example below only with an SDK built for your platform. Connecting
+opens OpenAI in your browser and grants the local app identity and ongoing access.
+The model request sends `Hello!` to OpenAI, uses your plan allowance and may spend
+extra credits if enabled. Review [usage settings](https://chatgpt.com/settings/usage),
+[data and privacy](https://github.com/DelureDev/AgentPort/blob/main/docs/FAQ.md#what-leaves-my-computer)
+and [revocation](https://github.com/DelureDev/AgentPort/blob/main/SECURITY.md#disconnect-and-recover)
+before consenting. Never paste passwords, codes, tokens or callback URLs into this
+example. Closing a client does not sign out; use the SDK sign-out method or disconnect
+in ChatGPT settings. Host apps must supply their own privacy notice.
+
 ```python
 import asyncio
+import sys
 from agentport import AgentPort
+
+def consent(prompt):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        return False
+    try:
+        return input(prompt + ' [y/N] ').strip().lower() == 'y'
+    except (EOFError, KeyboardInterrupt):
+        return False
 
 async def main():
     async with AgentPort('My App') as client:
         session = await client.get_session()
+        if session.get('warning'):
+            print(session['warning'])
         if session['state'] != 'connected':
+            if not consent('Open browser to connect identity and ongoing access?'):
+                return
             session = await client.sign_in()
-        if session['state'] == 'connected':
+            if session.get('warning'):
+                print(session['warning'])
+        if session['state'] != 'connected':
+            print('Not connected:', session['state'])
+            return
+        if consent('Send Hello! to OpenAI using plan allowance and possible extra credits?'):
             print(await client.chat('Hello!'))
 
 asyncio.run(main())
@@ -22,6 +54,8 @@ Methods: `get_session`, `list_models`, `chat`, `clear`, `register_tool`, `run`,
 `model`, `instructions`, `timeout_ms`. Cancel the awaiting asyncio task to cancel
 the core request. Text handlers receive each delta. Tool handlers receive an
 arguments dictionary and return JSON values; synchronous and async handlers work.
+
+For an already connected user, after consent to model use and any tool actions:
 
 ```python
 client.register_tool('lookup', 'Look up an item',

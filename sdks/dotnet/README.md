@@ -4,12 +4,42 @@
 `AgentPort.linux-x64` or `AgentPort.linux-arm64` for the deployment target.
 Each package contains one native core. Linux requires glibc >= 2.35.
 
+AgentPort 0.3.1 Public Beta is source-only; registry packages are not published.
+[Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
+For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
+
+Run the terminal example below only with an SDK built for your platform. Connecting
+opens OpenAI in your browser and grants the local app identity and ongoing access.
+The model request sends `Hello!` to OpenAI, uses your plan allowance and may spend
+extra credits if enabled. Review [usage settings](https://chatgpt.com/settings/usage),
+[data and privacy](https://github.com/DelureDev/AgentPort/blob/main/docs/FAQ.md#what-leaves-my-computer)
+and [revocation](https://github.com/DelureDev/AgentPort/blob/main/SECURITY.md#disconnect-and-recover)
+before consenting. Never paste passwords, codes, tokens or callback URLs into this
+example. Closing a client does not sign out; use the SDK sign-out method or disconnect
+in ChatGPT settings. Host apps must supply their own privacy notice.
+
 ```csharp
 using AgentPort;
+
+static bool Consent(string prompt)
+{
+    if (Console.IsInputRedirected || Console.IsOutputRedirected) return false;
+    Console.Write($"{prompt} [y/N] ");
+    return string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
+}
+
 await using var client = new AgentPortClient("My App");
 var session = await client.GetSessionAsync();
-if (session?["state"]?.GetValue<string>() != "connected") session = await client.SignInAsync();
-if (session?["state"]?.GetValue<string>() == "connected")
+if (session?["warning"] is { } warning) Console.WriteLine(warning);
+if (session?["state"]?.GetValue<string>() != "connected" &&
+    Consent("Open browser to connect identity and ongoing access?"))
+{
+    session = await client.SignInAsync();
+    if (session?["warning"] is { } loginWarning) Console.WriteLine(loginWarning);
+}
+if (session?["state"]?.GetValue<string>() != "connected")
+    Console.WriteLine($"Not connected: {session?["state"]}");
+else if (Consent("Send Hello! to OpenAI using plan allowance and possible extra credits?"))
     Console.WriteLine(await client.ChatAsync("Hello!"));
 ```
 
@@ -28,6 +58,8 @@ Pack: `dotnet pack sdks/dotnet/AgentPort/AgentPort.csproj -c Release -o DIST -p:
 CoreBinaries must have the selected RID directory with agentport-core (Windows .exe).
 Packaging fails if any binary is missing. No installation scripts run. At runtime
 the client restores the Unix user executable permission before launching the core.
+
+For an already connected user, after consent to model use and any tool actions:
 
 ```csharp
 using System.Text.Json.Nodes;

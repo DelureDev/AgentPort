@@ -1,27 +1,59 @@
 # AgentPort TypeScript and JavaScript SDK
 
-For Node.js 22+ with ESM and TypeScript declarations. The private
-`@agentport/connector` 0.3.1 tarball includes one native core. Choose your
+For Node.js 22+ with ESM and TypeScript declarations. The
+`@agentport/connector` 0.3.1 local tarball includes one native core. Choose your
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
+AgentPort 0.3.1 Public Beta is source-only; registry packages are not published.
+[Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
+For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
+
+Run the terminal example below only with an SDK built for your platform. Connecting
+opens OpenAI in your browser and grants the local app identity and ongoing access.
+The model request sends `Hello!` to OpenAI, uses your plan allowance and may spend
+extra credits if enabled. Review [usage settings](https://chatgpt.com/settings/usage),
+[data and privacy](https://github.com/DelureDev/AgentPort/blob/main/docs/FAQ.md#what-leaves-my-computer)
+and [revocation](https://github.com/DelureDev/AgentPort/blob/main/SECURITY.md#disconnect-and-recover)
+before consenting. Never paste passwords, codes, tokens or callback URLs into this
+example. Closing a client does not sign out; use the SDK sign-out method or disconnect
+in ChatGPT settings. Host apps must supply their own privacy notice.
+
 ```js
 import { AgentPort } from '@agentport/connector';
+import { createInterface } from 'node:readline/promises';
 
-const client = new AgentPort('My App', { profile: 'default' });
+async function consent(prompt) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await terminal.question(`${prompt} [y/N] `)).trim().toLowerCase() === 'y';
+  } catch {
+    return false;
+  } finally {
+    terminal.close();
+  }
+}
+
+const client = new AgentPort('My App');
 try {
-  const current = await client.getSession();
-  const session = current.state === 'connected' ? current : await client.signIn();
-  if (session.state === 'connected') await client.chat('Hello!', {
-    onText: delta => process.stdout.write(delta),
-    signal: AbortSignal.timeout(60000),
-  });
+  let session = await client.getSession();
+  if (session.warning) console.log(session.warning);
+  if (session.state !== 'connected' &&
+      await consent('Open browser to connect identity and ongoing access?')) {
+    session = await client.signIn();
+    if (session.warning) console.log(session.warning);
+  }
+  if (session.state !== 'connected') console.log('Not connected:', session.state);
+  else if (await consent('Send Hello! to OpenAI using plan allowance and possible extra credits?')) {
+    console.log(await client.chat('Hello!'));
+  }
 } finally {
   await client.close();
 }
 ```
 
-The same example works in TypeScript. Methods: `getSession`, `signIn`, `signOut`,
+For strict TypeScript, type the helper parameter as `prompt: string`. Methods: `getSession`, `signIn`, `signOut`,
 `listModels`, `chat`, `run`, `clear`, `resumeAfterLimit`, `registerTool`, `close`.
 Sessions expose state and optional email/warning. Models expose slug/display_name.
 `chat` and `run` return a string and accept optional `model`, `instructions`,
@@ -29,6 +61,8 @@ Sessions expose state and optional email/warning. Models expose slug/display_nam
 `timeoutMs` is passed to the core; AbortSignal cancels a pending local request.
 Text callbacks are scoped to their request. Exceptions expose safe codes via
 `AgentPortError.code`. Always close the client, including on exceptions.
+
+For an already connected user, after consent to model use and any tool actions:
 
 ```js
 client.registerTool('lookup', 'Look up an item', {
