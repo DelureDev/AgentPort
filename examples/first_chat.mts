@@ -22,7 +22,7 @@ async function consent(question: string) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.length > 1 || (args.length === 1 && args[0] !== '--sign-out')) {
-    console.error('Usage node first_chat.mjs [--sign-out]');
+    console.error('Usage node examples/first_chat.mts [--sign-out]');
     process.exitCode = 2;
     return;
   }
@@ -62,4 +62,3 @@ main().catch(error => {
   console.error(error instanceof AgentPortError ? `AgentPort error ${error.code}` : 'Could not complete the example. Check your SDK installation and connection.');
   process.exitCode = 1;
 });
-

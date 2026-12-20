@@ -102,4 +102,3 @@ beach.jpg       →  Photos
 ```
 
 The terminal shows suggestions only. If sign-in or model use is refused, check [plan access](../README.md#will-my-plan-work) and [safe error codes](../docs/FAQ.md#troubleshooting). You can also run the [offline MCP check](../README.md#try-it-without-signing-in) or [build an SDK from source](../docs/LOCAL-BUILD.md).
-

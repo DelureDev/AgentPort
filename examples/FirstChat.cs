@@ -19,7 +19,7 @@ Closing the client leaves sign-in active. Run again with --sign-out to disconnec
 """);
 if (args.Length > 1 || (args.Length == 1 && args[0] != "--sign-out"))
 {
-    Console.Error.WriteLine("Usage dotnet run -- [--sign-out]");
+    Console.Error.WriteLine("Usage dotnet run --project examples/FirstChat.csproj --no-restore -- [--sign-out]");
     return 2;
 }
 try

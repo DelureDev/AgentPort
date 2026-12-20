@@ -23,7 +23,7 @@ def consent(prompt):
 
 async def main():
     if sys.argv[1:] not in ([], ["--sign-out"]):
-        print("Usage python first_chat.py [--sign-out]")
+        print("Usage python examples/first_chat.py [--sign-out]")
         return 2
     print(NOTICE)
     try:
