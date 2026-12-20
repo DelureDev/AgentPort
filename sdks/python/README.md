@@ -2,7 +2,9 @@
 
 Python 3.10+; no runtime dependencies. Install the wheel matching your platform.
 
-AgentPort 0.3.1 Public Beta is source-only; registry packages are not published.
+AgentPort 0.3.1 Public Beta is available from source. Use only a local build
+or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
+from an official release when available. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
@@ -13,7 +15,7 @@ extra credits if enabled. Review [usage settings](https://chatgpt.com/settings/u
 [data and privacy](https://github.com/DelureDev/AgentPort/blob/main/docs/FAQ.md#what-leaves-my-computer)
 and [revocation](https://github.com/DelureDev/AgentPort/blob/main/SECURITY.md#disconnect-and-recover)
 before consenting. Never paste passwords, codes, tokens or callback URLs into this
-example. Closing a client does not sign out; use the SDK sign-out method or disconnect
+example. Closing a client leaves the session active. Use the SDK sign-out method or disconnect
 in ChatGPT settings. Host apps must supply their own privacy notice.
 
 ```python
@@ -35,7 +37,7 @@ async def main():
         if session.get('warning'):
             print(session['warning'])
         if session['state'] != 'connected':
-            if not consent('Open browser to connect identity and ongoing access?'):
+            if not consent('Connect in your browser and grant ongoing access to your ChatGPT plan?'):
                 return
             session = await client.sign_in()
             if session.get('warning'):

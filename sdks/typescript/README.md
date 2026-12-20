@@ -5,7 +5,9 @@ For Node.js 22+ with ESM and TypeScript declarations. The
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
-AgentPort 0.3.1 Public Beta is source-only; registry packages are not published.
+AgentPort 0.3.1 Public Beta is available from source. Use only a local build
+or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
+from an official release when available. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
@@ -16,7 +18,7 @@ extra credits if enabled. Review [usage settings](https://chatgpt.com/settings/u
 [data and privacy](https://github.com/DelureDev/AgentPort/blob/main/docs/FAQ.md#what-leaves-my-computer)
 and [revocation](https://github.com/DelureDev/AgentPort/blob/main/SECURITY.md#disconnect-and-recover)
 before consenting. Never paste passwords, codes, tokens or callback URLs into this
-example. Closing a client does not sign out; use the SDK sign-out method or disconnect
+example. Closing a client leaves the session active. Use the SDK sign-out method or disconnect
 in ChatGPT settings. Host apps must supply their own privacy notice.
 
 ```js
@@ -40,7 +42,7 @@ try {
   let session = await client.getSession();
   if (session.warning) console.log(session.warning);
   if (session.state !== 'connected' &&
-      await consent('Open browser to connect identity and ongoing access?')) {
+      await consent('Connect in your browser and grant ongoing access to your ChatGPT plan?')) {
     session = await client.signIn();
     if (session.warning) console.log(session.warning);
   }

@@ -88,7 +88,26 @@ def build(cores, output):
         run("dotnet", "pack", "sdks/dotnet/AgentPort/AgentPort.csproj", "-c", "Release",
             "-o", output, f"-p:CoreBinaries={cores}", f"-p:CoreRid={rid}", f"-p:CoreNotices={notices}")
     verify(output, cores)
+    verify_quickstarts(output)
     (output / "SHA256SUMS").write_text(checksums(output), encoding="ascii", newline="\n")
+
+
+def verify_quickstarts(output):
+    """Check release docs against the reviewed source at packaging/signing time."""
+    readmes = {sdk: (ROOT / "sdks" / sdk / "README.md").read_bytes()
+               for sdk in ("python", "typescript", "dotnet")}
+    for rid in TARGETS:
+        with zipfile.ZipFile(output / wheel(rid)) as whl:
+            metadata = whl.read(f"agentport-{VER}.dist-info/METADATA")
+            require(metadata.partition(b"\n\n")[2] == readmes["python"].replace(b"\r\n", b"\n"),
+                    f"{rid}: Python quickstart mismatch")
+        with zipfile.ZipFile(output / nuget_archive(rid)) as package:
+            require(package.read("README.md") == readmes["dotnet"], f"{rid}: .NET quickstart mismatch")
+        with tarfile.open(output / npm_archive(rid), "r:gz") as tgz:
+            member = tgz.getmember("package/README.md")
+            require(member.isfile() and tgz.extractfile(member).read() == readmes["typescript"],
+                    f"{rid}: Node quickstart mismatch")
+    print("PASS all twelve packaged quickstarts match the reviewed SDK sources")
 
 
 def checksums(output):

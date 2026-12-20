@@ -36,6 +36,7 @@ def manifest(source):
     files = {f.name: digest(f) for f in packages.iterdir()}
     native = {rid: digest(cores / rid / release.executable(rid)) for rid in release.TARGETS}
     release.verify(packages)
+    release.verify_quickstarts(packages)
     for rid in release.TARGETS:
         release.verify_rid(packages, rid, (packages / release.NOTICES).read_bytes(), cores)
     release.require(files == {f.name: digest(f) for f in packages.iterdir()}, "Packages changed during verification")
