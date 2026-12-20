@@ -1,13 +1,13 @@
 # Release procedure
 
-AgentPort 0.2.0 ships as a private GitHub draft. Keep the repository private, preserve prior tags and drafts, and leave registry publication disabled. The steps below describe how to reproduce and verify the candidate.
+AgentPort 0.3.0 ships as a private GitHub draft. Keep the repository private, preserve prior tags and drafts, and leave registry publication disabled. The steps below describe how to reproduce and verify the candidate.
 
 ## Build the native runtimes
 
 1. Review the [changes](CHANGELOG.md), [host checklist](INTEGRATION.md), [security model](SECURITY.md), [licensing](THIRD_PARTY_NOTICES.md) and [verification matrix](VERIFICATION.md).
 2. Run [Native](https://github.com/DelureDev/AgentPort/actions/workflows/native.yml) on `main`. The workflow pins Rust 1.100.1, builds with `--locked --release` on each supported OS and architecture, runs the Rust and stdio tests, and reopens a temporary credential in the native vault. Save the successful run ID.
 3. Start [Packages](https://github.com/DelureDev/AgentPort/actions/workflows/packages.yml) on `main` with that ID as `native_run`. It checks the source repository, workflow path, event, successful conclusion and Git object IDs of both the core tree and native workflow. It accepts a prior successful run only when both objects match.
-4. The build job assembles four platform wheels and two universal archives. It checks architecture headers, executable identity across SDKs, the license inventory, package metadata and SHA-256. Four fresh runners install the resulting packages and run Python, JavaScript, compiled TypeScript and C# consumers. Confirm all jobs and [Verify](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) passed.
+4. The build job assembles four Python wheels, four platform-specific npm tarballs and four RID-specific NuGet packages. It checks architecture headers, executable identity across SDKs, the license inventory, package metadata and SHA-256. Four fresh runners install the resulting packages and run Python, JavaScript, compiled TypeScript and C# consumers. Each job checks MCP discovery, refusal, approved execution and the offline inventory example. Confirm all jobs and [Verify](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) passed.
 5. Download the `packages` artifact into an empty `out/packages` directory. Keep the exact downloaded bytes. NuGet and tar metadata can differ across independent builds.
 
 ```sh
@@ -16,6 +16,8 @@ python sdks/package_release.py --verify-only
 python sdks/verify_install.py out/packages
 python scripts/check_live.py --offline
 ```
+
+For a base-only build use `cargo build --manifest-path core/Cargo.toml --release --locked --no-default-features`. Select individual modules with `--features mcp` or `--features memory` in addition to that flag. Release packages always contain the full runtime. Native CI reports byte counts for both variants and compares each full executable to 0.2.0. Size notices are advisory. Review growth and compressed package sizes without blocking a release solely on size.
 
 For an independent build, download the trusted native artifacts before they expire, preserving the four RID directories. Use Python 3.13, Node 24, .NET SDK 8 and Cargo 1.100.1.
 
@@ -47,8 +49,8 @@ Record only the version, platform, date, pass/fail stage and safe error code. Do
 ## Prepare the private draft
 
 1. Verify the origin and visibility. Compare the candidate runtime and SDK trees to the successful builds. Inspect all remote refs, author metadata, Actions logs and assets. Scan a fresh clone using `gitleaks git --redact --log-opts=--all .` and check the lockfile with `cargo audit --file core/Cargo.lock`. Review all findings.
-2. Create an annotated tag on the reviewed commit. Push the exact tag only. Create a **draft** with the four wheels, npm archive, NuGet package, generated notices and `SHA256SUMS`. Never upload local backups, profile data, caches or developer toolchains.
-3. Compare every uploaded digest with its approved local file. Download the eight assets again, verify the checksums, and rerun the installation checks. Ensure the repository is private and the release is still a draft.
+2. Create an annotated tag on the reviewed commit. Push the exact tag only. Create a **draft** with the twelve SDK archives, generated notices and `SHA256SUMS`. Never upload local backups, profile data, caches or developer toolchains.
+3. Compare every uploaded digest with its approved local file. Download the fourteen assets again, verify the checksums, and rerun the installation checks. Ensure the repository is private and the release is still a draft.
 
 ## Before any future public launch
 

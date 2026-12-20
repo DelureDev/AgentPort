@@ -6,19 +6,21 @@
 
 Use a trusted copy of the [release assets](https://github.com/DelureDev/AgentPort/releases) or build them with the [release instructions](RELEASE.md). The examples assume the relevant archives are in `out/packages`. Verify each file against the SHA-256 digest on the trusted release. A checksum downloaded from the same untrusted source as an archive offers no independent authentication.
 
-| System and runtime architecture | Python wheel suffix | Protected storage |
-| --- | --- | --- |
-| Windows x64 | `win_amd64` | Credential Manager |
-| macOS 11+ ARM64 | `macosx_11_0_arm64` | Keychain |
-| Linux glibc 2.35+ x64 | `manylinux_2_35_x86_64` | Secret Service |
-| Linux glibc 2.35+ ARM64 | `manylinux_2_35_aarch64` | Secret Service |
+| System and runtime architecture | RID | Python wheel suffix | Protected storage |
+| --- | --- | --- | --- |
+| Windows x64 | `win-x64` | `win_amd64` | Credential Manager |
+| macOS 11+ ARM64 | `osx-arm64` | `macosx_11_0_arm64` | Keychain |
+| Linux glibc 2.35+ x64 | `linux-x64` | `manylinux_2_35_x86_64` | Secret Service |
+| Linux glibc 2.35+ ARM64 | `linux-arm64` | `manylinux_2_35_aarch64` | Secret Service |
 
 Use a native runtime on a supported desktop with a system browser. macOS Intel, Windows ARM64, 32-bit processes, Alpine/musl, mobile, browsers and serverless platforms are outside this release. The OS version must also support the chosen language runtime. Linux persistence requires an unlocked Secret Service session. Platform policy may require signed software. These builds do not carry a publisher code signature or Apple notarization. Follow your OS policy.
+
+Each SDK archive includes only its target binary. Replace `win-x64` in the npm and NuGet examples with your deployment RID. Python picks the compatible wheel from the directory.
 
 ### Python
 
 ```sh
-python -m pip install --no-index --find-links ./out/packages agentport==0.2.0
+python -m pip install --no-index --find-links ./out/packages agentport==0.3.0
 ```
 
 Run the [complete Python example](README.md#first-conversation). A regular virtual environment with Python 3.10+ is enough. Windows users with the Python launcher can substitute `py -3.13` for `python`. Cancellation uses `asyncio.Task.cancel()`. Register a callback with `client.on_text(handler)`.
@@ -26,7 +28,7 @@ Run the [complete Python example](README.md#first-conversation). A regular virtu
 ### JavaScript and TypeScript
 
 ```sh
-npm install --ignore-scripts ./out/packages/agentport-connector-0.2.0.tgz
+npm install --ignore-scripts ./out/packages/agentport-connector-0.3.0-win-x64.tgz
 ```
 
 Use a Node 22+ ES module. TypeScript users get declarations from the same archive. In Electron, keep the SDK in a trusted main process and ship the executable outside ASAR. Do not expose a generic IPC bridge to web content.
@@ -55,7 +57,7 @@ try {
 From a .NET 8+ project, adjust the source path to point to the directory containing the NuGet archive.
 
 ```sh
-dotnet add package AgentPort --version 0.2.0 --source ./out/packages
+dotnet add package AgentPort.win-x64 --version 0.3.0 --source ./out/packages
 ```
 
 ```csharp
@@ -104,6 +106,14 @@ reply = await client.run("Use get_stock to check the pencil quantity.")
 ```
 
 See [Node](sdks/typescript/README.md) and [.NET](sdks/dotnet/README.md) for the corresponding registrations. A model request is untrusted input. Never give the model a generic shell or arbitrary file access. Check authorization and obtain confirmation inside the handler before a consequential action. Cancellation cannot undo side effects.
+
+## Connect tools and save notes
+
+Follow the [MCP and memory guide](docs/MCP.md) for a runnable example, permission defaults, remote connections, note deletion and failure handling. The full runtime supports both features. They stay inactive until you configure them. A direct tool call needs no ChatGPT session. A model-assisted `run` needs the usual connected plan and can send tool metadata and results to OpenAI.
+
+## Upgrade from 0.2
+
+The existing SDK imports and protocol version remain valid. Pick a platform-specific npm tarball or replace your `AgentPort` package reference with `AgentPort.<RID>`. Keep the `AgentPort` C# namespace. Each deployment should include exactly one matching runtime. Existing encrypted profiles open with an empty set of notes. Do not mix different core versions on one profile. Older cores can discard notes when rewriting the record.
 
 ## Upgrade from 0.1
 

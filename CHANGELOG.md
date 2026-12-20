@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Added an opt-in MCP tools client for local stdio and Streamable HTTP endpoints, atomic discovery, per-tool policies and per-call approval callbacks across all SDKs. ChatGPT remains the sole model provider.
+- Added encrypted profile notes with explicit selection per turn, deletion and sign-out cleanup.
+- Added a [read-only inventory example](examples/mcp_inventory.py) and an offline end-to-end check.
+- Split npm and NuGet artifacts by target. Use [the migration guide](GUIDE.md#upgrade-from-02) to choose the right package. Python continues to use platform wheels.
+- Added a base build without MCP and memory, a CI size report, and installed MCP checks for all four targets.
+
 ## 0.2.0
 
 AgentPort now ships a local Rust runtime with SDKs for Python, JavaScript/TypeScript and C#.

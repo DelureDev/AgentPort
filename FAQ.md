@@ -12,6 +12,20 @@ Approval gives the **local application** useful authority. It can ask OpenAI to 
 
 The browser and core communicate with OpenAI. Sign-in exchanges an app name, local installation identifier, permissions and OAuth material. The app can receive session status and an email address. Inference sends model choice, instructions, messages, prior turns or task context and relevant tool definitions and results. The core does not upload documents automatically. A handler you or the host wrote can send file data. Read the host's privacy notice.
 
+If the app enables MCP, it also contacts the configured servers for discovery and sends approved tool arguments to them. Tool descriptions can reach OpenAI before a tool runs. Direct calls skip inference. The [data flow table](docs/MCP.md) covers each operation.
+
+## Is AgentPort an MCP server?
+
+AgentPort is a client. It lets your app discover and use tools from servers you trust. For example, your app can ask a local inventory server how many pencils are in stock. It can show the answer directly or let ChatGPT use it in a reply. AgentPort does not expose a subscription or a general network listener to other apps.
+
+## Can an MCP server get my ChatGPT token?
+
+AgentPort gives the server no method to request it. Remote services can use a separate credential. Local servers start with a restricted environment. **A local executable can still access resources allowed to your OS account.** Check the server before configuration, which starts it even if you later decline every tool. Approving a call controls one action. It cannot sandbox a process.
+
+## Can I try tools without signing in?
+
+Yes. From a reviewed checkout with release files under `out/packages`, run `python scripts/check_live.py --offline`. It checks refusal and approval against a read-only sample server. It sends no request to a model. Other external services may have their own fees and access requirements.
+
 ## Do I need Node.js for my Python or C# project?
 
 No. Python starts a binary included in its wheel. NuGet supplies a native executable for your platform. TypeScript and JavaScript share one Node.js ESM package. A Rust compiler is only needed to build the native runtime from source. There are no package installation hooks that fetch an executable.
@@ -34,6 +48,8 @@ Requests use the connected user's allowance. Extra credits may be consumed if en
 
 A client keeps completed chat turns in process memory until you clear them, sign out, switch sessions or close it. A tool task has separate context. AgentPort requests `store: false`. Host logging, browser history and OpenAI's own retention rules are separate. No claim of zero retention is implied.
 
+An app can also opt into [encrypted notes](docs/MCP.md#save-a-note-and-choose-when-to-use-it). It explicitly saves each item and chooses what to include with a request. Notes survive closing the client. `clear` affects chat history, `forget` removes one note and sign-out clears the profile's notes.
+
 ## How do I disconnect?
 
 Use the host's sign-out button. When the application is unavailable or remote revocation is uncertain, disconnect it in ChatGPT settings. Closing the window alone can leave a protected session ready for next time. See [recovery instructions](SECURITY.md#disconnect-and-recover).
@@ -54,6 +70,12 @@ Use the host's sign-out button. When the application is unavailable or remote re
 | `temporary`, `timeout`, `network`, `interrupted` | Check connectivity and proxy policy. Review any side effects before a manual retry. |
 | `sensitive_input` | Remove credentials from prompts, instructions, tool metadata or outputs. |
 | `arguments`, `invalid_params`, `tool_failed`, `budget` | Check schemas, timeouts, JSON values, handler approvals and [execution limits](docs/PROTOCOL.md). |
+| `permission_denied` | Inspect the tool policy and approval UI. A missing handler or any answer other than boolean true denies the call. |
+| `mcp_disconnected`, `mcp_transport_error`, `mcp_http_error` | Check the outcome at the server first. Reconfigure to reconnect. Avoid automatic retries. |
+| `mcp_protocol_error`, `mcp_remote_error`, `mcp_tool_error` | Check the [supported protocol](docs/MCP-TRANSPORT.md), tool name and schema. Keep server response bodies private. |
+| `mcp_token_unavailable`, `mcp_spawn_failed` | Check the dedicated service variable or trusted executable path. Restart the client after changing its environment. |
+| `memory_disabled`, `memory_missing`, `memory_storage_unavailable` | Enable memory in the full configuration, check the key and unlock the local OS vault. |
+| `feature_unavailable` | Select a core built with the requested feature. Release archives include both. |
 | `core_unavailable` | Check the package digest, target architecture, executable permissions and endpoint security policy. Reinstall a trusted package. |
 
 For a support report include only the release version, platform, SDK, safe code and synthetic reproduction steps. [Report security issues privately](SECURITY.md#report-a-security-issue).

@@ -10,7 +10,7 @@ Never post vulnerabilities, exploit details, credentials or private data in publ
 2. If the button is unavailable, create an empty **private** GitHub repository with a neutral name such as `agentport-contact`. Invite only the maintainer [@DelureDev](https://github.com/DelureDev). Wait for acceptance, verify the account and repository visibility, then open a **private** issue there. Keep the invitation and repository description free of sensitive details. Do not send binaries or grant access to existing projects.
 3. Include the affected version, operating system, impact, expected behavior and redacted steps using synthetic data. Never include a real profile, screenshot, callback URL or token. If you have already disclosed a credential, follow the recovery instructions below.
 
-Reports should target the latest 0.2.x release or main. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Reports should target the latest 0.3.x release or main. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 ## Trust boundaries
 
@@ -26,9 +26,21 @@ The core owns OAuth credentials. SDK methods never return a verifier, callback U
 - The core sends credentials through its configured HTTPS calls to OpenAI. Automatic HTTP redirects are disabled. Trust the machine's certificate roots, proxy configuration and browser. Network inspection software on managed devices may see traffic. Model requests use `https://api.openai.com/v1`.
 - A per-profile random key protects the AES-256-GCM record. The key is held by Windows Credential Manager, macOS Keychain or Linux Secret Service. The record lives under the OS local data directory at `AgentPort/oauth/<profile digest>/session.enc`. Do not copy, sync or share that directory. A file lock excludes concurrent owners.
 - Fresh sessions can fall back to memory with a warning when the vault is unavailable. An existing protected record that cannot be opened fails closed. A storage failure can require sign-in again. Refresh rotation retires the old grant before sending a request. Pending replacements cannot authorize inference until verified.
-- Sign-out removes the local grant first and attempts revocation when a refresh token is available. The installation registration, account binding, protected key, directory and lock file may remain. Closing a client ends the process and clears in-memory conversation state. It preserves any saved grant.
+- Notes are opt-in. The core stores them in the same encrypted profile. Writes fail if protected storage is unavailable. The host can read any note in its profile and can select notes to send to OpenAI. Never use notes as a password manager. Removing a note does not erase previously sent copies.
+- Sign-out clears profile notes and removes the local grant before attempting revocation when a refresh token is available. The installation registration, account binding, protected key, directory and lock file may remain. Closing a client ends the process and clears in-memory conversation state. It preserves any saved grant.
 
 See the [authentication implementation notes](docs/AUTH.md) and [host responsibilities](INTEGRATION.md).
+
+## MCP server trust
+
+The MCP client is disabled until configured. Trust the server, its administrator, executable, dependencies, configuration and update path **before** discovery. Never let a model, tool result, webview or untrusted project specify commands, arguments, URLs, credential names or policy. Prefer a separate low-privilege OS account or sandbox when using third-party programs.
+
+- Configuring a local server executes it immediately, even when every tool is denied. Clearing its inherited environment and changing the working directory reduce accidental disclosure. The process retains OS-level access. It can start other processes or make network requests of its own.
+- A configured remote server sees discovery requests and any dedicated service bearer. A tool call sends validated arguments. AgentPort never forwards ChatGPT credentials, browser cookies, prompts or saved notes as part of MCP authentication. Model-generated arguments can still contain private context. Check the actual values.
+- Use only a separate, least-privilege `AGENTPORT_MCP_*` credential for the intended HTTPS origin. Confirm the origin before allowing the host to access this variable. No proxy or redirect is followed for MCP. Literal loopback HTTP is allowed without credentials. A local port alone does not establish server identity.
+- An MCP tool defaults to `ask`. A registered host handler defaults to `allow`. Use `local.name` to restrict it. Never approve based solely on a tool name, description, model suggestion or previous approval. Show the real target from trusted configuration. Treat tool metadata and results as untrusted text, including links and apparent instructions.
+- Configuration replacement clears old policies. Include every restriction when reconfiguring and handle failures before proceeding. Sign-out disconnects servers and retains local handler permissions. A direct tool call can be used without ChatGPT access. The host must enforce its own user authorization.
+- An interrupted call can already have had a side effect. The core drops the affected connection and never replays the call. Reconcile the outcome before reconnecting. Review the [transport limits](docs/MCP-TRANSPORT.md).
 
 ## Tool and data safety
 

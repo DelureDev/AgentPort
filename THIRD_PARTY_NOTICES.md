@@ -1,6 +1,6 @@
 # Third-party notices
 
-AgentPort source is [MIT licensed](LICENSE). Each 0.2.0 release package contains a generated `THIRD_PARTY_NOTICES.md`. The same file is available as a separate [release asset](https://github.com/DelureDev/AgentPort/releases).
+AgentPort source is [MIT licensed](LICENSE). Each 0.3.0 release package contains a generated `THIRD_PARTY_NOTICES.md`. The same file is available as a separate [release asset](https://github.com/DelureDev/AgentPort/releases).
 
 The [generator](sdks/notices.py) walks the locked normal dependency union for Windows x64, macOS ARM64, Linux x64 and Linux ARM64. It retains license, attribution and notice files, including vendored libdbus headers. Duplicate texts share one section with all source references. Development-only and build-only edges are excluded. Normal proc-macro dependencies are included conservatively.
 
