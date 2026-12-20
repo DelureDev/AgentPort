@@ -10,7 +10,7 @@
 | --- | --- |
 | **Build with AI** | [Turn an idea into an app](#build-with-ai) with Codex, Claude Code or Cursor. No project needed. |
 | **Try it first** | [Run a beginner example](docs/QUICKSTART.md). No ChatGPT account needed. |
-| **Add it to my app** | [Install the library](docs/GUIDE.md#install-the-sdk) for Python, JavaScript, TypeScript or C#. |
+| **Add it to my app** | [Get the prompt for your AI assistant](docs/BUILD-WITH-AI.md#add-a-feature-to-an-existing-app) or [install the library manually](docs/GUIDE.md#install-the-sdk). |
 
 > **Is my account safe?** Sign in only at `auth.openai.com` in your browser. Never paste passwords, codes or callback links into an app or assistant. A connected app can send data and spend your plan allowance. Only connect apps you trust. [What the app can see](docs/FAQ.md#is-my-chatgpt-account-safe) · [Disconnect](SECURITY.md#disconnect-and-recover)
 
