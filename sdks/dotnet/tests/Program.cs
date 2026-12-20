@@ -11,7 +11,7 @@ if (args.Contains("--fake"))
         JsonNode? result = null;
         switch (f["method"]?.GetValue<string>())
         {
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.2.0" }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.3.0" }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -23,6 +23,12 @@ if (args.Contains("--fake"))
                     Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "text", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["delta"] = delta } }.ToJsonString());
                 if (text == "queued") continue;
                 result = JsonValue.Create(text); break;
+            case "configure": result = new JsonObject { ["provider"] = f["params"]!["provider"]?.DeepClone() ?? JsonValue.Create("chatgpt"), ["tools"] = new JsonArray() }; break;
+            case "listTools": result = new JsonArray(); break;
+            case "recall": result = JsonValue.Create("stored"); break;
+            case "callTool":
+                Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "approval-1", ["method"] = "approve", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["server"] = "sample", ["name"] = f["params"]!["name"]!.DeepClone(), ["arguments"] = new JsonObject(), ["provider"] = "chatgpt" } }.ToJsonString());
+                result = JsonNode.Parse(Console.ReadLine()!)!["result"]!.DeepClone(); break;
             case "run":
                 Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "tool-1", ["method"] = "tool", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["name"] = "echo", ["arguments"] = new JsonObject { ["value"] = "ok" }, ["callId"] = "one", ["round"] = 1 } }.ToJsonString());
                 result = JsonValue.Create(Console.ReadLine()); break;
@@ -98,5 +104,17 @@ foreach (var text in new[] { "bad", "exit" })
 {
     await using var client = new AgentPortClient("Test", processStartInfo: Fake());
     try { await client.ChatAsync(text); throw new Exception("Expected failure"); } catch (AgentPortException) { }
+}
+await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
+{
+    Check((await client.ConfigureAsync(new() { ["provider"] = "chatgpt" }))!["provider"]!.GetValue<string>() == "chatgpt");
+    Check((await client.ListToolsAsync())!.AsArray().Count == 0);
+    await client.RememberAsync("sample", "stored"); Check(await client.RecallAsync("sample") == "stored"); await client.ForgetAsync("sample");
+    Check(!(await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
+    client.OnApproval((JsonObject p) => p["server"]!.GetValue<string>() == "sample");
+    Check((await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
+    client.OnApproval((Func<JsonObject, bool>)(_ => throw new Exception("secret")));
+    Check(!(await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
+    Check(await client.ChatAsync("memory", memoryKeys: new[] { "sample" }) == "memory");
 }
 Console.WriteLine("All synthetic SDK checks passed.");

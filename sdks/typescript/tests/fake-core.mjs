@@ -9,7 +9,7 @@ lines.on('line', line => {
   switch (frame.method) {
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: '0.2.0' }; break;
+      result = { protocol: 1, version: '0.3.0' }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
     case 'listModels': result = [{ slug: 'fake', display_name: 'Fake' }]; break;
     case 'cancel': return;
@@ -20,6 +20,12 @@ lines.on('line', line => {
       if (frame.params.text === 'huge') { process.stdout.write('x'.repeat(8 * 1024 * 1024) + '\n'); return; }
       send({ method: 'text', params: { requestId: frame.id, delta: 'hello' } });
       result = frame.params.text; break;
+    case 'configure': result = { provider: frame.params.provider ?? 'chatgpt', tools: [] }; break;
+    case 'listTools': result = []; break;
+    case 'recall': result = 'stored'; break;
+    case 'callTool':
+      run = frame.id;
+      send({ id: 'approve-1', method: 'approve', params: { requestId: frame.id, server: 'sample', name: frame.params.name, arguments: frame.params.arguments, provider: 'chatgpt' } }); return;
     case 'run':
       run = frame.id;
       send({ id: 'tool-1', method: 'tool', params: { requestId: frame.id, name: 'echo', arguments: { value: 'ok' }, callId: 'one', round: 1 } }); return;

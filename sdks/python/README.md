@@ -40,3 +40,36 @@ permissions. Test: `py -3.13 -m unittest discover -s sdks/python/tests -v`.
 Optional release notices: add `--notices PATH/THIRD_PARTY_NOTICES.md` to the
 wheel builder. Wheels include MIT metadata, the MIT license and supplied notices
 under `.dist-info/licenses/` with their RECORD hashes.
+
+## Configuration, external tools and memory (0.3)
+
+```python
+async with AgentPort("Example") as client:
+    await client.configure({"provider": "chatgpt", "memory": True})
+    client.on_approval(lambda request: False)  # Supply your own explicit consent UI.
+    await client.remember("example", "A synthetic note")
+    answer = await client.chat("Use my note", memory_keys=["example"])
+    tools = await client.list_tools()
+    if tools:
+        result = await client.call_tool(tools[0]["name"], {}, timeout_ms=10000)
+    await client.forget("example")
+```
+
+Use `await client.configure_file("agentport.json")` to explicitly load trusted JSON.
+Cancel an asyncio task to cancel its active request; `call_tool` also accepts `timeout_ms`.
+
+Configuration replaces the entire previous configuration. Omitted values default to ChatGPT,
+no memory, and `ask` permission for MCP tools. `mcpServers` maps server IDs to
+`{ "command": "/absolute/path/to/trusted-server", "args": [] }` or
+`{ "url": "https://example.invalid/mcp", "tokenEnv": "AGENTPORT_MCP_SAMPLE" }`.
+`permissions` maps `server.tool` or `local.tool` names to `ask`, `allow`, or `deny`.
+Only configure trusted servers. Config file helpers have an 8 MiB read limit and never run implicitly.
+
+Tool listings include `name`, `server`, `tool`, `description`, `parameters`, and `permission`.
+Pass the returned `server.tool` name to the tool-call API. Results may be any JSON value.
+Memory values are strings; recall returns a string or null. Only explicitly supplied memory keys
+are included in conversations.
+
+Approval callbacks receive `requestId`, `server`, `name`, `arguments`, and `provider`.
+Only an explicit boolean true approves; missing handlers and exceptions deny. Handlers are
+snapshotted for each run or tool call, and a late answer after completion or cancellation cannot approve.

@@ -1,8 +1,9 @@
 # AgentPort TypeScript and JavaScript SDK
 
-Node.js 22+; ESM, TypeScript declarations, and no runtime dependencies. The private
-`@agentport/connector` 0.2.0 archive includes native cores for Windows x64, macOS
-ARM64, and Linux x64/ARM64 (glibc >= 2.35). No postinstall or downloads run.
+For Node.js 22+ with ESM and TypeScript declarations. The private
+`@agentport/connector` 0.3.0 tarball includes one native core. Choose your
+platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
+Installation runs no scripts or downloads. There are no runtime dependencies.
 
 ```js
 import { AgentPort } from '@agentport/connector';
@@ -48,18 +49,48 @@ From the repository root:
 npm.cmd --prefix sdks/typescript ci --ignore-scripts
 npm.cmd --prefix sdks/typescript run build
 npm.cmd --prefix sdks/typescript test
-npm.cmd --prefix sdks/typescript run pack:native -- --binaries "$PWD/out/cores" --output "$PWD/out/packages"
+npm.cmd --prefix sdks/typescript run pack:native -- --binaries "$PWD/out/cores" --rid win-x64 --notices "$PWD/out/cores/THIRD_PARTY_NOTICES.md" --output "$PWD/out/packages"
 ```
 
-The binaries directory must contain all four nonempty files:
-`win-x64/agentport-core.exe`, `osx-arm64/agentport-core`,
-`linux-x64/agentport-core`, `linux-arm64/agentport-core`.
-The pack command builds current sources and stages a complete archive. Ordinary
-`npm pack` checks completeness and refuses a source tree without native cores.
+Supply the selected RID directory with its native executable and the generated notices.
+The pack command builds current sources and stages a single-platform archive.
 Install the resulting archive with `npm install --ignore-scripts PATH.tgz`.
 At launch, the SDK chooses its own bundled executable by OS/architecture and
 restores Unix user execute permission. It never searches PATH or accepts a core
 path environment override. Unsupported platforms fail explicitly.
 
-If `BINARIES/THIRD_PARTY_NOTICES.md` exists, the native pack command includes it at
-the archive root. The archive always includes the SDK's MIT license.
+Each archive includes third-party notices and the SDK's MIT license.
+
+## Configuration, external tools and memory (0.3)
+
+```typescript
+const client = new AgentPort('Example');
+try {
+  await client.configure({ provider: 'chatgpt', memory: true });
+  client.onApproval(async request => false); // Supply your own explicit consent UI.
+  await client.remember('example', 'A synthetic note');
+  const answer = await client.chat('Use my note', { memoryKeys: ['example'] });
+  const tools = await client.listTools();
+  if (tools.length) await client.callTool(tools[0].name, {}, { timeoutMs: 10000 });
+  await client.forget('example');
+} finally { await client.close(); }
+```
+
+Use `await client.configureFile('agentport.json')` to explicitly load trusted JSON.
+`callTool` accepts `signal` and `timeoutMs` options.
+
+Configuration replaces the entire previous configuration. Omitted values default to ChatGPT,
+no memory, and `ask` permission for MCP tools. `mcpServers` maps server IDs to
+`{ "command": "/absolute/path/to/trusted-server", "args": [] }` or
+`{ "url": "https://example.invalid/mcp", "tokenEnv": "AGENTPORT_MCP_SAMPLE" }`.
+`permissions` maps `server.tool` or `local.tool` names to `ask`, `allow`, or `deny`.
+Only configure trusted servers. Config file helpers have an 8 MiB read limit and never run implicitly.
+
+Tool listings include `name`, `server`, `tool`, `description`, `parameters`, and `permission`.
+Pass the returned `server.tool` name to the tool-call API. Results may be any JSON value.
+Memory values are strings; recall returns a string or null. Only explicitly supplied memory keys
+are included in conversations.
+
+Approval callbacks receive `requestId`, `server`, `name`, `arguments`, and `provider`.
+Only an explicit boolean true approves; missing handlers and exceptions deny. Handlers are
+snapshotted for each run or tool call, and a late answer after completion or cancellation cannot approve.

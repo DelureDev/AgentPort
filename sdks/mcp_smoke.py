@@ -1,0 +1,117 @@
+"""Installed SDK MCP smoke checks. All fixtures and logs live in verifier temp root."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+
+_SERVER = r'''
+import json, sys
+from pathlib import Path
+log = Path(sys.argv[1])
+for line in sys.stdin:
+    frame = json.loads(line)
+    method = frame.get('method')
+    if 'id' not in frame:
+        continue
+    if method == 'initialize':
+        result = {'protocolVersion':'2025-11-25','capabilities':{'tools':{}},'serverInfo':{'name':'synthetic-fixture','version':'1'}}
+    elif method == 'ping':
+        result = {}
+    elif method == 'tools/list':
+        result = {'tools':[{'name':'echo','description':'Echo synthetic text','inputSchema':{'type':'object','properties':{'value':{'type':'string'}},'required':['value']}}]}
+    elif method == 'tools/call':
+        with log.open('a', encoding='utf-8') as output:
+            output.write('invoked\n')
+        result = {'content':[{'type':'text','text':frame['params']['arguments']['value']}]}
+    else:
+        print(json.dumps({'jsonrpc':'2.0','id':frame['id'],'error':{'code':-32601,'message':'Method not found'}}), flush=True)
+        continue
+    print(json.dumps({'jsonrpc':'2.0','id':frame['id'],'result':result}), flush=True)
+'''
+
+
+def run_smoke(root, env, python, node, dotnet, js, cs):
+    root, js, cs = Path(root), Path(js), Path(cs)
+    fixture = root / 'mcp-fixture.py'
+    fixture.write_text(_SERVER, encoding='utf-8')
+
+    def prepare(language):
+        log = root / f'mcp-{language}.log'
+        config = root / f'mcp-{language}.json'
+        config.write_text(json.dumps({'memory': False, 'mcpServers': {
+            'fixture': {'command': str(Path(sys.executable).resolve()),
+                        'args': ['-I', str(fixture.resolve()), str(log.resolve())]}}}), encoding='utf-8')
+        return log, config
+
+    def run(command, cwd, log):
+        subprocess.run([str(x) for x in command], cwd=cwd, env=env, check=True, timeout=180)
+        assert log.read_text(encoding='utf-8').splitlines() == ['invoked'], 'expected exactly one MCP invocation'
+
+    log, config = prepare('python')
+    script = root / 'mcp-check.py'
+    script.write_text('''import asyncio
+from agentport import AgentPort, AgentPortError
+async def main():
+    async with AgentPort('Synthetic MCP check', profile=PROFILE) as client:
+        await client.configure_file(CONFIG)
+        tools = await client.list_tools()
+        assert any(t['name'] == 'fixture.echo' and t['permission'] == 'ask' for t in tools)
+        try: await client.call_tool('fixture.echo', {'value':'ok'})
+        except AgentPortError: pass
+        else: raise AssertionError('missing handler must deny')
+        seen = []
+        def approve(p):
+            seen.append(p)
+            return p['server'] == 'fixture' and p['arguments'] == {'value':'ok'}
+        client.on_approval(approve)
+        result = await client.call_tool('fixture.echo', {'value':'ok'})
+        assert result == {'content':[{'type':'text','text':'ok'}]}
+        assert len(seen) == 1
+asyncio.run(main())
+print('PASS installed Python MCP smoke')
+'''.replace('PROFILE', repr('mcp-smoke-' + uuid.uuid4().hex)).replace('CONFIG', repr(str(config))), encoding='utf-8')
+    run([python, '-I', script], root, log)
+
+    log, config = prepare('javascript')
+    script = js / 'mcp-check.mjs'
+    script.write_text('''import assert from 'node:assert/strict';
+import { AgentPort, AgentPortError } from '@agentport/connector';
+const client = new AgentPort('Synthetic MCP check', { profile: PROFILE });
+try {
+  await client.configureFile(CONFIG);
+  assert.ok((await client.listTools()).some(t => t.name === 'fixture.echo' && t.permission === 'ask'));
+  await assert.rejects(client.callTool('fixture.echo', { value: 'ok' }), AgentPortError);
+  const seen = [];
+  client.onApproval(async p => { seen.push(p); return p.server === 'fixture' && p.arguments.value === 'ok'; });
+  assert.deepEqual(await client.callTool('fixture.echo', { value: 'ok' }), { content: [{ type: 'text', text: 'ok' }] });
+  assert.equal(seen.length, 1);
+} finally { await client.close(); }
+console.log('PASS installed JavaScript MCP smoke');
+'''.replace('PROFILE', json.dumps('mcp-smoke-' + uuid.uuid4().hex)).replace('CONFIG', json.dumps(str(config))), encoding='utf-8')
+    run([node, script], js, log)
+
+    log, config = prepare('dotnet')
+    program = cs / 'Program.cs'
+    previous = program.read_bytes()
+    try:
+        program.write_text('''using AgentPort;
+using System.Text.Json.Nodes;
+await using var client = new AgentPortClient("Synthetic MCP check", PROFILE);
+await client.ConfigureFileAsync(CONFIG);
+var tools = (await client.ListToolsAsync())!.AsArray();
+if (!tools.Any(t => t!["name"]!.GetValue<string>() == "fixture.echo" && t["permission"]!.GetValue<string>() == "ask")) throw new Exception("missing fixture tool");
+var denied = false;
+try { await client.CallToolAsync("fixture.echo", new() { ["value"] = "ok" }); }
+catch (AgentPortException) { denied = true; }
+if (!denied) throw new Exception("missing handler must deny");
+int seen = 0;
+client.OnApproval((JsonObject p) => { seen++; return p["server"]!.GetValue<string>() == "fixture" && p["arguments"]!["value"]!.GetValue<string>() == "ok"; });
+var result = await client.CallToolAsync("fixture.echo", new() { ["value"] = "ok" });
+if (!JsonNode.DeepEquals(result, JsonNode.Parse("{\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"ok\\"}]}")) || seen != 1) throw new Exception("unexpected tool result or approvals");
+Console.WriteLine("PASS installed C# MCP smoke");
+'''.replace('PROFILE', json.dumps('mcp-smoke-' + uuid.uuid4().hex)).replace('CONFIG', json.dumps(str(config))), encoding='utf-8')
+        run([dotnet, 'run', '--no-restore', '--project', cs / 'Consumer.csproj'], cs, log)
+    finally:
+        program.write_bytes(previous)

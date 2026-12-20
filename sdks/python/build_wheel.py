@@ -7,6 +7,9 @@ import hashlib
 import io
 from pathlib import Path
 import zipfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package_release import check_machine, TARGETS as RID_TARGETS
 
 ROOT = Path(__file__).resolve().parent
 TARGETS = (
@@ -25,12 +28,11 @@ def main():
     parser.add_argument("--notices", type=Path)
     args = parser.parse_args()
     binary = args.binary.read_bytes()
-    if not binary:
-        parser.error("core binary is empty")
-    info = "agentport-0.2.0.dist-info"
+    check_machine(next(rid for rid, target in RID_TARGETS.items() if target == args.target), binary)
+    info = "agentport-0.3.0.dist-info"
     suffix = ".exe" if args.target == "win_amd64" else ""
     metadata = (
-        "Metadata-Version: 2.4\nName: agentport\nVersion: 0.2.0\n"
+        "Metadata-Version: 2.4\nName: agentport\nVersion: 0.3.0\n"
         "Requires-Python: >=3.10\nSummary: Local AgentPort client\n"
         "License-Expression: MIT\nLicense-File: LICENSE\n"
     )
@@ -56,7 +58,7 @@ def main():
     writer.writerow([info + "/RECORD", "", ""])
     files[info + "/RECORD"] = record.getvalue().encode()
     args.output.mkdir(parents=True, exist_ok=True)
-    wheel = args.output / f"agentport-0.2.0-py3-none-{args.target}.whl"
+    wheel = args.output / f"agentport-0.3.0-py3-none-{args.target}.whl"
     with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in files.items():
             entry = zipfile.ZipInfo(name)

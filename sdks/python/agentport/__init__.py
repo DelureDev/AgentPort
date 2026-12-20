@@ -1,11 +1,11 @@
-"""AgentPort 0.2.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.3.0: local, asynchronous desktop AI client."""
 import asyncio
 import inspect
 from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.2.0'
+__version__ = '0.3.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
@@ -25,6 +25,12 @@ class AgentPort:
         self._start_lock, self._write_lock = asyncio.Lock(), asyncio.Lock()
         self._closed = False
         self._on_text = None
+        self._approval = None
+        self._approvals = {}
+
+    def on_approval(self, handler):
+        self._approval = handler
+        return self
 
     def on_text(self, handler):
         self._on_text = handler
@@ -65,12 +71,14 @@ class AgentPort:
                 raise AgentPortError('core_unavailable') from None
 
     async def _request(self, method, params=None, *, start=True, tools=None):
+        approval = self._approval if method in ('run', 'callTool') else None
         if start:
             await self._start()
         self._next_id += 1
         request_id = self._next_id
         future = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
+        self._approvals[request_id] = approval
         if tools is not None:
             self._runs[request_id] = tools
         stream = None
@@ -92,6 +100,7 @@ class AgentPort:
                 pass
             raise
         finally:
+            self._approvals.pop(request_id, None)
             self._pending.pop(request_id, None)
             self._runs.pop(request_id, None)
             if stream:
@@ -116,7 +125,9 @@ class AgentPort:
                 frame = json.loads(line.decode('utf-8'))
                 if not isinstance(frame, dict) or frame.get('jsonrpc') != '2.0':
                     raise ValueError()
-                if frame.get('method') == 'tool' and isinstance(frame.get('id'), str):
+                if frame.get('method') == 'approve' and isinstance(frame.get('id'), str):
+                    self._spawn(self._approve(frame))
+                elif frame.get('method') == 'tool' and isinstance(frame.get('id'), str):
                     self._spawn(self._tool(frame))
                 elif frame.get('method') == 'text':
                     queue = self._queues.get(frame['params']['requestId'])
@@ -186,20 +197,51 @@ class AgentPort:
         except Exception:
             pass
 
+    async def _approve(self, frame):
+        allowed = False
+        params = frame.get('params', {})
+        request_id = params.get('requestId')
+        future = self._pending.get(request_id)
+        handler = self._approvals.get(request_id)
+        try:
+            if future and not future.done() and handler and all(isinstance(params.get(k), str) for k in ('server', 'name', 'provider')) and isinstance(params.get('arguments'), dict):
+                result = await asyncio.to_thread(handler, deepcopy(params))
+                if inspect.isawaitable(result): result = await result
+                allowed = result is True and not future.done() and self._pending.get(request_id) is future
+        except Exception:
+            pass
+        try: await self._send({'jsonrpc': '2.0', 'id': frame['id'], 'result': allowed})
+        except Exception: pass
+
+    async def configure(self, config): return await self._request('configure', config)
+    async def configure_file(self, path):
+        with open(path, 'rb') as source: data = source.read(_LIMIT + 1)
+        if len(data) > _LIMIT: raise AgentPortError('message_too_large')
+        config = json.loads(data)
+        if not isinstance(config, dict): raise TypeError('config must be an object')
+        return await self.configure(config)
+    async def list_tools(self): return await self._request('listTools')
+    async def call_tool(self, name, arguments, *, timeout_ms=None):
+        task = self._request('callTool', {'name': name, 'arguments': arguments})
+        return await asyncio.wait_for(task, timeout_ms / 1000) if timeout_ms is not None else await task
+    async def remember(self, key, value): return await self._request('remember', {'key': key, 'value': value})
+    async def recall(self, key): return await self._request('recall', {'key': key})
+    async def forget(self, key): return await self._request('forget', {'key': key})
     async def sign_in(self): return await self._request('signIn')
     async def get_session(self): return await self._request('getSession')
     async def sign_out(self): return await self._request('signOut')
     async def list_models(self): return await self._request('listModels')
     async def clear(self): return await self._request('clear')
     async def resume_after_limit(self): return await self._request('resumeAfterLimit')
-    async def chat(self, text, *, model=None, instructions=None, timeout_ms=None):
-        return await self._conversation('chat', text, model, instructions, timeout_ms)
-    async def run(self, text, *, model=None, instructions=None, timeout_ms=None):
-        return await self._conversation('run', text, model, instructions, timeout_ms)
-    async def _conversation(self, method, text, model, instructions, timeout_ms):
+    async def chat(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None):
+        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys)
+    async def run(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None):
+        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys)
+    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys):
         params = {'text': text}
         for key, value in [('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms)]:
             if value is not None: params[key] = value
+        if memory_keys is not None: params['memoryKeys'] = list(memory_keys)
         tools = dict(self._tools) if method == 'run' else None
         if tools is not None:
             params['tools'] = [entry[0] for entry in tools.values()]

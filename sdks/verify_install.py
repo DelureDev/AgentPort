@@ -37,6 +37,19 @@ def host_target(system=None, machine=None):
     return targets[system, arch]
 
 
+def host_rid(system=None, machine=None):
+    return {"win_amd64": "win-x64", "macosx_11_0_arm64": "osx-arm64",
+            "manylinux_2_35_x86_64": "linux-x64", "manylinux_2_35_aarch64": "linux-arm64"}[host_target(system, machine)]
+
+
+def select_artifacts(packages, system=None, machine=None):
+    rid = host_rid(system, machine)
+    target = host_target(system, machine)
+    return (single(packages, f"agentport-0.3.0-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.3.0-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.3.0.nupkg"))
+
+
 def single(directory, pattern):
     matches = list(directory.glob(pattern))
     if len(matches) != 1:
@@ -64,9 +77,11 @@ def main():
     parser.add_argument("packages", type=Path)
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
-    wheel = single(packages, f"agentport-0.2.0-py3-none-{host_target()}.whl")
-    tgz = single(packages, "*.tgz")
-    nupkg = single(packages, "*.nupkg")
+    from package_release import verify
+    from mcp_smoke import run_smoke
+    verify(packages)
+    wheel, tgz, nupkg = select_artifacts(packages)
+    rid = host_rid()
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     node, dotnet = shutil.which("node"), shutil.which("dotnet")
     if not all((npm, node, dotnet)):
@@ -164,7 +179,7 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort" Version="0.2.0" /></ItemGroup></Project>''')
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.3.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         write(cs / "Program.cs", f'''
 using AgentPort;
 await using var client = new AgentPortClient("SDK installed verification", {json.dumps(profile())});
@@ -180,6 +195,7 @@ Console.WriteLine("PASS installed C# SDK");
 ''')
         run([dotnet, "restore", cs / "Consumer.csproj", "--configfile", cs / "NuGet.Config", "--packages", root / "nuget-packages"], cs, env)
         run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
+        run_smoke(root, env, python, node, dotnet, js, cs)
     print("PASS all installed release SDKs; no sign-in performed")
 
 

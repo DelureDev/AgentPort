@@ -1,4 +1,4 @@
-"""Build and check the complete AgentPort SDK set from a single native CI run."""
+"""Build/check 12 single-RID SDK archives from one trusted native release set."""
 import argparse
 from hashlib import sha256
 import json
@@ -9,18 +9,19 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-VER = "0.2.0"
+VER = "0.3.0"
 TARGETS = {
     "win-x64": "win_amd64",
     "osx-arm64": "macosx_11_0_arm64",
     "linux-x64": "manylinux_2_35_x86_64",
     "linux-arm64": "manylinux_2_35_aarch64",
 }
+NPM_HOSTS = {"win-x64": ("win32", "x64"), "osx-arm64": ("darwin", "arm64"),
+             "linux-x64": ("linux", "x64"), "linux-arm64": ("linux", "arm64")}
 NOTICES = "THIRD_PARTY_NOTICES.md"
-NPM = f"agentport-connector-{VER}.tgz"
-NUGET = f"AgentPort.{VER}.nupkg"
 
 
 def require(condition, message):
@@ -36,17 +37,34 @@ def wheel(rid):
     return f"agentport-{VER}-py3-none-{TARGETS[rid]}.whl"
 
 
+def npm_archive(rid):
+    return f"agentport-connector-{VER}-{rid}.tgz"
+
+
+def nuget_archive(rid):
+    return f"AgentPort.{rid}.{VER}.nupkg"
+
+
 def check_machine(rid, data):
     require(len(data) > 1024 * 1024, f"{rid}: missing release binary")
     if rid == "win-x64":
-        offset = int.from_bytes(data[60:64], "little")
-        valid = data[:2] == b"MZ" and data[offset:offset+6] == b"PE\0\0\x64\x86"
+        offset = int.from_bytes(data[60:64], "little") if len(data) >= 64 else 0
+        valid = offset >= 64 and data[:2] == b"MZ" and data[offset:offset+6] == b"PE\0\0\x64\x86"
     elif rid == "osx-arm64":
         valid = data[:8] == b"\xcf\xfa\xed\xfe\x0c\0\0\x01"
     else:
-        valid = (data[:6] == b"\x7fELF\x02\x01" and
+        valid = (len(data) >= 20 and data[:6] == b"\x7fELF\x02\x01" and
                  int.from_bytes(data[18:20], "little") == (183 if rid == "linux-arm64" else 62))
     require(valid, f"{rid}: wrong operating system or architecture")
+
+
+def validate_cores(cores):
+    expected = {f"{rid}/{executable(rid)}" for rid in TARGETS}
+    actual = {p.relative_to(cores).as_posix() for p in cores.rglob('*') if p.is_file()}
+    require(actual - {NOTICES} == expected, "Expected exactly four RID source cores")
+    require(not any(p.is_symlink() for p in cores.rglob('*')), "Source cores must be ordinary files")
+    for rid in TARGETS:
+        check_machine(rid, (cores / rid / executable(rid)).read_bytes())
 
 
 def run(*args):
@@ -55,22 +73,20 @@ def run(*args):
 
 def build(cores, output):
     require(not output.exists() or not list(output.iterdir()), "Choose an empty output directory")
+    validate_cores(cores)
     output.mkdir(parents=True, exist_ok=True)
-    for rid in TARGETS:
-        check_machine(rid, (cores / rid / executable(rid)).read_bytes())
-    notices = cores / NOTICES
+    notices = output / NOTICES
     run(sys.executable, "sdks/notices.py", "--manifest", "core/Cargo.toml", "--output", notices)
-    shutil.copyfile(notices, output / NOTICES)
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    require(npm, "npm required")
     for rid, target in TARGETS.items():
         binary = cores / rid / executable(rid)
         run(sys.executable, "sdks/python/build_wheel.py", "--binary", binary,
             "--notices", notices, "--target", target, "--output", output)
-    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-    require(npm, "npm required")
-    run(npm, "--prefix", "sdks/typescript", "run", "pack:native", "--",
-        "--binaries", cores, "--output", output)
-    run("dotnet", "pack", "sdks/dotnet/AgentPort/AgentPort.csproj", "-c", "Release",
-        "-o", output, f"-p:CoreBinaries={cores}")
+        run(npm, "--prefix", "sdks/typescript", "run", "pack:native", "--",
+            "--binaries", cores, "--notices", notices, "--rid", rid, "--output", output)
+        run("dotnet", "pack", "sdks/dotnet/AgentPort/AgentPort.csproj", "-c", "Release",
+            "-o", output, f"-p:CoreBinaries={cores}", f"-p:CoreRid={rid}", f"-p:CoreNotices={notices}")
     verify(output, cores)
     (output / "SHA256SUMS").write_text(checksums(output), encoding="ascii", newline="\n")
 
@@ -82,47 +98,61 @@ def checksums(output):
 
 
 def verify(output, cores=None):
-    files = {wheel(rid) for rid in TARGETS} | {NOTICES, NPM, NUGET}
+    files = {name for rid in TARGETS for name in (wheel(rid), npm_archive(rid), nuget_archive(rid))} | {NOTICES}
     if cores is None:
         files.add("SHA256SUMS")
+    else:
+        validate_cores(cores)
     require({p.name for p in output.iterdir()} == files, "Unexpected release file set")
     if cores is None:
         require((output / "SHA256SUMS").read_text(encoding="ascii") == checksums(output), "Checksum mismatch")
     notices = (output / NOTICES).read_bytes()
     require(b"No uncovered license/notice sources detected" in notices, "Missing license sources")
-    with tarfile.open(output / NPM, "r:gz") as tgz, zipfile.ZipFile(output / NUGET) as nuget:
-        def npm_file(path):
-            member = tgz.getmember("package/" + path)
-            require(member.isfile(), "Expected an ordinary npm file")
-            return tgz.extractfile(member).read()
-        expected = {"package/" + name for name in [
-            "package.json", "README.md", "LICENSE", NOTICES, "dist/index.js", "dist/index.d.ts",
-            *[f"native/{rid}/{executable(rid)}" for rid in TARGETS],
-        ]}
-        require(sorted(tgz.getnames()) == sorted(expected), "Unexpected npm entries")
-        manifest = json.loads(npm_file("package.json"))
-        require(manifest["version"] == VER and manifest["name"] == "@agentport/connector"
-                and not manifest.get("scripts") and not manifest.get("dependencies"), "Unexpected npm metadata")
-        require(npm_file(NOTICES) == nuget.read(NOTICES) == notices, "Incorrect notices")
-        require("lib/net8.0/AgentPort.dll" in nuget.namelist(), "Missing assembly")
-        require(npm_file("LICENSE") == nuget.read("LICENSE") == (ROOT / "LICENSE").read_bytes(), "License mismatch")
-        native = {f"runtimes/{rid}/native/{executable(rid)}" for rid in TARGETS}
-        require({p for p in nuget.namelist() if p.startswith("runtimes/")} == native, "Unexpected NuGet runtimes")
-        for rid in TARGETS:
-            name = executable(rid)
-            with zipfile.ZipFile(output / wheel(rid)) as whl:
-                info = f"agentport-{VER}.dist-info"
-                binary = f"agentport/bin/{name}"
-                require(whl.read(info + "/licenses/" + NOTICES) == notices, "Incorrect wheel notices")
-                require(whl.read(info + "/licenses/LICENSE") == npm_file("LICENSE"), "Incorrect wheel license")
-                require(whl.getinfo(binary).external_attr >> 16 & 0o100, "Wheel core missing execute permission")
-                data = whl.read(binary)
-                check_machine(rid, data)
-                require(data == nuget.read(f"runtimes/{rid}/native/{name}") ==
-                        npm_file(f"native/{rid}/{name}"), f"Core mismatch for {rid}")
-                if cores is not None:
-                    require(data == (cores / rid / name).read_bytes(), f"Source mismatch for {rid}")
-                print(f"PASS {rid} identical in three SDKs, SHA256 {sha256(data).hexdigest()}")
+    for rid in TARGETS:
+        name = executable(rid)
+        with tarfile.open(output / npm_archive(rid), "r:gz") as tgz, zipfile.ZipFile(output / nuget_archive(rid)) as nuget, zipfile.ZipFile(output / wheel(rid)) as whl:
+            def npm_file(path):
+                member = tgz.getmember("package/" + path)
+                require(member.isfile(), "Expected an ordinary npm file")
+                return tgz.extractfile(member).read()
+            expected = {"package/" + p for p in ["package.json", "README.md", "LICENSE", NOTICES,
+                        "dist/index.js", "dist/index.d.ts", f"native/{rid}/{name}"]}
+            require(sorted(tgz.getnames()) == sorted(expected), "Unexpected npm entries")
+            manifest = json.loads(npm_file("package.json"))
+            os_name, arch = NPM_HOSTS[rid]
+            require(manifest["version"] == VER and manifest["name"] == "@agentport/connector"
+                    and manifest.get("os") == [os_name] and manifest.get("cpu") == [arch]
+                    and not manifest.get("scripts") and not manifest.get("dependencies"), "Unexpected npm metadata")
+            require(npm_file(NOTICES) == nuget.read(NOTICES) == notices, "Incorrect notices")
+            require("lib/net8.0/AgentPort.dll" in nuget.namelist(), "Missing assembly")
+            require(npm_file("LICENSE") == nuget.read("LICENSE") == (ROOT / "LICENSE").read_bytes(), "License mismatch")
+            native = f"runtimes/{rid}/native/{name}"
+            allowed = {native, "lib/net8.0/AgentPort.dll", "LICENSE", "README.md", NOTICES,
+                       "[Content_Types].xml", "_rels/.rels", f"AgentPort.{rid}.nuspec"}
+            for path in nuget.namelist():
+                require(path in allowed or path.startswith("package/services/metadata/core-properties/") and path.endswith(".psmdcp"), "Unexpected NuGet entry")
+            require(len(nuget.namelist()) == len(set(nuget.namelist())), "Duplicate NuGet entry")
+            metadata = ET.fromstring(nuget.read(f"AgentPort.{rid}.nuspec"))
+            def field(key):
+                return next((e.text for e in metadata.iter() if e.tag.split('}')[-1] == key), None)
+            require(field('id') == f"AgentPort.{rid}" and field('version') == VER, "Unexpected NuGet metadata")
+            require({p for p in nuget.namelist() if p.startswith("runtimes/")} == {native}, "Unexpected NuGet runtimes")
+            info = f"agentport-{VER}.dist-info"
+            binary = f"agentport/bin/{name}"
+            expected_wheel = {"agentport/__init__.py", binary, *[f"{info}/{p}" for p in [
+                "METADATA", "WHEEL", "RECORD", "licenses/LICENSE", f"licenses/{NOTICES}"]]}
+            require(sorted(whl.namelist()) == sorted(expected_wheel), "Unexpected wheel entries")
+            require(whl.read(info + "/licenses/" + NOTICES) == notices, "Incorrect wheel notices")
+            require(whl.read(info + "/licenses/LICENSE") == npm_file("LICENSE"), "Incorrect wheel license")
+            require(f"Version: {VER}\n".encode() in whl.read(info + "/METADATA"), "Incorrect wheel version")
+            require(f"Tag: py3-none-{TARGETS[rid]}\n".encode() in whl.read(info + "/WHEEL"), "Incorrect wheel target")
+            require(whl.getinfo(binary).external_attr >> 16 & 0o100, "Wheel core missing execute permission")
+            data = whl.read(binary)
+            check_machine(rid, data)
+            require(data == nuget.read(native) == npm_file(f"native/{rid}/{name}"), f"Core mismatch for {rid}")
+            if cores is not None:
+                require(data == (cores / rid / name).read_bytes(), f"Source mismatch for {rid}")
+            print(f"PASS {rid} identical in three SDKs, SHA256 {sha256(data).hexdigest()}")
 
 
 if __name__ == "__main__":

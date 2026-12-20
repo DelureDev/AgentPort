@@ -174,8 +174,12 @@ mod tests {
         let profile = uuid::Uuid::new_v4().to_string();
         let (mut vault, saved, _) = Vault::open(name, &profile).unwrap();
         assert!(saved.is_none());
-        let record = Record::empty();
+        let mut record = Record::empty();
+        record.notes.insert("test".into(), "protected-note".into());
         assert!(vault.save(&record).unwrap(), "OS storage unavailable");
+        assert!(
+            !String::from_utf8_lossy(&fs::read(&vault.path).unwrap()).contains("protected-note")
+        );
         let file = vault.path.clone();
         let entry = vault.entry.take().unwrap();
         drop(vault);
@@ -187,7 +191,9 @@ mod tests {
         fs::remove_file(file.with_file_name("session.lock")).unwrap();
         fs::remove_dir(file.parent().unwrap()).unwrap();
         assert!(!unavailable);
-        assert_eq!(loaded.unwrap().host, record.host);
+        let loaded = loaded.unwrap();
+        assert_eq!(loaded.host, record.host);
+        assert_eq!(loaded.notes, record.notes);
     }
     #[test]
     fn encrypted_roundtrip_and_tamper() {

@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { chmodSync, statSync } from 'node:fs';
+import { chmodSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const LIMIT = 8 * 1024 * 1024;
@@ -7,10 +7,14 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-plan' | 'reauth-required'; email?: string; warning?: string }
 export interface Model { slug: string; display_name: string }
-export interface ConversationOptions { model?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
+export interface Approval { requestId: number; server: string; name: string; arguments: JsonObject; provider: string }
+export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
+export interface ToolInfo { name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
+export interface Config { provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
+export interface ConversationOptions { memoryKeys?: string[]; model?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
 type Tool = { schema: JsonObject; handler: ToolHandler };
-type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
+type Pending = { active: boolean; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
 export class AgentPortError extends Error {
   constructor(public readonly code: string) { super(code); this.name = 'AgentPortError'; }
 }
@@ -30,6 +34,8 @@ export class AgentPort {
   private initialization?: Promise<void>;
   private readonly pending = new Map<number, Pending>();
   private readonly tools = new Map<string, Tool>();
+  private approval?: ApprovalHandler;
+  onApproval(handler: ApprovalHandler): this { this.approval = handler; return this; }
   private nextId = 0;
   private closed = false;
   private closePromise?: Promise<void>;
@@ -90,15 +96,29 @@ export class AgentPort {
       if (!Number.isSafeInteger(frame.params?.requestId) || typeof frame.params?.delta !== 'string') throw new Error();
       const callback = this.pending.get(frame.params.requestId)?.onText;
       if (callback) { try { callback(frame.params.delta); } catch { /* User callback errors never terminate RPC. */ } }
+    } else if (frame.method === 'approve' && typeof frame.id === 'string') {
+      void this.approve(frame);
     } else if (frame.method === 'tool' && typeof frame.id === 'string') {
       void this.tool(frame);
     } else if (Number.isSafeInteger(frame.id)) {
       const pending = this.pending.get(frame.id);
       if (!pending) return;
+      pending.active = false;
       if (frame.error) pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error'));
       else if (Object.hasOwn(frame, 'result')) pending.resolve(frame.result);
       else throw new Error();
     } else throw new Error();
+  }
+  private async approve(frame: any): Promise<void> {
+    let allowed = false;
+    const p = frame.params;
+    const entry = this.pending.get(p?.requestId);
+    try {
+      if (entry?.active && entry.approval && Number.isSafeInteger(p.requestId) && ['server', 'name', 'provider'].every(k => typeof p[k] === 'string') && p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments)) {
+        allowed = await entry.approval(structuredClone(p)) === true && entry.active && this.pending.get(p.requestId) === entry;
+      }
+    } catch { }
+    try { this.send({ jsonrpc: '2.0', id: frame.id, result: allowed }); } catch { }
   }
   private async tool(frame: any): Promise<void> {
     const response: JsonObject = { jsonrpc: '2.0', id: frame.id };
@@ -117,6 +137,8 @@ export class AgentPort {
     try { this.send(response); } catch { /* Closing cancels outstanding callbacks. */ }
   }
   private async request(method: string, params: JsonObject = {}, options: ConversationOptions = {}, initialize = true, runTools?: Map<string, Tool>): Promise<any> {
+    const approval = method === 'run' || method === 'callTool' ? this.approval : undefined;
+    if (options.timeoutMs !== undefined) options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]) : AbortSignal.timeout(options.timeoutMs) };
     options.signal?.throwIfAborted();
     if (initialize) {
       // Caller cancellation must not cancel shared initialization for other callers.
@@ -127,7 +149,7 @@ export class AgentPort {
     let abort: (() => void) | undefined;
     try {
       return await new Promise((resolve, reject) => {
-        this.pending.set(id, { resolve, reject, onText: options.onText, tools: runTools });
+        this.pending.set(id, { resolve, reject, active: true, approval, onText: options.onText, tools: runTools });
         abort = () => {
           try { this.send({ jsonrpc: '2.0', method: 'cancel', params: { id } }); } catch { }
           this.pending.delete(id);
@@ -147,6 +169,23 @@ export class AgentPort {
       if (signal.aborted) abort();
     });
   }
+  configure(config: Config): Promise<{ provider: string; tools: ToolInfo[] }> { return this.request('configure', config as JsonObject); }
+  configureFile(path: string): Promise<{ provider: string; tools: ToolInfo[] }> {
+    const fd = openSync(path, 'r');
+    try {
+      const buffer = Buffer.alloc(LIMIT + 1); let size = 0; let count;
+      while (size < buffer.length && (count = readSync(fd, buffer, size, buffer.length - size, null))) size += count;
+      if (size > LIMIT) throw new AgentPortError('message_too_large');
+      const config = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size)));
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new TypeError('config must be an object');
+      return this.configure(config);
+    } finally { closeSync(fd); }
+  }
+  listTools(): Promise<ToolInfo[]> { return this.request('listTools'); }
+  callTool(name: string, arguments_: JsonObject, options: ConversationOptions = {}): Promise<Json> { return this.request('callTool', { name, arguments: arguments_ }, options); }
+  async remember(key: string, value: string): Promise<void> { await this.request('remember', { key, value }); }
+  recall(key: string): Promise<string | null> { return this.request('recall', { key }); }
+  async forget(key: string): Promise<void> { await this.request('forget', { key }); }
   getSession(): Promise<Session> { return this.request('getSession'); }
   signIn(options: { signal?: AbortSignal } = {}): Promise<Session> { return this.request('signIn', {}, options); }
   signOut(): Promise<Session> { return this.request('signOut'); }
@@ -162,6 +201,7 @@ export class AgentPort {
   run(text: string, options: ConversationOptions = {}): Promise<string> { return this.conversation('run', text, options); }
   private conversation(method: string, text: string, options: ConversationOptions): Promise<string> {
     const params: JsonObject = { text };
+    if (options.memoryKeys !== undefined) params.memoryKeys = [...options.memoryKeys];
     if (options.model !== undefined) params.model = options.model;
     if (options.instructions !== undefined) params.instructions = options.instructions;
     if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;

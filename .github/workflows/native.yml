@@ -40,7 +40,28 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends dbus-x11 gnome-keyring
+      - name: Build and test the base runtime
+        shell: bash
+        run: |
+          cargo build --release --locked --no-default-features --manifest-path core/Cargo.toml
+          echo "BASE_BYTES=$(wc -c < core/target/release/agentport-core${{ matrix.suffix }} | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          cargo test --release --locked --no-default-features --manifest-path core/Cargo.toml
       - run: cargo build --release --locked --manifest-path core/Cargo.toml
+      - name: Report binary sizes and growth (advisory)
+        shell: bash
+        run: |
+          case "${{ matrix.rid }}" in
+            win-x64) previous=7128064 ;;
+            osx-arm64) previous=7495088 ;;
+            linux-x64) previous=8475904 ;;
+            linux-arm64) previous=7750368 ;;
+          esac
+          full=$(wc -c < core/target/release/agentport-core${{ matrix.suffix }} | tr -d '[:space:]')
+          printf 'Core sizes for %s in bytes. Base %s, full %s, full change from 0.2.0 %+d.\n' \
+            "${{ matrix.rid }}" "$BASE_BYTES" "$full" "$((full - previous))" | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( BASE_BYTES > 10000000 || full > 20000000 )); then
+            echo "::notice::Review binary growth when convenient. Size guidance is advisory."
+          fi
       - run: cargo test --release --locked --manifest-path core/Cargo.toml
       - name: Reopen a temporary OS credential
         if: runner.os != 'Linux'

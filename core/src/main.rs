@@ -1,6 +1,8 @@
 mod api;
 mod auth;
 mod engine;
+#[cfg(feature = "mcp")]
+mod mcp;
 mod protocol;
 mod stream;
 

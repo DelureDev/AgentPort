@@ -250,3 +250,184 @@ async fn output_and_round_budgets_are_hard_limits() {
         assert_eq!(fixture.sent.len(), count);
     }
 }
+
+#[tokio::test]
+async fn host_permission_denies_before_dispatch_and_rejects_non_boolean_confirmation() {
+    let mut engine = Engine::default();
+    let mut fixture = Fixture::default();
+    let mut client = peer(&|_| Ok(()));
+    let pending = client.pending.clone();
+    let sent = RefCell::new(Vec::new());
+    let capture = |v: Value| {
+        assert_eq!(v["method"], "approve");
+        assert_eq!(v["params"]["name"], "local.double");
+        sent.borrow_mut().push(v);
+        pending
+            .borrow_mut()
+            .take()
+            .unwrap()
+            .1
+            .send(Ok(json!("yes")))
+            .unwrap();
+        Ok(())
+    };
+    client.send = &capture;
+    for (permission, error) in [("deny", "unknown_tool"), ("ask", "permission_denied")] {
+        engine
+            .configure(json!({"permissions":{"local.double":permission}}), &client)
+            .await
+            .unwrap();
+        engine.sign_out();
+        engine.clear();
+        engine.resume();
+        fixture.out.push_back(turn(vec![call("one", 3)]));
+        assert_eq!(
+            engine
+                .turn(true, params(), &mut fixture, &client)
+                .await
+                .unwrap_err()
+                .code,
+            error
+        );
+    }
+    assert!(fixture.sent[0].get("tools").is_none());
+    assert_eq!(sent.borrow().len(), 1);
+    assert!(
+        engine
+            .configure(json!({"permissions":{"local.double":"Allow"}}), &client)
+            .await
+            .is_err()
+    );
+    assert!(
+        engine
+            .configure(json!({"provider":"unconfigured"}), &client)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn selected_context_is_per_request_only() {
+    let mut engine = Engine::default();
+    let mut fixture = Fixture::default();
+    let client = peer(&|_| Ok(()));
+    fixture.out.push_back(reply("first"));
+    fixture.out.push_back(reply("second"));
+    engine
+        .turn_with_memory(
+            false,
+            json!({"text":"test"}),
+            &mut fixture,
+            &client,
+            Some("isolated-note".into()),
+        )
+        .await
+        .unwrap();
+    engine
+        .turn(false, json!({"text":"another"}), &mut fixture, &client)
+        .await
+        .unwrap();
+    assert!(fixture.sent[0].to_string().contains("isolated-note"));
+    assert!(!fixture.sent[1].to_string().contains("isolated-note"));
+}
+
+#[cfg(feature = "mcp")]
+#[tokio::test]
+async fn discovery_through_approval_and_followup_uses_real_http_mcp() {
+    let (cfg, server) = crate::mcp::tests::mock_http(true, false).await;
+    let mut engine = Engine::default();
+    let mut client = peer(&|_| Ok(()));
+    let pending = client.pending.clone();
+    let sent = RefCell::new(Vec::new());
+    let capture = |v: Value| {
+        if v["method"] == "approve" {
+            assert_eq!(
+                v["params"],
+                json!({"requestId":7,"server":"demo","name":"demo.echo","arguments":{},"provider":"chatgpt"})
+            );
+            pending
+                .borrow_mut()
+                .take()
+                .unwrap()
+                .1
+                .send(Ok(json!(true)))
+                .unwrap();
+        }
+        sent.borrow_mut().push(v);
+        Ok(())
+    };
+    client.send = &capture;
+    let configured = engine
+        .configure(json!({"mcpServers":{"demo":{"url":cfg.url}}}), &client)
+        .await
+        .unwrap();
+    assert_eq!(configured["tools"][0]["permission"], "ask");
+    assert_eq!(configured["tools"][0]["name"], "demo.echo");
+    assert!(
+        engine
+            .configure(
+                json!({"mcpServers":{"local":{"command":"forbidden"}}}),
+                &client
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(engine.list_tools(), configured["tools"]);
+    assert_eq!(
+        engine
+            .direct(json!({"name":"demo.echo","arguments":{"bad":1}}), &client)
+            .await
+            .unwrap_err()
+            .code,
+        "arguments"
+    );
+    assert!(sent.borrow().is_empty());
+    let mut fixture = Fixture::default();
+    let wire = registry::alias("demo.echo");
+    fixture.out.push_back(turn(vec![json!({"type":"function_call","namespace":"local","name":wire,"arguments":"{}","call_id":"c1","status":"completed"})]));
+    fixture.out.push_back(reply("complete"));
+    let result = engine
+        .turn(true, json!({"text":"try it"}), &mut fixture, &client)
+        .await
+        .unwrap();
+    assert_eq!(result, "complete");
+    assert_eq!(fixture.sent[0]["tools"][0]["tools"][0]["name"], wire);
+    assert!(
+        fixture.sent[1]["input"][2]["output"]
+            .as_str()
+            .unwrap()
+            .contains("synthetic")
+    );
+    assert_eq!(
+        sent.borrow()
+            .iter()
+            .filter(|v| v["method"] == "approve")
+            .count(),
+        1
+    );
+    server.await.unwrap();
+    engine.configure(json!({}), &client).await.unwrap();
+    assert_eq!(engine.list_tools(), json!([]));
+}
+
+#[cfg(feature = "mcp")]
+#[tokio::test]
+async fn direct_tool_denial_never_calls_server() {
+    let (cfg, server) = crate::mcp::tests::mock_http(false, false).await;
+    let mut engine = Engine::default();
+    let client = peer(&|_| panic!("denied tool requested consent"));
+    engine
+        .configure(
+            json!({"mcpServers":{"demo":{"url":cfg.url}},"permissions":{"demo.echo":"deny"}}),
+            &client,
+        )
+        .await
+        .unwrap();
+    let err = engine
+        .direct(json!({"name":"demo.echo","arguments":{}}), &client)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "permission_denied");
+    assert!(!server.is_finished());
+    server.abort();
+}

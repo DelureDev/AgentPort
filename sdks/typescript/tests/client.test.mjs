@@ -73,3 +73,22 @@ test('pre-aborted requests do not start a child', async () => {
   await assert.rejects(client.chat('hello', { signal: AbortSignal.abort() }));
   await client.close();
 });
+
+test('v0.3 configuration, memory and strict approval', async () => {
+  const client = new AgentPort('Test');
+  try {
+    assert.deepEqual(await client.configure({ provider: 'chatgpt' }), { provider: 'chatgpt', tools: [] });
+    assert.deepEqual(await client.listTools(), []);
+    await client.remember('sample', 'stored');
+    assert.equal(await client.recall('sample'), 'stored');
+    await client.forget('sample');
+    assert.equal(await client.callTool('sample.echo', {}), 'false');
+    client.onApproval(async p => p.server === 'sample');
+    assert.equal(await client.callTool('sample.echo', {}), 'true');
+    client.onApproval(() => 1);
+    assert.equal(await client.callTool('sample.echo', {}), 'false');
+    client.onApproval(() => { throw new Error('secret'); });
+    assert.equal(await client.callTool('sample.echo', {}), 'false');
+    assert.equal(await client.chat('memory', { memoryKeys: ['sample'] }), 'memory');
+  } finally { await client.close(); }
+});

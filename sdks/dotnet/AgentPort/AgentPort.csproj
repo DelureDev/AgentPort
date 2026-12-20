@@ -4,7 +4,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>AgentPort</PackageId>
-    <Version>0.2.0</Version>
+    <PackageId Condition="'$(CoreRid)' != ''">AgentPort.$(CoreRid)</PackageId>
+    <AssemblyName>AgentPort</AssemblyName>
+    <CoreExecutable Condition="'$(CoreRid)' == 'win-x64'">agentport-core.exe</CoreExecutable>
+    <CoreExecutable Condition="'$(CoreRid)' != 'win-x64'">agentport-core</CoreExecutable>
+    <Version>0.3.0</Version>
     <Description>Local AgentPort client with bundled native core.</Description>
     <Authors>AgentPort</Authors>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -13,13 +17,12 @@
   <ItemGroup>
     <None Include="../README.md" Pack="true" PackagePath="/" />
     <None Include="../LICENSE" Pack="true" PackagePath="/" />
-    <None Include="$(CoreBinaries)/THIRD_PARTY_NOTICES.md" Condition="Exists('$(CoreBinaries)/THIRD_PARTY_NOTICES.md')" Pack="true" PackagePath="/" />
-    <None Include="$(CoreBinaries)/win-x64/agentport-core.exe" Pack="true" PackagePath="runtimes/win-x64/native/" />
-    <None Include="$(CoreBinaries)/osx-arm64/agentport-core" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
-    <None Include="$(CoreBinaries)/linux-x64/agentport-core" Pack="true" PackagePath="runtimes/linux-x64/native/" />
-    <None Include="$(CoreBinaries)/linux-arm64/agentport-core" Pack="true" PackagePath="runtimes/linux-arm64/native/" />
+    <None Include="$(CoreNotices)" Pack="true" PackagePath="/THIRD_PARTY_NOTICES.md" />
+    <None Include="$(CoreBinaries)/$(CoreRid)/$(CoreExecutable)" Pack="true" PackagePath="runtimes/$(CoreRid)/native/" />
   </ItemGroup>
   <Target Name="ValidateNativeCore" BeforeTargets="GenerateNuspec">
-    <Error Condition="!Exists('$(CoreBinaries)/win-x64/agentport-core.exe') Or !Exists('$(CoreBinaries)/osx-arm64/agentport-core') Or !Exists('$(CoreBinaries)/linux-x64/agentport-core') Or !Exists('$(CoreBinaries)/linux-arm64/agentport-core')" Text="CoreBinaries must contain all four RID binaries." />
+    <Error Condition="'$(CoreRid)' != 'win-x64' And '$(CoreRid)' != 'osx-arm64' And '$(CoreRid)' != 'linux-x64' And '$(CoreRid)' != 'linux-arm64'" Text="CoreRid must be one supported release RID." />
+    <Error Condition="!Exists('$(CoreBinaries)/$(CoreRid)/$(CoreExecutable)')" Text="CoreBinaries must contain the selected RID binary." />
+    <Error Condition="!Exists('$(CoreNotices)')" Text="CoreNotices must name the generated license notices." />
   </Target>
 </Project>

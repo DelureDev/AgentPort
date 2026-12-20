@@ -13,8 +13,11 @@ use std::{
 };
 use tokio::time::Instant;
 
+mod registry;
+
 #[derive(Default)]
 pub struct Engine {
+    registry: registry::Registry,
     history: Vec<Value>,
     paused: bool,
 }
@@ -28,12 +31,14 @@ struct Turn {
     #[serde(default)]
     tools: Vec<Tool>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Tool {
     name: String,
     description: String,
     parameters: Value,
+    #[serde(skip)]
+    draft7: bool,
 }
 struct Call {
     name: String,
@@ -45,7 +50,11 @@ static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)https?://(?:auth\.openai\.com/[^\s?]*authorize|(?:127\.0\.0\.1|localhost)(?::\d+)?/auth/callback)\?|\b(?:access_token|refresh_token|id_token(?:_hint)?|code_verifier)["']?\s*[:=]\s*["']?[^\s"']+|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\bsk-[a-zA-Z0-9_-]{24,}|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\beyJ[\w-]{12,}\.eyJ[\w-]{12,}\.[\w-]{12,}"#).unwrap()
 });
 
-fn inspect(text: &str) -> Result<()> {
+fn validate_json(v: &Value) -> Result<()> {
+    check_json(v)?;
+    inspect(&v.to_string())
+}
+pub(crate) fn inspect(text: &str) -> Result<()> {
     if CREDENTIAL.is_match(text) {
         return Err(Error::new("sensitive_input"));
     }
@@ -71,7 +80,7 @@ fn check_json(v: &Value) -> Result<()> {
 }
 // Reject references before compilation. A schema must never resolve data from
 // the network or a local file, including from the host application's directory.
-fn local_schema(v: &mut Value, depth: u32) -> Result<()> {
+fn local_schema(v: &mut Value, depth: u32, strict: bool) -> Result<()> {
     if depth > 20 {
         return Err(Error::new("invalid_params"));
     }
@@ -94,7 +103,7 @@ fn local_schema(v: &mut Value, depth: u32) -> Result<()> {
                 let properties = obj["properties"]
                     .as_object()
                     .ok_or(Error::new("invalid_params"))?;
-                if !properties.is_empty() {
+                if strict && !properties.is_empty() {
                     let required = obj
                         .get("required")
                         .and_then(Value::as_array)
@@ -106,50 +115,62 @@ fn local_schema(v: &mut Value, depth: u32) -> Result<()> {
                     {
                         return Err(Error::new("invalid_params"));
                     }
-                } else {
+                } else if strict {
                     obj.entry("required").or_insert_with(|| json!([]));
                 }
             }
             for child in obj.values_mut() {
-                local_schema(child, depth + 1)?;
+                local_schema(child, depth + 1, strict)?;
             }
         }
         Value::Array(arr) => {
             for child in arr {
-                local_schema(child, depth + 1)?;
+                local_schema(child, depth + 1, strict)?;
             }
         }
         _ => {}
     }
     Ok(())
 }
-fn definitions(tools: Vec<Tool>) -> Result<(Value, BTreeMap<String, jsonschema::Validator>)> {
+fn compile(tool: &mut Tool, strict: bool) -> Result<jsonschema::Validator> {
+    if tool.name.is_empty()
+        || tool.name.len() > 64
+        || !tool
+            .name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+        || tool.parameters["type"] != "object"
+        || tool.parameters.to_string().len() > 65536
+        || tool.description.len() > 4096
+    {
+        return Err(Error::new("invalid_params"));
+    }
+    validate_json(&json!(tool))?;
+    local_schema(&mut tool.parameters, 0, strict)?;
+    if strict || tool.draft7 {
+        jsonschema::draft7::new(&tool.parameters)
+    } else {
+        jsonschema::draft202012::new(&tool.parameters)
+    }
+    .map_err(|_| Error::new("invalid_params"))
+}
+fn definitions(
+    tools: Vec<Tool>,
+    registry: &registry::Registry,
+) -> Result<(Value, BTreeMap<String, jsonschema::Validator>)> {
     if tools.len() > 64 {
         return Err(Error::new("budget"));
     }
     let mut schemas = BTreeMap::new();
     let mut defs = Vec::new();
     for mut tool in tools {
-        if tool.name.is_empty()
-            || tool.name.len() > 64
-            || !tool
-                .name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-            || tool.parameters["type"] != "object"
-            || tool.parameters.to_string().len() > 65536
-            || tool.description.len() > 4096
-        {
-            return Err(Error::new("invalid_params"));
-        }
         if schemas.contains_key(&tool.name) {
             return Err(Error::new("duplicate"));
         }
-        local_schema(&mut tool.parameters, 0)?;
-        let validator =
-            jsonschema::draft7::new(&tool.parameters).map_err(|_| Error::new("invalid_params"))?;
+        let strict = !registry.remote(&tool.name);
+        let validator = compile(&mut tool, strict)?;
         schemas.insert(tool.name.clone(), validator);
-        defs.push(json!({"type":"function","name":tool.name,"parameters":tool.parameters,"description":tool.description,"strict":true}));
+        defs.push(json!({"type":"function","name":tool.name,"parameters":tool.parameters,"description":tool.description,"strict":strict}));
     }
     let wire = json!([{"type":"namespace","name":"local","description":"Functions provided by this application","tools":defs}]);
     check_json(&wire)?;
@@ -200,6 +221,7 @@ fn batch(
         if !args.is_object() || !schema.is_valid(&args) {
             return Err(Error::new("arguments"));
         }
+        validate_json(&args)?;
         calls.push(Call {
             name: name.into(),
             id: id.into(),
@@ -244,17 +266,29 @@ impl Engine {
             .catalog(peer, Instant::now() + Duration::from_secs(30))
             .await
     }
-    pub async fn turn(
+    #[cfg(test)]
+    async fn turn(
         &mut self,
         agent: bool,
         params: Value,
         provider: &mut impl Provider,
         peer: &Peer<'_>,
     ) -> Result<Value> {
+        self.turn_with_memory(agent, params, provider, peer, None)
+            .await
+    }
+    pub async fn turn_with_memory(
+        &mut self,
+        agent: bool,
+        params: Value,
+        provider: &mut impl Provider,
+        peer: &Peer<'_>,
+        notes: Option<String>,
+    ) -> Result<Value> {
         if self.paused {
             return Err(Error::new("limit"));
         }
-        let opts: Turn =
+        let mut opts: Turn =
             serde_json::from_value(params).map_err(|_| Error::new("invalid_params"))?;
         let millis = opts.timeout_ms.unwrap_or(120000);
         if !(1..=600000).contains(&millis)
@@ -270,7 +304,10 @@ impl Engine {
             .unwrap_or("Reply in the user's language.");
         inspect(&opts.text)?;
         inspect(instructions)?;
-        let (tools, schemas) = definitions(opts.tools)?;
+        if agent {
+            self.registry.include(&mut opts.tools)?;
+        }
+        let (tools, schemas) = definitions(opts.tools, &self.registry)?;
         let model = match opts.model {
             Some(m) if !m.is_empty() && m.len() <= 256 => {
                 inspect(&m)?;
@@ -289,6 +326,12 @@ impl Engine {
         for round in 1..=4 {
             peer.check()?;
             let mut body = json!({"model":model,"instructions":instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
+            if let Some(selected) = &notes {
+                body["input"]
+                    .as_array_mut()
+                    .unwrap()
+                    .insert(0, json!({"role":"user","content":selected}));
+            }
             if !schemas.is_empty() {
                 body["tools"] = tools.clone();
             }
@@ -324,8 +367,8 @@ impl Engine {
                 return Ok(json!(reply));
             }
             for call in calls {
-                let value =
-                    within(peer, end, peer.tool(&call.name, call.args, &call.id, round)).await?;
+                let call_id = call.id.clone();
+                let value = within(peer, end, self.registry.invoke(peer, call, round)).await?;
                 check_json(&value)?;
                 let encoded = value.to_string();
                 inspect(&encoded)?;
@@ -334,7 +377,7 @@ impl Engine {
                     return Err(Error::new("budget"));
                 }
                 input.push(
-                    json!({"type":"function_call_output","call_id":call.id,"output":encoded}),
+                    json!({"type":"function_call_output","call_id":call_id,"output":encoded}),
                 );
             }
         }

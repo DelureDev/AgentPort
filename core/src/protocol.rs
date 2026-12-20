@@ -44,11 +44,23 @@ impl Peer<'_> {
         }
     }
     pub async fn tool(&self, name: &str, args: Value, call_id: &str, round: u32) -> Result<Value> {
+        self.reverse("tool",json!({"requestId":self.id,"name":name,"arguments":args,"callId":call_id,"round":round})).await
+    }
+    pub async fn approve(&self, server: &str, name: &str, args: &Value) -> Result<()> {
+        let response = self.reverse("approve",json!({"requestId":self.id,"server":server,"name":name,"arguments":args,"provider":"chatgpt"})).await?;
+        if response == true {
+            Ok(())
+        } else {
+            Err(Error::new("permission_denied"))
+        }
+    }
+    async fn reverse(&self, method: &str, params: Value) -> Result<Value> {
         self.check()?;
         let (tx, rx) = oneshot::channel();
-        let id = format!("tool-{}", uuid::Uuid::new_v4());
+        let id = format!("{method}-{}", uuid::Uuid::new_v4());
         *self.pending.borrow_mut() = Some((id.clone(), tx));
-        (self.send)(json!({"jsonrpc":"2.0","id":id,"method":"tool","params":{"requestId":self.id,"name":name,"arguments":args,"callId":call_id,"round":round}})).map_err(|_| Error::new("closed"))?;
+        (self.send)(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
+            .map_err(|_| Error::new("closed"))?;
         tokio::select! {
             biased;
             _=self.token.cancelled()=>Err(Error::new("cancelled")),
@@ -112,22 +124,48 @@ async fn dispatch(
             live,
             engine: Engine::default(),
         });
-        return Ok(json!({"protocol":1,"version":env!("CARGO_PKG_VERSION")}));
+        return Ok(
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+        );
     }
     let Runtime { live, engine } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
     let result = match method {
         "getSession" => live.auth.session().await,
         "signIn" => {
             let s = live.auth.sign_in(peer.token.clone()).await?;
-            *engine = Engine::default();
+            engine.clear();
+            engine.resume();
             Ok(s)
         }
         "signOut" => {
-            *engine = Engine::default();
+            engine.sign_out();
             live.auth.sign_out().await
         }
         "listModels" => engine.catalog(live, peer).await,
-        "chat" | "run" => engine.turn(method == "run", params, live, peer).await,
+        "configure" => engine.configure(params, peer).await,
+        "listTools" => Ok(engine.list_tools()),
+        "callTool" => engine.direct(params, peer).await,
+        "remember" | "recall" | "forget" => {
+            if !engine.memory_enabled() {
+                return Err(Error::new("memory_disabled"));
+            }
+            live.auth.memory(method, params)
+        }
+        "chat" | "run" => {
+            let mut params = params;
+            let keys = params.as_object_mut().unwrap().remove("memoryKeys");
+            let notes = if let Some(keys) = keys {
+                if !engine.memory_enabled() {
+                    return Err(Error::new("memory_disabled"));
+                }
+                live.auth.select_notes(keys)?
+            } else {
+                None
+            };
+            engine
+                .turn_with_memory(method == "run", params, live, peer, notes)
+                .await
+        }
         "clear" => {
             engine.clear();
             Ok(Value::Null)

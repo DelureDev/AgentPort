@@ -6,6 +6,22 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
+    async def test_v03(self):
+        self.assertEqual(await self.client.configure({'provider': 'chatgpt'}), {'provider':'chatgpt','tools':[]})
+        self.assertEqual(await self.client.list_tools(), [])
+        self.assertIsNone(await self.client.remember('sample', 'stored'))
+        self.assertEqual(await self.client.recall('sample'), 'stored')
+        self.assertIsNone(await self.client.forget('sample'))
+        self.assertFalse(await self.client.call_tool('sample.echo', {}))
+        self.client.on_approval(lambda p: p['server'] == 'sample')
+        self.assertTrue(await self.client.call_tool('sample.echo', {}))
+        self.client.on_approval(lambda p: 1)
+        self.assertFalse(await self.client.call_tool('sample.echo', {}))
+        async def fail(p): raise ValueError('secret')
+        self.client.on_approval(fail)
+        self.assertFalse(await self.client.call_tool('sample.echo', {}))
+        self.assertEqual(await self.client.chat('memory', memory_keys=['sample']), 'memory')
+
     async def test_surface_and_concurrency(self):
         self.assertEqual((await self.client.get_session())['state'], 'signed-out')
         self.assertEqual(await asyncio.gather(self.client.chat('one'), self.client.chat('two')), ['one', 'two'])
