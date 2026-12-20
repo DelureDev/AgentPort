@@ -1,0 +1,38 @@
+"""Exercise the shipped inventory examples against verifier-installed artifacts."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def run_examples(root, env, python, node, dotnet, js, cs):
+    root, js, cs = Path(root), Path(js), Path(cs)
+    examples = root / "inventory-examples"
+    shutil.copytree(REPO / "examples", examples)
+    config = examples / "inventory.json"
+    config.write_text(json.dumps({"memory": False, "mcpServers": {"inventory": {
+        "command": str(Path(sys.executable).resolve()),
+        "args": ["-I", str(examples / "mcp_inventory.py")]}}}), encoding="utf-8")
+
+    def run(command, cwd):
+        subprocess.run([str(x) for x in command], cwd=cwd, env=env, check=True, timeout=180)
+
+    run([python, "-I", examples / "inventory.py", config], root)
+    for suffix in ("mjs", "mts"):
+        shutil.copy2(examples / ("inventory." + suffix), js / ("inventory." + suffix))
+    run([node, js / "inventory.mjs", config], js)
+    compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
+    run([node, compiler, "--strict", "--target", "ES2022", "--module", "NodeNext",
+         "--moduleResolution", "NodeNext", "--outDir", js / "inventory-compiled", js / "inventory.mts"], js)
+    run([node, js / "inventory-compiled/inventory.mjs", config], js)
+    program = cs / "Program.cs"
+    previous = program.read_bytes()
+    try:
+        shutil.copyfile(examples / "Inventory.cs", program)
+        run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj", "--", config], cs)
+    finally:
+        program.write_bytes(previous)
+    print("PASS installed Python, JavaScript, TypeScript and C# inventory examples")

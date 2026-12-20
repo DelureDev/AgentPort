@@ -47,18 +47,16 @@ Packages include MIT metadata, LICENSE and the required third-party notices at t
 
 ## Configuration, external tools and memory (0.3)
 
-```csharp
-await using var client = new AgentPortClient("Example");
-await client.ConfigureAsync(new() { ["provider"] = "chatgpt", ["memory"] = true });
-client.OnApproval((JsonObject request) => false); // Supply your own explicit consent UI.
-await client.RememberAsync("example", "A synthetic note");
-var answer = await client.ChatAsync("Use my note", memoryKeys: new[] { "example" });
-var tools = await client.ListToolsAsync();
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-if (tools!.AsArray().Count > 0)
-    await client.CallToolAsync(tools[0]!["name"]!.GetValue<string>(), new(), timeout.Token);
-await client.ForgetAsync("example");
-```
+For a complete offline MCP example with a real synthetic server, refusal and
+host-approved execution, see [the inventory examples](https://github.com/DelureDev/AgentPort/tree/main/examples).
+These examples use installed artifacts and require no sign-in, model requests or memory writes.
+
+For authenticated chat, use the sign-in flow at the top of this README before
+calling chat/run. Configuration alone does not authenticate a session.
+
+See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
+(also included in the offline archives) for trusted server configuration and permissions.
+
 
 Use `await client.ConfigureFileAsync("agentport.json")` to explicitly load trusted JSON.
 All new RPC methods accept a `CancellationToken`; use a timed token for timeouts.

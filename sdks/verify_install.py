@@ -79,6 +79,7 @@ def main():
     packages = args.packages.resolve(strict=True)
     from package_release import verify
     from mcp_smoke import run_smoke
+    from example_smoke import run_examples
     verify(packages)
     wheel, tgz, nupkg = select_artifacts(packages)
     rid = host_rid()
@@ -196,6 +197,7 @@ Console.WriteLine("PASS installed C# SDK");
         run([dotnet, "restore", cs / "Consumer.csproj", "--configfile", cs / "NuGet.Config", "--packages", root / "nuget-packages"], cs, env)
         run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
         run_smoke(root, env, python, node, dotnet, js, cs)
+        run_examples(root, env, python, node, dotnet, js, cs)
     print("PASS all installed release SDKs; no sign-in performed")
 
 

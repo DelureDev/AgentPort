@@ -43,17 +43,16 @@ under `.dist-info/licenses/` with their RECORD hashes.
 
 ## Configuration, external tools and memory (0.3)
 
-```python
-async with AgentPort("Example") as client:
-    await client.configure({"provider": "chatgpt", "memory": True})
-    client.on_approval(lambda request: False)  # Supply your own explicit consent UI.
-    await client.remember("example", "A synthetic note")
-    answer = await client.chat("Use my note", memory_keys=["example"])
-    tools = await client.list_tools()
-    if tools:
-        result = await client.call_tool(tools[0]["name"], {}, timeout_ms=10000)
-    await client.forget("example")
-```
+For a complete offline MCP example with a real synthetic server, refusal and
+host-approved execution, see [the inventory examples](https://github.com/DelureDev/AgentPort/tree/main/examples).
+These examples use installed artifacts and require no sign-in, model requests or memory writes.
+
+For authenticated chat, use the sign-in flow at the top of this README before
+calling chat/run. Configuration alone does not authenticate a session.
+
+See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
+(also included in the offline archives) for trusted server configuration and permissions.
+
 
 Use `await client.configure_file("agentport.json")` to explicitly load trusted JSON.
 Cancel an asyncio task to cancel its active request; `call_tool` also accepts `timeout_ms`.

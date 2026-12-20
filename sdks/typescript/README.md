@@ -63,18 +63,16 @@ Each archive includes third-party notices and the SDK's MIT license.
 
 ## Configuration, external tools and memory (0.3)
 
-```typescript
-const client = new AgentPort('Example');
-try {
-  await client.configure({ provider: 'chatgpt', memory: true });
-  client.onApproval(async request => false); // Supply your own explicit consent UI.
-  await client.remember('example', 'A synthetic note');
-  const answer = await client.chat('Use my note', { memoryKeys: ['example'] });
-  const tools = await client.listTools();
-  if (tools.length) await client.callTool(tools[0].name, {}, { timeoutMs: 10000 });
-  await client.forget('example');
-} finally { await client.close(); }
-```
+For a complete offline MCP example with a real synthetic server, refusal and
+host-approved execution, see [the inventory examples](https://github.com/DelureDev/AgentPort/tree/main/examples).
+These examples use installed artifacts and require no sign-in, model requests or memory writes.
+
+For authenticated chat, use the sign-in flow at the top of this README before
+calling chat/run. Configuration alone does not authenticate a session.
+
+See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
+(also included in the offline archives) for trusted server configuration and permissions.
+
 
 Use `await client.configureFile('agentport.json')` to explicitly load trusted JSON.
 `callTool` accepts `signal` and `timeoutMs` options.
