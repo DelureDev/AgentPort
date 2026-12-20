@@ -19,6 +19,7 @@ credentials.json
 *.har
 *.tgz
 /SHA256SUMS
+/reference/v0.1/SHA256SUMS
 .agentport/
 coverage/
 target/

@@ -9,7 +9,7 @@ For a security issue, follow SECURITY.md instead. Never include authorization li
 
 ## Environment
 
-Connector version or commit, operating system, Node.js version and optional Electron version.
+Connector version or commit, SDK language and version, operating system, CPU architecture and runtime version.
 
 ## Reproduction
 

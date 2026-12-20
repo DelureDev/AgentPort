@@ -62,7 +62,7 @@ def main():
             entry = zipfile.ZipInfo(name)
             entry.create_system = 3
             entry.external_attr = (0o100755 if "/bin/" in name else 0o100644) << 16
-            archive.writestr(entry, data)
+            archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@ version: 2
 updates:
   - package-ecosystem: npm
     directories:
-      - "/"
-      - "/tests/electron"
+      - "/sdks/typescript"
+      - "/reference/v0.1"
+      - "/reference/v0.1/tests/electron"
     schedule:
       interval: monthly
     # Review a new Node ABI or compiler generation separately from routine bumps.
@@ -15,6 +16,13 @@ updates:
     groups:
       development:
         dependency-type: development
+  - package-ecosystem: cargo
+    directory: "/core"
+    schedule:
+      interval: monthly
+    groups:
+      routine:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
