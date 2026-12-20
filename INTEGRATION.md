@@ -1,0 +1,29 @@
+# Host responsibilities
+
+This engineering review covers the local connector in version 0.1.0. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
+
+## Which integrations fit?
+
+A user installs a local app they control, reviews what it will send, connects their own ChatGPT account and uses their plan for that app's features. The app can stream answers and offer specific local functions. The connector runs inside the trusted process. It exposes no hosted API, general-purpose relay or shared key store.
+
+Do not use the connector to serve other users from one subscription, rotate accounts around limits, resell access or forward unrelated workloads. Do not put plan use behind an app fee or paid upgrade. Keep tokens local and under the user's control. Do not place a persistent store on a hosted backend, in a synchronized folder or in a managed secret service.
+
+## Review each release of your host
+
+| Area | Connector behavior | Host responsibilities |
+| --- | --- | --- |
+| Identity | Own app name for initial registration, browser OAuth, S256 PKCE, verified identity and a local loopback response | Use an accurate name and authorized branding. Follow the [sign-in guidance](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) including **Continue with ChatGPT**. Never collect passwords or cookies. |
+| Account choice | Each connector has one active registration. It checks the issued client ID and verified subject on return. It omits email and ID token hints to keep them out of browser URLs. The user may see the account selector again. | Offer distinct account and workspace labels, show the active account and allow new registrations. Use separate private profiles, even for identical email addresses. Reuse an existing registration on return. See [accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions). |
+| Permissions | Requests `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`. Requires the actual plan grant for model calls. | Explain identity, ongoing access, plan usage and applicable charges before connecting. Respect identity-only grants and refusals. Make cancellation and disconnection easy. |
+| Data | The browser and local process communicate with OpenAI. Inference sends the user's input, instructions, prior turns and relevant tool schemas, arguments and results. The library uses `store: false`. | Publish an adequate privacy notice before processing personal data. Minimize data, obtain consent, disclose recipients and retention, and give users appropriate controls. Never send personal data of children under 13 or the applicable age of digital consent. |
+| Request authority | Calls begin through host code. A tool run can issue up to four model requests. No built-in background jobs or telemetry. | Restrict actions to the connected user's activity. Require express consent for automation. Treat model output as untrusted. Obtain separate approval for consequential tool actions and show [usage controls](https://chatgpt.com/settings/usage). |
+| Storage and recovery | Memory-only credentials by default, optional protected persistence, rotation recovery, revocation attempt and local sign-out. | Protect the process, files, IPC, logs and network adapters. Show warnings. Stop using a failed profile and explain how to disconnect in ChatGPT settings. Follow the [security guide](SECURITY.md). |
+| Operations | The MIT license covers AgentPort code. Third-party dependencies retain their respective licenses. | Provide user support, maintain the app and comply with applicable terms, licenses and law. Respect workspace, regional and plan limits. Do not alter or sublicense OpenAI technology or imply endorsement. Promptly report relevant incidents to OpenAI. |
+
+## Example disclosure for a local host
+
+Adapt this text to your implementation, data retention and support channel. Link to your full privacy notice before asking for consent.
+
+> This app opens OpenAI in your browser. If you connect, it receives your account identifier, profile information, email when available and permission to stay connected. If you allow plan usage, it can send your messages, earlier turns and approved tool data to OpenAI. Requests use your ChatGPT allowance and may spend extra credits if you enabled them. Review [usage settings](https://chatgpt.com/settings/usage). You can cancel, sign out here or disconnect the app in ChatGPT settings. Never paste passwords or verification codes into the app.
+
+Tell users whether your host protects credentials with the operating system or keeps them in memory. Explain any additional destinations, logging, deletion schedule, support contact and data rights. A host that implements its own storage or transport can observe credentials. Review that code before connecting.

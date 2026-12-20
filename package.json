@@ -1,0 +1,60 @@
+{
+  "name": "@agentport/connector",
+  "version": "0.1.0",
+  "description": "A local TypeScript connector for Sign in with ChatGPT, streaming responses and validated tool calls.",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DelureDev/AgentPort.git"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./electron": {
+      "types": "./dist/electron.d.ts",
+      "import": "./dist/electron.js"
+    }
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "GUIDE.md",
+    "SECURITY.md",
+    "FAQ.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:electron": "npm --prefix tests/electron test",
+    "test:package": "node scripts/test-package.mjs",
+    "release:pack": "npm run build && node scripts/test-package.mjs --keep",
+    "verify:live": "node scripts/check-live.mjs",
+    "prepack": "npm run build",
+    "verify": "npm run typecheck && npm run build && npm test && npm run test:package"
+  },
+  "dependencies": {
+    "eventsource-parser": "4.1.3",
+    "jose": "6.3.1",
+    "oauth4webapi": "3.8.9",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

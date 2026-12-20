@@ -1,0 +1,13 @@
+{
+  "name": "agentport-electron-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc --noEmit -p tsconfig.json && node run.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "esbuild": "0.28.2"
+  }
+}

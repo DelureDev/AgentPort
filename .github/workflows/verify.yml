@@ -1,0 +1,44 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connector:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run verify
+      - run: npm audit --audit-level=moderate
+      - name: Install isolated Electron test dependencies
+        if: runner.os == 'Windows'
+        run: npm --prefix tests/electron ci
+      - name: Audit the Electron test dependencies
+        if: runner.os == 'Windows'
+        run: npm --prefix tests/electron audit --audit-level=moderate
+      - name: Verify the optional Electron adapter
+        if: runner.os == 'Windows'
+        run: npm run test:electron
+      - name: Exercise the packaged connector with a synthetic identity
+        if: runner.os == 'Windows'
+        run: |
+          npm run release:pack
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run verify:live -- --simulate
