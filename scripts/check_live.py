@@ -178,11 +178,20 @@ def main():
         return 0
     sys.path.insert(0, str(ROOT / "sdks"))
     from verify_install import host_target
-    wheel = args.packages.resolve() / f"agentport-0.3.0-py3-none-{host_target()}.whl"
-    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-    lines = (wheel.parent / "SHA256SUMS").read_text(encoding="ascii").splitlines()
-    if [line for line in lines if line.endswith("  " + wheel.name)] != [f"{digest}  {wheel.name}"]:
-        raise SystemExit("Package checksum mismatch.")
+    from package_release import VER
+    try:
+        wheel = args.packages.resolve() / f"agentport-{VER}-py3-none-{host_target()}.whl"
+        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        lines = (wheel.parent / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+        if [line for line in lines if line.endswith("  " + wheel.name)] != [f"{digest}  {wheel.name}"]:
+            print("STOP package checksum mismatch. Obtain a matching wheel and SHA256SUMS; do not install this package.")
+            return 1
+    except (OSError, UnicodeError, ValueError):
+        print("STOP verified host wheel or SHA256SUMS unavailable.")
+        print("Build: python scripts/build_local.py --sdk python")
+        print("Check: python scripts/check_live.py --offline --packages out/local")
+        print("Release packages default to out/packages; use --packages DIRECTORY for another location.")
+        return 1
     with tempfile.TemporaryDirectory(prefix="agentport-manual-") as directory:
         root = Path(directory)
         subprocess.run([sys.executable, "-I", "-m", "venv", root], check=True)
