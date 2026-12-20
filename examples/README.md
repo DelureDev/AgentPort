@@ -13,7 +13,11 @@ that approves only the inventory server's `stock` call with exactly
 They never sign in or make a model request. Each uses a fresh example profile;
 the automatic verifier also isolates profile directories in temporary storage.
 
-From the repository root, build host artifacts and exercise the examples:
+Start at the repository root with the [native build prerequisites](../docs/LOCAL-BUILD.md#prerequisites).
+If you already ran the Python walkthrough, move the previous `out/local`
+directory aside or use a clean checkout. The builder preserves existing files
+and requires an empty output directory. If you already built all three SDKs,
+skip the first command.
 
 ```powershell
 python scripts/build_local.py --sdk all
@@ -27,7 +31,9 @@ and runs these exact example sources. Package installation and execution use
 external temporary directories. The build/development setup can require network
 access; the inventory examples themselves do not.
 
-You can also use an existing matching release directory:
+You can also use a complete [verified release directory](../docs/SIGNING.md).
+Point the verifier at the directory containing all twelve SDK packages,
+`SHA256SUMS` and the generated notices. Keep the two proof files separate.
 
 ```powershell
 npm --prefix sdks/typescript ci --ignore-scripts

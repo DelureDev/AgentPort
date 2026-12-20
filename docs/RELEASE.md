@@ -32,7 +32,7 @@ Compare the four reported native digests with the approved candidate. Do not mix
 
 ## Sign the approved build
 
-Use a clean checkout with the same package inputs and the exact artifacts from the approved runs. Check each GitHub run's repository, event, branch, conclusion, commit and input run ID. Record the **full Packages commit**. Compare the native and packaging inputs to that commit and review any difference. The signing tool checks local trees and bytes. It relies on the operator to establish which workflows produced them.
+Use a clean checkout at the exact Packages commit with the original artifacts from the approved runs. A later documentation commit can change the examples directory and cause the signer to reject the checkout. Check each GitHub run's repository, event, branch, conclusion, commit and input run ID. Record the **full Packages commit**. Compare the native and packaging inputs to that commit and review any difference. The signing tool checks local trees and bytes. It relies on the operator to establish which workflows produced them.
 
 The owner uses PowerShell 7.4+ on Windows, Python 3.13 and Node 22+. With an empty or absent `out/proofs`, run the following, substituting the approved SHA.
 
