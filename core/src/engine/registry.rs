@@ -17,6 +17,8 @@ struct Config {
     provider: Option<String>,
     permissions: BTreeMap<String, Permission>,
     memory: bool,
+    operation_keys: BTreeMap<String, String>,
+    parallel_tools: std::collections::BTreeSet<String>,
     mcp_servers: BTreeMap<String, Value>,
 }
 
@@ -26,6 +28,7 @@ struct Remote {
     definition: Tool,
     validator: jsonschema::Validator,
     permission: Permission,
+    hints: Value,
 }
 
 #[derive(Default)]
@@ -33,9 +36,13 @@ pub(super) struct Registry {
     pub(super) memory: bool,
     permissions: BTreeMap<String, Permission>,
     tools: BTreeMap<String, Remote>,
+    operation_keys: BTreeMap<String, String>,
+    parallel_tools: std::collections::BTreeSet<String>,
+    endpoints: BTreeMap<String, String>,
+    catalogs: BTreeMap<String, String>,
     aliases: BTreeMap<String, String>,
     #[cfg(feature = "mcp")]
-    clients: BTreeMap<String, crate::mcp::Client>,
+    clients: std::cell::RefCell<BTreeMap<String, crate::mcp::Client>>,
 }
 
 fn invalid() -> Error {
@@ -85,7 +92,18 @@ impl Registry {
         {
             return Err(Error::new("feature_unavailable"));
         }
-        for key in cfg.permissions.keys() {
+        if cfg.operation_keys.len() > 256
+            || cfg.parallel_tools.len() > 256
+            || cfg.operation_keys.values().any(|k| !valid_tool(k))
+        {
+            return Err(invalid());
+        }
+        for key in cfg
+            .permissions
+            .keys()
+            .chain(cfg.operation_keys.keys())
+            .chain(&cfg.parallel_tools)
+        {
             let (id, tool) = key.split_once('.').ok_or_else(invalid)?;
             if !(id == "local" || cfg.mcp_servers.contains_key(id)) || !valid_tool(tool) {
                 return Err(invalid());
@@ -97,6 +115,8 @@ impl Registry {
         let result = Self {
             memory: cfg.memory,
             permissions: cfg.permissions,
+            operation_keys: cfg.operation_keys,
+            parallel_tools: cfg.parallel_tools,
             ..Self::default()
         };
         #[cfg(feature = "mcp")]
@@ -104,17 +124,33 @@ impl Registry {
             let mut result = result;
             let mut servers = Vec::new();
             for (id, config) in cfg.mcp_servers {
+                let config_id = config.clone();
                 let info: crate::mcp::ServerConfig =
                     serde_json::from_value(config).map_err(|_| invalid())?;
                 info.validate()?;
+                let mut identity = config_id;
+                if let Some(cmd) = identity["command"].as_str() {
+                    use sha2::Digest;
+                    let mut file =
+                        std::fs::File::open(cmd).map_err(|_| Error::new("mcp_spawn_failed"))?;
+                    let mut sha = sha2::Sha256::new();
+                    std::io::copy(&mut file, &mut sha)
+                        .map_err(|_| Error::new("mcp_spawn_failed"))?;
+                    identity["executableHash"] = json!(format!("{:x}", sha.finalize()));
+                }
+                result.endpoints.insert(id.clone(), fingerprint(&identity));
                 servers.push((id, info));
             }
             for (id, info) in servers {
                 let mut client = crate::mcp::Client::connect(&info).await?;
-                for tool in client.list().await? {
+                let tools = client.list().await?;
+                result
+                    .catalogs
+                    .insert(id.clone(), fingerprint(&json!([client.identity, tools])));
+                for tool in tools {
                     result.add(&id, tool)?;
                 }
-                result.clients.insert(id, client);
+                result.clients.get_mut().insert(id, client);
             }
             result
         };
@@ -180,6 +216,16 @@ impl Registry {
                 definition,
                 validator,
                 permission,
+                hints: Value::Object(
+                    ["readOnlyHint", "idempotentHint", "destructiveHint"]
+                        .iter()
+                        .filter_map(|&k| {
+                            raw["annotations"][k]
+                                .as_bool()
+                                .map(|b| (k.to_owned(), json!(b)))
+                        })
+                        .collect(),
+                ),
             },
         );
         Ok(())
@@ -188,7 +234,7 @@ impl Registry {
     fn describe(&self) -> Value {
         Value::Array(self.tools.iter().map(|(name,t)| json!({
             "name":name,"server":t.server,"tool":t.tool,"description":t.definition.description,
-            "parameters":t.definition.parameters,"permission":t.permission
+            "parameters":t.definition.parameters,"permission":t.permission,"annotations":t.hints
         })).collect())
     }
 
@@ -235,24 +281,87 @@ impl Registry {
         peer.check()
     }
 
-    pub(super) async fn invoke(
-        &mut self,
-        peer: &Peer<'_>,
-        call: Call,
-        round: u32,
-    ) -> Result<Value> {
-        if let Some(name) = self.aliases.get(&call.name).cloned() {
-            return self.call(peer, &name, call.args).await;
+    pub(super) fn identity(&self, defs: &Value, host: &Option<String>) -> String {
+        fingerprint(&json!([
+            defs,
+            host,
+            self.endpoints,
+            self.catalogs,
+            self.permissions,
+            self.operation_keys,
+            self.parallel_tools,
+            self.memory
+        ]))
+    }
+    pub(super) async fn recheck(&mut self) -> Result<()> {
+        #[cfg(feature = "mcp")]
+        for (id, original) in &self.catalogs {
+            let mut client = self
+                .clients
+                .get_mut()
+                .remove(id)
+                .ok_or(Error::new("mcp_disconnected"))?;
+            let tools = client.list().await?;
+            if *original != fingerprint(&json!([client.identity, tools])) {
+                return Err(Error::new("tools_changed"));
+            }
+            self.clients.get_mut().insert(id.clone(), client);
         }
-        self.approve(
-            peer,
-            "local",
-            &format!("local.{}", call.name),
-            &call.args,
-            self.local_permission(&call.name),
-        )
-        .await?;
-        peer.tool(&call.name, call.args, &call.id, round).await
+        Ok(())
+    }
+    pub(super) fn describe_call(&self, call: &Call) -> Result<runs::Entry> {
+        let (name, hints, policy) = if let Some(name) = self.aliases.get(&call.name) {
+            let t = &self.tools[name];
+            (name.clone(), t.hints.clone(), t.permission)
+        } else {
+            (
+                format!("local.{}", call.name),
+                json!({}),
+                self.local_permission(&call.name),
+            )
+        };
+        if policy == Permission::Deny {
+            return Err(Error::new("permission_denied"));
+        }
+        let key = self
+            .operation_keys
+            .get(&name)
+            .map(|field| {
+                call.args[field]
+                    .as_str()
+                    .filter(|v| !v.is_empty() && v.len() <= 256 && !v.chars().any(char::is_control))
+                    .map(str::to_owned)
+                    .ok_or(Error::new("operation_key_required"))
+            })
+            .transpose()?;
+        Ok(runs::Entry::new(
+            call,
+            name,
+            hints,
+            key,
+            policy == Permission::Ask,
+        ))
+    }
+    pub(super) fn independent(&self, entry: &runs::Entry) -> bool {
+        self.parallel_tools.contains(&entry.name)
+            && entry.operation_key.is_none()
+            && (entry.server == "local"
+                || (entry.hints["readOnlyHint"] == true && entry.hints["destructiveHint"] != true))
+    }
+    pub(super) fn available(&self, entry: &runs::Entry) -> Result<()> {
+        #[cfg(feature = "mcp")]
+        if entry.server != "local" && !self.clients.borrow().contains_key(&entry.server) {
+            return Err(Error::new("mcp_disconnected"));
+        }
+        let _ = entry;
+        Ok(())
+    }
+    pub(super) async fn dispatch(&self, peer: &Peer<'_>, call: &Call, round: u32) -> Result<Value> {
+        if let Some(name) = self.aliases.get(&call.name) {
+            return self.remote_call(name, call.args.clone()).await;
+        }
+        peer.tool(&call.name, call.args.clone(), &call.id, round)
+            .await
     }
 
     async fn call(&mut self, peer: &Peer<'_>, name: &str, args: Value) -> Result<Value> {
@@ -263,27 +372,35 @@ impl Registry {
         validate_json(&args)?;
         self.approve(peer, &t.server, name, &args, t.permission)
             .await?;
+        let result = self.remote_call(name, args).await?;
+        validate_json(&result)?;
+        if result.to_string().len() > 1024 * 1024 {
+            return Err(Error::new("budget"));
+        }
+        Ok(result)
+    }
+    async fn remote_call(&self, name: &str, args: Value) -> Result<Value> {
         #[cfg(feature = "mcp")]
         {
+            let t = &self.tools[name];
             // Own the transport across the await. Dropping a cancelled future
             // also closes the session and terminates the direct stdio child.
             let mut client = self
                 .clients
+                .borrow_mut()
                 .remove(&t.server)
                 .ok_or(Error::new("mcp_disconnected"))?;
             let result = client.call(&t.tool, args).await;
             if result.is_ok() || result.as_ref().is_err_and(|e| e.code == "mcp_tool_error") {
-                self.clients.insert(t.server.clone(), client);
+                self.clients.borrow_mut().insert(t.server.clone(), client);
             }
-            let result = result?;
-            validate_json(&result)?;
-            if result.to_string().len() > 1024 * 1024 {
-                return Err(Error::new("budget"));
-            }
-            Ok(result)
+            result
         }
         #[cfg(not(feature = "mcp"))]
-        Err(Error::new("feature_unavailable"))
+        {
+            let _ = (name, args);
+            Err(Error::new("feature_unavailable"))
+        }
     }
 }
 

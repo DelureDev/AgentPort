@@ -92,6 +92,7 @@ enum Transport {
 }
 pub struct Client {
     transport: Transport,
+    pub(crate) identity: Value,
     next: u64,
     ready: bool,
     failed: bool,
@@ -151,6 +152,7 @@ impl Client {
                 .transpose()?;
             let client = reqwest::Client::builder()
                 .no_proxy()
+                .retry(reqwest::retry::never())
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|_| err())?;
@@ -163,6 +165,7 @@ impl Client {
         };
         let mut this = Self {
             transport,
+            identity: Value::Null,
             next: 0,
             ready: false,
             failed: false,
@@ -177,6 +180,7 @@ impl Client {
         {
             return Err(err());
         }
+        this.identity = init["serverInfo"].clone();
         this.ready = true;
         this.exchange(
             json!({"jsonrpc":"2.0","method":"notifications/initialized"}),

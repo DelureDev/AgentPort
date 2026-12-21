@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.3.1-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.3.1-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.3.1.nupkg"))
+    return (single(packages, f"agentport-0.4.0-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.4.0-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.4.0.nupkg"))
 
 
 def single(directory, pattern):
@@ -83,6 +83,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", type=Path)
     parser.add_argument("--local", action="store_true", help="verify a complete three-SDK build for this host")
+    parser.add_argument("--agent", action="store_true", help="also verify agent protocol, events and lifecycle with no model requests")
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
     from package_release import verify, verify_local
@@ -152,6 +153,21 @@ async def main():
         else:
             raise AssertionError("models should require authentication")
         await client.clear()
+        if {args.agent!r}:
+            events = []
+            client.on_event(events.append)
+            try:
+                await client.run("test", model="offline", max_tool_rounds=20, max_tool_calls=64, max_context_bytes=1)
+            except AgentPortError as error:
+                assert error.data["reason"] == "context_limit" and error.data["resumable"]
+                rid = error.data["runId"]
+            else:
+                raise AssertionError("context limit bypassed")
+            assert [e["type"] for e in events] == ["run.started", "run.paused"]
+            assert (await client.get_run(rid))["status"] == "paused"
+            assert (await client.cancel(rid))["status"] == "cancelled"
+            await client.delete_run(rid)
+            assert not await client.list_runs()
 asyncio.run(main())
 print("PASS installed Python SDK")
 ''')
@@ -159,6 +175,20 @@ print("PASS installed Python SDK")
         js = root / "javascript"
         write(js / "package.json", json.dumps({"private": True, "type": "module"}))
         run([npm, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", "--no-package-lock", tgz], js, env)
+        node_agent = '''
+    let types = "";
+    client.onEvent(e => { types += e.type + ","; });
+    let rid = "";
+    try { await client.run("test", { model: "offline", maxToolRounds: 20, maxToolCalls: 64, maxContextBytes: 1 }); }
+    catch (e) {
+      if (!(e instanceof AgentPortError) || e.data.reason !== "context_limit" || !e.data.resumable) throw e;
+      rid = String(e.data.runId);
+    }
+    if (!rid || types !== "run.started,run.paused," || (await client.getRun(rid)).status !== "paused") throw Error("agent events");
+    await client.cancel(rid);
+    await client.deleteRun(rid);
+    if ((await client.listRuns()).length !== 0) throw Error("agent lifecycle");
+''' if args.agent else ''
         def js_check(selected_profile):
             return f'''
 import {{ AgentPort, AgentPortError }} from '@agentport/connector';
@@ -172,6 +202,7 @@ try {{
   }}
   if (!rejected) throw new Error('models should require authentication');
   await client.clear();
+{node_agent}
 }} finally {{ await client.close(); }}
 console.log('PASS installed JavaScript/TypeScript SDK');
 '''
@@ -191,7 +222,20 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.3.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.4.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+        cs_agent = '''
+    string types = "", rid = "";
+    client.OnEvent += e => types += e["type"]!.GetValue<string>() + ",";
+    try { await client.RunAsync("test", model: "offline", maxToolRounds: 20, maxToolCalls: 64, maxContextBytes: 1); }
+    catch (AgentPortException e) {
+        if (e.ErrorData?["reason"]?.GetValue<string>() != "context_limit" || e.ErrorData?["resumable"]?.GetValue<bool>() != true) throw;
+        rid = e.ErrorData!["runId"]!.GetValue<string>();
+    }
+    if (rid == "" || types != "run.started,run.paused," || (await client.GetRunAsync(rid))?["status"]?.GetValue<string>() != "paused") throw new Exception("agent events");
+    await client.CancelAsync(rid);
+    await client.DeleteRunAsync(rid);
+    if ((await client.ListRunsAsync())?.AsArray().Count != 0) throw new Exception("agent lifecycle");
+''' if args.agent else ''
         write(cs / "Program.cs", f'''
 using AgentPort;
 await using var client = new AgentPortClient("SDK installed verification", {json.dumps(profile())});
@@ -203,12 +247,15 @@ try {{ await client.ListModelsAsync(); }} catch (AgentPortException error) {{
 }}
 if (!rejected) throw new Exception("models should require authentication");
 await client.ClearAsync();
+{cs_agent}
 Console.WriteLine("PASS installed C# SDK");
 ''')
         run([dotnet, "restore", cs / "Consumer.csproj", "--configfile", cs / "NuGet.Config", "--packages", root / "nuget-packages"], cs, env)
         run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
         run_smoke(root, env, python, node, dotnet, js, cs)
         run_examples(root, env, python, node, dotnet, js, cs)
+        if args.agent:
+            run([python, "-I", "-m", "unittest", "discover", "-s", REPO / "examples/tests", "-v"], root, env)
     print("PASS all installed release SDKs; no sign-in performed")
 
 

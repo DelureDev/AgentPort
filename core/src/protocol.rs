@@ -8,6 +8,8 @@ use tokio_util::sync::CancellationToken;
 #[derive(Deserialize)]
 struct Init {
     protocol: u32,
+    #[serde(rename = "agentEvents", default)]
+    events: bool,
     #[serde(rename = "appName")]
     name: String,
     #[serde(default = "default_profile")]
@@ -19,18 +21,80 @@ fn default_profile() -> String {
 struct Runtime {
     live: Live,
     engine: Engine,
+    events: bool,
 }
 
-type ResponseSlot = Rc<RefCell<Option<(String, oneshot::Sender<Result<Value>>)>>>;
+type ResponseSlot = Rc<RefCell<std::collections::BTreeMap<String, oneshot::Sender<Result<Value>>>>>;
+#[derive(Default)]
+pub struct Progress {
+    pub view: Value,
+    pub seq: u64,
+    pub pause: bool,
+    pub disconnected: bool,
+}
+pub fn timestamp() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 pub struct Peer<'a> {
     pub id: u64,
+    pub progress: RefCell<Progress>,
+    pub events: bool,
     pub token: CancellationToken,
     pub send: &'a dyn Fn(Value) -> io::Result<()>,
     pub pending: ResponseSlot,
 }
 impl Peer<'_> {
+    pub fn event(&self, kind: &str, mut fields: Value) -> Result<()> {
+        let mut p = self.progress.borrow_mut();
+        if !self.events || !p.view.is_object() {
+            return Ok(());
+        }
+        p.seq += 1;
+        let view = &p.view;
+        let now = timestamp();
+        for k in ["runId", "round", "budget", "status", "startedAtMs"] {
+            fields[k] = view[k].clone()
+        }
+        fields["requestId"] = json!(self.id);
+        fields["type"] = json!(kind);
+        fields["seq"] = json!(p.seq);
+        fields["timestampMs"] = json!(now);
+        if fields.get("durationMs").is_none() {
+            fields["durationMs"] =
+                json!(now.saturating_sub(view["startedAtMs"].as_u64().unwrap_or(now)))
+        }
+        drop(p);
+        (self.send)(json!({"jsonrpc":"2.0","method":"event","params":fields}))
+            .map_err(|_| Error::new("closed"))
+    }
+    pub(crate) fn control(&self, msg: &Value) -> Result<Value> {
+        let mut p = self.progress.borrow_mut();
+        if !p.view.is_object()
+            || msg["params"]["runId"] != p.view["runId"]
+            || msg["params"].as_object().is_none_or(|o| o.len() != 1)
+        {
+            return Err(Error::new("run_not_active"));
+        }
+        let status = match msg["method"].as_str() {
+            Some("getRun") => return Ok(p.view.clone()),
+            Some("pauseRun") => {
+                p.pause = true;
+                "pausing"
+            }
+            Some("cancelRun") => {
+                self.token.cancel();
+                "cancelling"
+            }
+            _ => return Err(Error::new("busy")),
+        };
+        Ok(json!({"runId":p.view["runId"],"status":status}))
+    }
     pub fn text(&self, delta: &str) -> Result<()> {
         self.check()?;
+        self.event("model.text_delta", json!({"delta":delta}))?;
         (self.send)(
             json!({"jsonrpc":"2.0","method":"text","params":{"requestId":self.id,"delta":delta}}),
         )
@@ -58,7 +122,7 @@ impl Peer<'_> {
         self.check()?;
         let (tx, rx) = oneshot::channel();
         let id = format!("{method}-{}", uuid::Uuid::new_v4());
-        *self.pending.borrow_mut() = Some((id.clone(), tx));
+        self.pending.borrow_mut().insert(id.clone(), tx);
         (self.send)(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
             .map_err(|_| Error::new("closed"))?;
         tokio::select! {
@@ -70,11 +134,10 @@ impl Peer<'_> {
 }
 fn accept_reply(pending: &ResponseSlot, msg: &Value) {
     let mut slot = pending.borrow_mut();
-    let Some((id, _)) = slot.as_ref() else { return };
-    if msg["jsonrpc"] != "2.0" || msg.get("method").is_some() || msg["id"] != *id {
+    if msg["jsonrpc"] != "2.0" || msg.get("method").is_some() {
         return;
     }
-    if let Some((_, tx)) = slot.take() {
+    if let Some(tx) = msg["id"].as_str().and_then(|id| slot.remove(id)) {
         let result = if msg.get("error").is_some() {
             Err(Error::new("tool_failed"))
         } else {
@@ -123,16 +186,20 @@ async fn dispatch(
         *runtime = Some(Runtime {
             live,
             engine: Engine::default(),
+            events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
-    let Runtime { live, engine } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
+    let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
+    engine.bind_owner(live.auth.run_owner());
+    engine.files = live.auth.run_files();
     let result = match method {
         "getSession" => live.auth.session().await,
         "signIn" => {
             let s = live.auth.sign_in(peer.token.clone()).await?;
+            engine.bind_owner(live.auth.run_owner());
             engine.clear();
             engine.resume();
             Ok(s)
@@ -151,10 +218,14 @@ async fn dispatch(
             }
             live.auth.memory(method, params)
         }
+        "resumeRun" => engine.resume_run(params, live, peer).await,
+        "getRun" | "listRuns" | "resolveRun" | "deleteRun" | "cancelRun" | "pauseRun" => {
+            engine.manage(method, params)
+        }
         "chat" | "run" => {
             let mut params = params;
             let keys = params.as_object_mut().unwrap().remove("memoryKeys");
-            let notes = if let Some(keys) = keys {
+            let notes = if let Some(keys) = keys.clone() {
                 if !engine.memory_enabled() {
                     return Err(Error::new("memory_disabled"));
                 }
@@ -162,6 +233,7 @@ async fn dispatch(
             } else {
                 None
             };
+            engine.selected_keys = keys.unwrap_or(Value::Null);
             engine
                 .turn_with_memory(method == "run", params, live, peer, notes)
                 .await
@@ -196,7 +268,7 @@ pub async fn serve(
     mut rx: mpsc::Receiver<Result<Value>>,
     send: impl Fn(Value) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut runtime = None;
+    let mut runtime: Option<Runtime> = None;
     let mut queued = None;
     loop {
         let next = if let Some(v) = queued.take() {
@@ -222,6 +294,8 @@ pub async fn serve(
         let id = m["id"].as_u64().unwrap();
         let peer = Peer {
             id,
+            progress: Default::default(),
+            events: runtime.as_ref().is_some_and(|r| r.events),
             token: CancellationToken::new(),
             send: &send,
             pending: Default::default(),
@@ -236,7 +310,7 @@ pub async fn serve(
                 biased;
                 result=&mut work=>break result,
                 message=rx.recv()=>match message{
-                    None=>{peer.token.cancel();break work.await},
+                    None=>{peer.progress.borrow_mut().disconnected=true;peer.token.cancel();break work.await},
                     Some(Err(e))=>send(e.frame(Value::Null))?,
                     Some(Ok(msg)) if notification(&msg)=>{
                         if msg["method"]=="cancel" && msg["params"]["id"]==id {peer.token.cancel();}
@@ -245,6 +319,12 @@ pub async fn serve(
                         if msg["method"]=="signOut" && queued.is_none() && msg["id"]!=id{
                             peer.token.cancel();
                             queued=Some(msg);
+                        }else if matches!(msg["method"].as_str(),Some("pauseRun"|"cancelRun"|"getRun")) && msg["id"]!=id{
+                            let reply=match peer.control(&msg){
+                                Ok(v)=>json!({"jsonrpc":"2.0","id":msg["id"],"result":v}),
+                                Err(e)=>e.frame(msg["id"].clone()),
+                            };
+                            send(reply)?;
                         }else {send(Error::new("busy").frame(msg["id"].clone()))?;}
                     }
                     Some(Ok(msg)) if msg["id"].is_string()=>accept_reply(&peer.pending,&msg),

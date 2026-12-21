@@ -98,6 +98,12 @@ The consent screen determines access for your app, workspace and region. Model a
 
 You build the interface and decide which data and actions to expose. Each person must connect their own eligible account. Sharing one subscription through a backend, reselling access or putting plan usage behind a paywall falls outside this integration. [Host responsibilities](docs/INTEGRATION.md) · [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
 
+## Longer agent tasks in the local build
+
+A single `run` can use up to 20 tool rounds and 64 calls, plus a final model answer. The defaults remain 3 rounds and 16 calls. Follow real events, pause or cancel, and opt into encrypted checkpoints to resume after restarting. If a tool reply is lost, the app must verify the outcome before continuing.
+
+[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). The published 0.3.1 packages predate these APIs.
+
 ## Account and data safety
 
 ![The app chooses what to send. AgentPort runs on the computer and connects to OpenAI, optional MCP servers and local storage.](docs/assets/architecture.svg)

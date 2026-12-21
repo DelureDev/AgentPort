@@ -14,12 +14,21 @@ use std::{
 use tokio::time::Instant;
 
 mod registry;
+mod runs;
+fn fingerprint(v: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(v.to_string()))
+}
 
 #[derive(Default)]
 pub struct Engine {
     registry: registry::Registry,
     history: Vec<Value>,
     paused: bool,
+    pub files: Option<crate::auth::RunFiles>,
+    pub selected_keys: Value,
+    memory_runs: BTreeMap<String, runs::Run>,
+    owner: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -28,6 +37,13 @@ struct Turn {
     model: Option<String>,
     instructions: Option<String>,
     timeout_ms: Option<u64>,
+    max_tool_rounds: Option<u32>,
+    max_tool_calls: Option<usize>,
+    max_tool_result_bytes: Option<usize>,
+    max_context_bytes: Option<usize>,
+    persist: Option<bool>,
+    compact: Option<bool>,
+    tool_identity: Option<String>,
     #[serde(default)]
     tools: Vec<Tool>,
 }
@@ -40,6 +56,7 @@ struct Tool {
     #[serde(skip)]
     draft7: bool,
 }
+#[derive(Clone)]
 struct Call {
     name: String,
     id: String,
@@ -181,7 +198,6 @@ fn batch(
     items: &[Value],
     schemas: &BTreeMap<String, jsonschema::Validator>,
     seen: &mut HashSet<String>,
-    round: u32,
 ) -> Result<Vec<Call>> {
     let mut calls = Vec::new();
     for item in items {
@@ -198,8 +214,8 @@ fn batch(
             }
             continue;
         }
-        if round >= 4 || seen.len() >= 16 {
-            return Err(Error::new("budget"));
+        if calls.len() >= 64 {
+            return Err(Error::new("history_limit"));
         }
         if item.get("namespace").is_some_and(|v| v != "local") {
             return Err(Error::new("unknown_tool"));
@@ -210,6 +226,7 @@ fn batch(
             .as_str()
             .filter(|s| !s.is_empty() && s.len() <= 1024)
             .ok_or(Error::new("unknown_tool"))?;
+        inspect(id)?;
         if !seen.insert(id.to_owned()) {
             return Err(Error::new("duplicate"));
         }
@@ -252,6 +269,13 @@ fn replayable(v: &Value) -> bool {
     }
 }
 impl Engine {
+    pub fn bind_owner(&mut self, owner: Option<String>) {
+        if self.owner != owner {
+            self.clear();
+            self.memory_runs.clear();
+            self.owner = owner;
+        }
+    }
     pub fn clear(&mut self) {
         self.history.clear();
     }
@@ -288,100 +312,47 @@ impl Engine {
         if self.paused {
             return Err(Error::new("limit"));
         }
-        let mut opts: Turn =
+        let opts: Turn =
             serde_json::from_value(params).map_err(|_| Error::new("invalid_params"))?;
-        let millis = opts.timeout_ms.unwrap_or(120000);
-        if !(1..=600000).contains(&millis)
-            || opts.text.is_empty()
-            || (!agent && !opts.tools.is_empty())
-        {
+        let limits = runs::Limits::new(&opts, agent)?;
+        if opts.text.is_empty() || (!agent && !opts.tools.is_empty()) {
             return Err(Error::new("invalid_params"));
         }
-        let end = Instant::now() + Duration::from_millis(millis);
         let instructions = opts
             .instructions
-            .as_deref()
-            .unwrap_or("Reply in the user's language.");
+            .unwrap_or_else(|| "Reply in the user's language.".into());
         inspect(&opts.text)?;
-        inspect(instructions)?;
-        if agent {
-            self.registry.include(&mut opts.tools)?;
-        }
-        let (tools, schemas) = definitions(opts.tools, &self.registry)?;
-        let model = match opts.model {
-            Some(m) if !m.is_empty() && m.len() <= 256 => {
-                inspect(&m)?;
-                m
+        inspect(&instructions)?;
+        if let Some(model) = &opts.model {
+            if model.is_empty() || model.len() > 256 {
+                return Err(Error::new("invalid_params"));
             }
-            Some(_) => return Err(Error::new("invalid_params")),
-            None => provider.catalog(peer, end).await?[0]["slug"]
-                .as_str()
-                .ok_or(Error::new("no_models"))?
-                .to_owned(),
-        };
+            inspect(model)?;
+        }
         let mut input = if agent { vec![] } else { self.history.clone() };
         input.push(json!({"role":"user","content":opts.text}));
-        let mut seen = HashSet::new();
-        let mut output_size = 0;
-        for round in 1..=4 {
-            peer.check()?;
-            let mut body = json!({"model":model,"instructions":instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
-            if let Some(selected) = &notes {
-                body["input"]
-                    .as_array_mut()
-                    .unwrap()
-                    .insert(0, json!({"role":"user","content":selected}));
-            }
-            if !schemas.is_empty() {
-                body["tools"] = tools.clone();
-            }
-            if body.to_string().len() > LIMIT {
-                return Err(Error::new("budget"));
-            }
-            let output = provider.respond(body, peer, end).await?;
-            peer.check()?;
-            // Validate every call in a completed batch before dispatching any of them.
-            let calls = batch(&output.items, &schemas, &mut seen, round)?;
-            let text = answer(&output.items);
-            input.extend(output.items.into_iter().filter(replayable));
-            if calls.is_empty() {
-                let reply = if text.is_empty() {
-                    if output.text.is_empty() {
-                        return Err(Error::new("incomplete"));
-                    }
-                    input.push(json!({"role":"assistant","content":output.text}));
-                    output.text
-                } else {
-                    text
-                };
-                if !agent {
-                    if serde_json::to_vec(&input)
-                        .map_err(|_| Error::new("invalid"))?
-                        .len()
-                        > LIMIT
-                    {
-                        return Err(Error::new("budget"));
-                    }
-                    self.history = input;
-                }
-                return Ok(json!(reply));
-            }
-            for call in calls {
-                let call_id = call.id.clone();
-                let value = within(peer, end, self.registry.invoke(peer, call, round)).await?;
-                check_json(&value)?;
-                let encoded = value.to_string();
-                inspect(&encoded)?;
-                output_size += encoded.len();
-                if output_size > 1024 * 1024 {
-                    return Err(Error::new("budget"));
-                }
-                input.push(
-                    json!({"type":"function_call_output","call_id":call_id,"output":encoded}),
-                );
-            }
-        }
-        Err(Error::new("budget"))
+        let run = runs::Run::new(
+            limits,
+            opts.persist.unwrap_or(false),
+            input,
+            instructions,
+            opts.model,
+            notes,
+            self.selected_keys.take(),
+        );
+        self.execute(
+            run,
+            opts.tools,
+            opts.tool_identity,
+            provider,
+            peer,
+            if agent {
+                runs::Mode::Start
+            } else {
+                runs::Mode::Chat
+            },
+        )
+        .await
     }
 }
 #[cfg(test)]

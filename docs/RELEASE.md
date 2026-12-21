@@ -15,7 +15,7 @@ For a **public** artifact build, complete the [binary distribution checklist](#b
 1. Review the [changes](../CHANGELOG.md), [host checklist](INTEGRATION.md), [security model](../SECURITY.md), [licensing](THIRD_PARTY_NOTICES.md) and [verification matrix](VERIFICATION.md).
 2. Run [Native](https://github.com/DelureDev/AgentPort/actions/workflows/native.yml) on `main`. The workflow pins Rust 1.100.1, builds with `--locked --release` on each supported OS and architecture, runs the Rust and stdio tests, and reopens a temporary credential in the native vault. Save the successful run ID.
 3. Start [Packages](https://github.com/DelureDev/AgentPort/actions/workflows/packages.yml) on `main` with that ID as `native_run`. It checks the source repository, workflow path, event, successful conclusion and Git object IDs of both the core tree and native workflow. It accepts a prior successful run only when both objects match.
-4. The build job assembles four Python wheels, four platform-specific npm tarballs and four RID-specific NuGet packages. It checks architecture headers, executable identity across SDKs, the license inventory, package metadata and SHA-256. Four fresh runners install the resulting packages and run Python, JavaScript, compiled TypeScript and C# consumers. They also [rehearse the npm entry package](PACKAGING.md) without a registry. Each job checks MCP discovery, refusal, approved execution and the offline inventory example. Confirm all jobs and [Verify](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) passed.
+4. The build job assembles four Python wheels, four platform-specific npm tarballs and four RID-specific NuGet packages. It checks architecture headers, executable identity across SDKs, the license inventory, package metadata and SHA-256. Four fresh runners install the resulting packages and run Python, JavaScript, compiled TypeScript and C# consumers. They also [rehearse the npm entry package](PACKAGING.md) without a registry. Each job checks MCP discovery, refusal, approved execution, agent events and recovery controls, and the offline inventory example. Confirm all jobs and [Verify](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) passed.
 5. Download the `packages` artifact into an empty `out/packages` directory. Keep the exact downloaded bytes. NuGet and tar metadata can differ across independent builds.
 
 ```sh
@@ -23,7 +23,7 @@ gh run download NATIVE_RUN_ID --dir out/cores
 gh run download PACKAGE_RUN_ID --name packages --dir out/packages
 npm --prefix sdks/typescript ci --ignore-scripts
 python sdks/package_release.py --verify-only
-python sdks/verify_install.py out/packages
+python sdks/verify_install.py --agent out/packages
 python scripts/check_live.py --offline
 ```
 

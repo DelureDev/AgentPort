@@ -23,10 +23,10 @@ To exercise all languages in one build use a separate clean checkout or move the
 
 ```sh
 python scripts/build_local.py --sdk all
-python sdks/verify_install.py --local out/local
+python sdks/verify_install.py --local --agent out/local
 ```
 
-The Node build installs the development compiler from the lockfile. The [examples](../examples/README.md) run in temporary consumer projects. Local verification requires all three SDKs. Full release verification checks twelve archives across the four supported platforms.
+The `--agent` checks exercise progress, structured context limits, inspection, cancellation and deletion against each installed SDK without contacting a model. Omit that switch for published 0.3.1 packages. Keep local builds separate from the identically versioned signed packages. The Node build installs the development compiler from the lockfile. The [examples](../examples/README.md) run in temporary consumer projects. Local verification requires all three SDKs. Full release verification checks twelve archives across the four supported platforms.
 
 ## Output and cleanup
 

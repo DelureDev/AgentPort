@@ -107,6 +107,126 @@ impl Vault {
         Ok(true)
     }
 }
+// The profile lock is held for the lifetime of Auth, including all journal
+// reads, replacements, deletions and recovery. No second process can resume.
+pub(crate) struct RunFiles {
+    key: [u8; 32],
+    root: PathBuf,
+    binding: String,
+}
+impl Vault {
+    pub(super) fn run_files(&self, host: &str, subject: &str) -> Option<RunFiles> {
+        let binding = URL_SAFE_NO_PAD.encode(Sha256::digest(format!(
+            "AgentPort runs v1\0{host}\0{subject}"
+        )));
+        Some(RunFiles {
+            key: self.key?,
+            root: self.path.parent()?.join("runs").join(&binding),
+            binding,
+        })
+    }
+}
+fn storage() -> Error {
+    Error::new("run_storage")
+}
+impl RunFiles {
+    #[cfg(test)]
+    pub(crate) fn fixture(root: PathBuf) -> Self {
+        Self {
+            key: [7; 32],
+            root,
+            binding: "fixture".into(),
+        }
+    }
+    fn path(&self, id: &str) -> Result<PathBuf> {
+        let parsed = uuid::Uuid::parse_str(id).map_err(|_| Error::new("run_not_found"))?;
+        if parsed.to_string() != id {
+            return Err(Error::new("run_not_found"));
+        }
+        Ok(self.root.join(format!("{id}.enc")))
+    }
+    pub fn ids(&self) -> Result<Vec<String>> {
+        let dir = match fs::read_dir(&self.root) {
+            Ok(dir) => dir,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(_) => return Err(storage()),
+        };
+        let mut ids = Vec::new();
+        for f in dir {
+            let f = f.map_err(|_| storage())?;
+            if let Some(id) = f.file_name().to_str().and_then(|s| s.strip_suffix(".enc"))
+                && self.path(id).is_ok()
+            {
+                ids.push(id.to_owned())
+            }
+        }
+        Ok(ids)
+    }
+    pub fn save(&self, id: &str, data: &[u8]) -> Result<()> {
+        let path = self.path(id)?;
+        fs::create_dir_all(&self.root).map_err(|_| storage())?;
+        let mut nonce = [0u8; 12];
+        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        let encrypted = Aes256Gcm::new_from_slice(&self.key)
+            .map_err(|_| storage())?
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: data,
+                    aad: format!("APRun1:{}:{id}", self.binding).as_bytes(),
+                },
+            )
+            .map_err(|_| storage())?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.root).map_err(|_| storage())?;
+        tmp.write_all(&nonce)
+            .and_then(|_| tmp.write_all(&encrypted))
+            .and_then(|_| tmp.as_file().sync_all())
+            .map_err(|_| storage())?;
+        tmp.persist(path).map_err(|_| storage())?;
+        #[cfg(unix)]
+        for dir in self.root.ancestors().take(3) {
+            File::open(dir)
+                .and_then(|f| f.sync_all())
+                .map_err(|_| storage())?;
+        }
+        Ok(())
+    }
+    pub fn read(&self, id: &str) -> Result<Vec<u8>> {
+        use std::io::Read;
+        let f = File::open(self.path(id)?).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Error::new("run_not_found")
+            } else {
+                storage()
+            }
+        })?;
+        let mut data = Vec::new();
+        f.take(32 * 1024 * 1024 + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| storage())?;
+        if data.len() < 28 || data.len() > 32 * 1024 * 1024 {
+            return Err(storage());
+        }
+        Aes256Gcm::new_from_slice(&self.key)
+            .map_err(|_| storage())?
+            .decrypt(
+                Nonce::from_slice(&data[..12]),
+                Payload {
+                    msg: &data[12..],
+                    aad: format!("APRun1:{}:{id}", self.binding).as_bytes(),
+                },
+            )
+            .map_err(|_| storage())
+    }
+    pub fn delete(&self, id: &str) -> Result<()> {
+        fs::remove_file(self.path(id)?).map_err(|_| storage())?;
+        #[cfg(unix)]
+        File::open(&self.root)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| storage())?;
+        Ok(())
+    }
+}
 fn encrypt(key: &[u8; 32], r: &Record) -> Result<Vec<u8>> {
     let mut nonce = [0; 12];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -258,5 +378,31 @@ mod tests {
         v.key = None;
         assert!(!v.save(&Record::empty()).unwrap());
         assert!(!v.path.exists());
+    }
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+    #[test]
+    fn protected_journal_binds_subject_installation_and_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::synthetic(dir.path());
+        let a = vault.run_files("host", "alice").unwrap();
+        let b = vault.run_files("host", "bob").unwrap();
+        let c = vault.run_files("other-host", "alice").unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        a.save(&id, b"secret checkpoint").unwrap();
+        assert_eq!(a.read(&id).unwrap(), b"secret checkpoint");
+        assert!(a.read("../session").is_err());
+        for store in [&b, &c] {
+            assert!(store.ids().unwrap().is_empty());
+            fs::create_dir_all(&store.root).unwrap();
+            fs::copy(a.path(&id).unwrap(), store.path(&id).unwrap()).unwrap();
+            assert!(store.read(&id).is_err());
+        }
+        fs::copy(a.path(&id).unwrap(), a.path(&other).unwrap()).unwrap();
+        assert!(a.read(&other).is_err());
     }
 }

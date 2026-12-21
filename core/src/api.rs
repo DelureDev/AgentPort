@@ -9,6 +9,14 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
 pub(crate) trait Provider {
+    // Rotating a live OAuth grant must reach its durable checkpoint even on
+    // cancellation. Charge the elapsed time before authorizing any work.
+    async fn refresh_for_resume(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn authorize_resume(&mut self, _keys: &Value) -> Result<Option<String>> {
+        Ok(None)
+    }
     async fn catalog(&mut self, peer: &Peer<'_>, deadline: Instant) -> Result<Value>;
     async fn respond(&mut self, body: Value, peer: &Peer<'_>, deadline: Instant) -> Result<Output>;
 }
@@ -54,6 +62,15 @@ pub fn refusal(status: u16, body: &Value) -> Error {
         .any(|c| code.contains(c))
     {
         "forbidden"
+    } else if matches!(code, "context_length_exceeded" | "context_window_exceeded") {
+        "context_limit"
+    } else if matches!(
+        code,
+        "invalid_encrypted_content"
+            | "invalid_previous_response_id"
+            | "previous_response_not_found"
+    ) {
+        "context_unavailable"
     } else if code.contains("unsupported")
         || details["param"]
             .as_str()
@@ -132,6 +149,8 @@ impl Live {
                 .map_err(|e| {
                     Error::new(if e.is_timeout() {
                         "timeout"
+                    } else if e.is_connect() {
+                        "network"
                     } else {
                         "temporary"
                     })
@@ -168,6 +187,16 @@ fn visible(value: &Value) -> Result<Value> {
     Ok(Value::Array(items))
 }
 impl Provider for Live {
+    async fn refresh_for_resume(&mut self) -> Result<()> {
+        self.auth.access_token().await.map(|_| ())
+    }
+    async fn authorize_resume(&mut self, keys: &Value) -> Result<Option<String>> {
+        if keys.is_null() {
+            Ok(None)
+        } else {
+            self.auth.select_notes(keys.clone())
+        }
+    }
     async fn catalog(&mut self, peer: &Peer<'_>, deadline: Instant) -> Result<Value> {
         let r = self
             .send(

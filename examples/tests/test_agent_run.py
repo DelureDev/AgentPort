@@ -1,0 +1,125 @@
+"""Offline demo checks: fake SDK only; no provider, sign-in or MCP execution."""
+import argparse
+import asyncio
+import importlib.util
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+if importlib.util.find_spec("agentport") is None:
+    sys.path.insert(0, str(ROOT / "sdks" / "python"))
+spec = importlib.util.spec_from_file_location("agent_run", ROOT / "examples" / "agent_run.py")
+demo = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(demo)
+
+
+async def no_lines():
+    if False:
+        yield ""
+
+
+class Fake:
+    def __init__(self, *args, **kwargs):
+        self.calls = []
+        self.state = {"runId": "r1", "resumable": True, "recovery": "resume", "calls": []}
+    async def __aenter__(self): return self
+    async def __aexit__(self, *args): pass
+    def on_event(self, handler): self.event = handler; return self
+    def on_approval(self, handler): self.approval = handler; return self
+    async def get_run(self, run_id): return self.state
+    async def list_runs(self): self.calls.append("list"); return [self.state]
+    async def get_session(self): return {"state": "signed-out"}
+    async def run(self, prompt, **options):
+        self.calls.append((prompt, options))
+        self.event({"type": "run.started", "seq": 1, "runId": "r1"})
+        return "12 pencils, 4 pens"
+    async def resume(self, run_id, **options): self.calls.append((run_id, options)); return "resumed"
+    async def pause(self, run_id): self.calls.append(("pause", run_id)); return {"status": "paused"}
+    async def cancel(self, run_id): self.calls.append(("cancel", run_id)); return {"status": "cancelled"}
+
+
+def args(action="run"):
+    return argparse.Namespace(action=action, run_id="r1", rounds=20, calls=64,
+                              timeout_ms=600000, model="fake", prompt="synthetic task")
+
+
+class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_progress_final_and_budget_forwarding(self):
+        client = Fake(); output = []
+        self.assertEqual(await demo.Demo(client, output=output.append).execute(args(), no_lines()), 0)
+        self.assertEqual(output[0]["type"], "run.started")
+        self.assertEqual(output[-1]["finalAnswer"], "12 pencils, 4 pens")
+        self.assertEqual(client.calls[0][1], dict(model="fake", persist=True,
+            max_tool_rounds=20, max_tool_calls=64, timeout_ms=600000))
+
+    async def test_restart_resume_and_unknown_refusal(self):
+        client = Fake(); output = []
+        self.assertEqual(await demo.Demo(client, output=output.append).execute(args("resume"), no_lines()), 0)
+        self.assertEqual(client.calls[0][0], "r1")
+        self.assertNotIn("model", client.calls[0][1])
+        for state in ("unknown", "sent"):
+            client.calls.clear(); client.state["calls"] = [{"state": state}]
+            self.assertEqual(await demo.Demo(client, output=output.append).execute(args("resume"), no_lines()), 2)
+            self.assertEqual(client.calls, [])
+        client.state.update(calls=[], recovery="verify_operation")
+        self.assertEqual(await demo.Demo(client, output=output.append).execute(args("resume"), no_lines()), 2)
+        self.assertEqual(client.calls, [])
+
+    async def test_approval_is_exact_single_use_and_controls_cooperate(self):
+        client = Fake(); output = []
+        view = demo.Demo(client, sample=True, output=output.append)
+        request = dict(server="inventory", name="inventory.stock", provider="chatgpt", arguments={"item": "pencil"})
+        self.assertFalse(await view.approve({**request, "arguments": {"item": "pencil", "write": True}}))
+        pending = asyncio.create_task(view.approve(request))
+        await asyncio.sleep(0)
+        view.event({"runId": "r1", "type": "run.started", "seq": 1})
+        async def commands():
+            for line in ("approve 999", "approve 1", "approve 1", "pause", "cancel"):
+                yield line
+        await view.commands(commands())
+        self.assertTrue(await pending)
+        self.assertEqual(client.calls, [("pause", "r1"), ("cancel", "r1")])
+        self.assertFalse(await view.approve(request))  # EOF fails closed
+
+    async def test_signed_out_and_list_do_not_send_or_sign_in(self):
+        client = Fake()
+        self.assertEqual(await demo.main(["run", "--sample", "--model", "fake"], lambda *a, **k: client, no_lines), 2)
+        self.assertEqual(client.calls, [])
+        self.assertEqual(await demo.main(["list"], lambda *a, **k: client), 0)
+        self.assertEqual(client.calls, ["list"])
+
+    async def test_no_redirected_consent(self):
+        from unittest.mock import patch
+        client = Fake()
+        with patch.object(sys.stdin, "isatty", return_value=False):
+            for args_ in (["connect"], ["run", "--sample", "--model", "fake"], ["resume", "r1", "--sample"]):
+                self.assertEqual(await demo.main(args_, lambda *a, **k: client), 2)
+        self.assertEqual(client.calls, [])
+
+    async def test_structured_terminal_error(self):
+        class Paused(Fake):
+            async def run(self, *a, **kw):
+                raise demo.AgentPortError("paused", {"runId": "r1", "resumable": True})
+        output = []
+        self.assertEqual(await demo.Demo(Paused(), output=output.append).execute(args(), no_lines()), 2)
+        self.assertEqual(output[-1]["data"]["runId"], "r1")
+
+    async def test_sample_configuration_and_allow_refusal(self):
+        class Connected(Fake):
+            allowed = False
+            async def get_session(self): return {"state": "connected"}
+            async def configure(self, config): self.config = config
+            async def list_tools(self): return [{"name": "inventory.stock", "permission": "allow" if self.allowed else "ask"}]
+        client = Connected()
+        self.assertEqual(await demo.main(["run", "--sample", "--model", "fake"],
+            lambda *a, **k: client, no_lines), 0)
+        self.assertEqual(client.config["permissions"], {"inventory.stock": "ask"})
+        self.assertEqual(client.config["mcpServers"]["inventory"]["args"][0], "-I")
+        client.calls.clear(); client.allowed = True
+        self.assertEqual(await demo.main(["run", "--sample", "--model", "fake"],
+            lambda *a, **k: client, no_lines), 2)
+        self.assertEqual(client.calls, [])
+
+
+if __name__ == "__main__": unittest.main()

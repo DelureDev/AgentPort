@@ -1,13 +1,13 @@
 # AgentPort TypeScript and JavaScript SDK
 
 For Node.js 22+ with ESM and TypeScript declarations. The
-`@agentport/connector` 0.3.1 local tarball includes one native core. Choose your
+`@agentport/connector` 0.4.0 local tarball includes one native core. Choose your
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
-AgentPort 0.3.1 Public Beta is available from source. Use only a local build
+For AgentPort 0.4.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
-from an official release when available. No registry package has been published.
+from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
@@ -127,3 +127,54 @@ are included in conversations.
 Approval callbacks receive `requestId`, `server`, `name`, `arguments`, and `provider`.
 Only an explicit boolean true approves; missing handlers and exceptions deny. Handlers are
 snapshotted for each run or tool call, and a late answer after completion or cancellation cannot approve.
+
+### Long-running agent tasks (0.4.0)
+
+Each execution segment accepts `maxToolRounds` (1–20), `maxToolCalls`
+(1–64), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
+aggregate), and `timeoutMs` (1–600000). Python uses snake_case names.
+The core validates budgets and reserves a final model answer round.
+`persist` defaults to false. Opt in to durable checkpoints. `compact` defaults
+to false and enables deterministic context compaction without paid model calls.
+`toolIdentity` is required for persistent inline tools. Use a stable version
+that changes with the handler or its target. Supply it again on resume. For
+MCP, use the same option to bind a tenant or external configuration revision.
+
+Progress events are JSON objects containing `requestId`, `runId`, `seq`, `type`,
+round/timing/status/budget fields and optional tool/error fields. Events describe
+observed actions, exclude tool arguments/results by default, and preserve wire
+order. Keep callbacks short. Python and TypeScript accept async callbacks.
+Existing text and approval callbacks remain available. Initialization advertises
+`agentEvents: true`; protocol 1 and older cores remain supported for existing APIs.
+
+After a cooperative pause the original run fails with `paused` and structured recovery
+data after its checkpoint. Resume supplies the current registered inline-tool
+snapshot and revalidates the core's saved tools/permissions. Resume accepts budget,
+timeout, compact and tool identity options, but no memory keys. Cancellation tokens
+or AbortSignal still cancel an individual RPC. The core owns run/resume deadlines.
+Lifecycle methods return JSON metadata. List returns an array. Run and resume return text.
+Do not automatically retry unknown mutating outcomes. `resolveRun` accepts a result
+as a host attestation. Verify the external receipt first. The core does not
+execute or retry that operation. There is no general exactly-once guarantee.
+The examples show separate commands for different run states. Never chain them
+automatically. Resume renews rounds, calls and time. Context and accumulated
+results stay bounded across resumes. Keep the same configuration, permissions
+and current tool registrations. Only after a provider limit, release the
+generation pause with the existing resume-after-limit method before resuming.
+
+```typescript
+client.onEvent(async event => console.log(event.seq, event.type));
+await client.run('Complete the task', { maxToolRounds: 20, maxToolCalls: 64,
+  timeoutMs: 600000, persist: true });
+await client.pause(runId);
+await client.resume(runId, { maxToolRounds: 20, timeoutMs: 600000 });
+await client.cancel(runId);
+await client.getRun(runId); await client.listRuns();
+await client.resolveRun(runId, callId, verifiedResult);
+await client.deleteRun(runId);
+// AgentPortError.code and .data retain structured recovery information.
+```
+
+`Config.parallelTools` names tools the host attests are independent reads.
+`Config.operationKeys` maps qualified tool names to an existing string argument
+used as the operation key. These are explicit host assertions, not inferred guarantees.

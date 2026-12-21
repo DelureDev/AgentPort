@@ -6,6 +6,24 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
+    async def test_agent_terminal_events_and_lifecycle(self):
+        events = []
+        async def event(e):
+            await asyncio.sleep(.001)
+            events.append(e['seq'])
+        self.client.on_event(event)
+        with self.assertRaises(AgentPortError) as error:
+            await self.client.run('agent-test', max_tool_rounds=20, max_tool_calls=64, persist=True)
+        self.assertEqual(error.exception.data['runId'], 'r1')
+        self.assertTrue(error.exception.data['resumable'])
+        self.assertEqual(events, [1, 2, 3])
+        with self.assertRaises(AgentPortError): await self.client.resume('r1')
+        self.assertEqual(events, [1, 2, 3, 1, 2, 3])
+        for method in (self.client.pause, self.client.cancel, self.client.get_run, self.client.delete_run):
+            self.assertEqual(await method('r1'), {'runId': 'r1'})
+        self.assertEqual(await self.client.list_runs(), [])
+        self.assertEqual((await self.client.resolve_run('r1', 'c1', {'receipt': 1}))['result'], {'receipt': 1})
+
     async def test_invalid_config(self):
         import tempfile
         with tempfile.TemporaryDirectory() as root:

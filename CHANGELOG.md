@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 · Agent runs
+
+- Added bounded per-run budgets, a final answer round and negotiated progress events across Python, TypeScript and .NET. Existing defaults and protocol 1 remain supported.
+- Added pause, cancel, listing, inspection, explicit resume, host-attested resolution and deletion. Opt-in encrypted checkpoints protect pending batches and completed receipts across process exit.
+- Blocked continuation of unknown calls until reconciled. Added operation-key bindings, reviewed parallel reads and opt-in duplicate result compaction.
+- Added [migration guidance](docs/GUIDE.md#upgrade-from-031), a [CLI demo](examples/README.md#long-running-agent-cli) and offline fault tests. Includes platform packages for Python, Node.js and .NET.
+
 ## Building with an AI assistant
 
 - Start in an empty folder or [add a feature to an existing app](docs/BUILD-WITH-AI.md). Both prompts link to the SDK and security guidance.

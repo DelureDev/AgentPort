@@ -1,15 +1,17 @@
-"""AgentPort 0.3.1: local, asynchronous desktop AI client."""
+"""AgentPort 0.4.0: local, asynchronous desktop AI client."""
 import asyncio
 import inspect
 from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.3.1'
+__version__ = '0.4.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
-    def __init__(self, code='core_unavailable'):
+    def __init__(self, code='core_unavailable', data=None):
+        self.data = deepcopy(data) if data is not None else {}
+
         self.code = code
         super().__init__(code)
 
@@ -25,11 +27,17 @@ class AgentPort:
         self._start_lock, self._write_lock = asyncio.Lock(), asyncio.Lock()
         self._closed = False
         self._on_text = None
+        self._on_event = None
+        self._event_queues = {}
         self._approval = None
         self._approvals = {}
 
     def on_approval(self, handler):
         self._approval = handler
+        return self
+
+    def on_event(self, handler):
+        self._on_event = handler
         return self
 
     def on_text(self, handler):
@@ -50,7 +58,7 @@ class AgentPort:
                 try:
                     self._process = await asyncio.create_subprocess_exec(*self._command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT + 1)
                     self._reader = asyncio.create_task(self._read())
-                    result = await self._request('initialize', {'protocol': 1, 'appName': self._app_name, 'profile': self._profile}, start=False)
+                    result = await self._request('initialize', {'protocol': 1, 'agentEvents': True, 'appName': self._app_name, 'profile': self._profile}, start=False)
                     if result.get('protocol') != 1:
                         raise AgentPortError('protocol_error')
                 except BaseException:
@@ -71,7 +79,7 @@ class AgentPort:
                 raise AgentPortError('core_unavailable') from None
 
     async def _request(self, method, params=None, *, start=True, tools=None):
-        approval = self._approval if method in ('run', 'callTool') else None
+        approval = self._approval if method in ('run', 'resumeRun', 'callTool') else None
         if start:
             await self._start()
         self._next_id += 1
@@ -82,10 +90,15 @@ class AgentPort:
         if tools is not None:
             self._runs[request_id] = tools
         stream = None
-        if method in ('chat', 'run') and self._on_text:
+        if method in ('chat', 'run', 'resumeRun') and self._on_text:
             queue = asyncio.Queue()
             stream = self._spawn(self._text(queue, self._on_text))
             self._queues[request_id] = queue
+        event_stream = None
+        if method in ('run', 'resumeRun') and self._on_event:
+            event_queue = asyncio.Queue()
+            event_stream = self._spawn(self._events(event_queue, self._on_event))
+            self._event_queues[request_id] = event_queue
         try:
             await self._send({'jsonrpc': '2.0', 'id': request_id, 'method': method, 'params': params or {}})
             result = await future
@@ -100,6 +113,10 @@ class AgentPort:
                 pass
             raise
         finally:
+            if event_stream:
+                self._event_queues.pop(request_id, None)
+                event_queue.put_nowait(None)
+                await event_stream
             self._approvals.pop(request_id, None)
             self._pending.pop(request_id, None)
             self._runs.pop(request_id, None)
@@ -129,6 +146,9 @@ class AgentPort:
                     self._spawn(self._approve(frame))
                 elif frame.get('method') == 'tool' and isinstance(frame.get('id'), str):
                     self._spawn(self._tool(frame))
+                elif frame.get('method') == 'event':
+                    queue = self._event_queues.get(frame['params']['requestId'])
+                    if queue is not None: queue.put_nowait(frame['params'])
                 elif frame.get('method') == 'text':
                     queue = self._queues.get(frame['params']['requestId'])
                     if queue is not None:
@@ -138,7 +158,7 @@ class AgentPort:
                     if future and not future.done():
                         if 'error' in frame:
                             code = frame['error'].get('data', {}).get('code', 'core_error')
-                            future.set_exception(AgentPortError(code))
+                            future.set_exception(AgentPortError(code, frame['error'].get('data')))
                         elif 'result' in frame:
                             future.set_result(frame['result'])
                         else:
@@ -158,6 +178,17 @@ class AgentPort:
                 self._process.kill()
             for queue in self._queues.values():
                 queue.put_nowait(None)
+
+    async def _events(self, queue, handler):
+        while True:
+            event = await queue.get()
+            if event is None: return
+            try:
+                if inspect.iscoroutinefunction(handler): await handler(event)
+                else:
+                    result = await asyncio.to_thread(handler, event)
+                    if inspect.isawaitable(result): await result
+            except Exception: pass
 
     async def _text(self, queue, handler):
         while not self._closed:
@@ -240,10 +271,35 @@ class AgentPort:
     async def resume_after_limit(self): return await self._request('resumeAfterLimit')
     async def chat(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None):
         return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys)
-    async def run(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None):
-        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys)
-    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys):
-        params = {'text': text}
+    async def run(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None,
+                  max_tool_rounds=None, max_tool_calls=None, max_context_bytes=None,
+                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None):
+        options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, None if compact is False else compact, tool_identity)
+        if persist is not False: options['persist'] = persist
+        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options)
+    @staticmethod
+    def _agent_options(rounds, calls, context, results, compact, identity):
+        return {k: v for k, v in [('maxToolRounds', rounds), ('maxToolCalls', calls),
+                ('maxContextBytes', context), ('maxToolResultBytes', results),
+                ('compact', compact), ('toolIdentity', identity)] if v is not None}
+    async def pause(self, run_id): return await self._request('pauseRun', {'runId': run_id})
+    async def cancel(self, run_id): return await self._request('cancelRun', {'runId': run_id})
+    async def get_run(self, run_id): return await self._request('getRun', {'runId': run_id})
+    async def list_runs(self): return await self._request('listRuns')
+    async def delete_run(self, run_id): return await self._request('deleteRun', {'runId': run_id})
+    async def resolve_run(self, run_id, call_id, result):
+        return await self._request('resolveRun', {'runId': run_id, 'callId': call_id, 'result': result})
+    async def resume(self, run_id, *, max_tool_rounds=None, max_tool_calls=None,
+                     max_context_bytes=None, max_tool_result_bytes=None, timeout_ms=None,
+                     compact=None, tool_identity=None):
+        params = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, compact, tool_identity)
+        params['runId'] = run_id
+        if timeout_ms is not None: params['timeoutMs'] = timeout_ms
+        tools = dict(self._tools)
+        params['tools'] = [entry[0] for entry in tools.values()]
+        return await self._request('resumeRun', params, tools=tools)
+    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys, options=None):
+        params = {'text': text, **(options or {})}
         for key, value in [('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms)]:
             if value is not None: params[key] = value
         if memory_keys is not None: params['memoryKeys'] = list(memory_keys)

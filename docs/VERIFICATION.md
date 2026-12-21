@@ -1,5 +1,7 @@
 # AgentPort 0.3.1 verification
 
+> For the **unreleased local agent build**, see the [agent test results, technical audit and handoff](AGENT-VERIFICATION.md). The historical release results below refer to the public 0.3.1 build.
+
 Public Beta source reviewed on December 21, 2026. The [signed SDK archives](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) are a GitHub prerelease. The [package commit](https://github.com/DelureDev/AgentPort/commit/a9d990c145651b9ae6fdd012fddc542dee6e8cb0) uses the same core tree and Native workflow as the [native build](https://github.com/DelureDev/AgentPort/commit/7ce533ea07af7e59168483c86d5299d28b20081b). The source tag predates the new install helper and first conversation examples. Use [the current walkthrough](../examples/first-chat.md) for those. The runtime and signed archives are unchanged.
 
 [Signature verification](SIGNING.md) · [Owner-operated account check](RELEASE.md#owner-operated-check) · [Security](../SECURITY.md) · [MCP guide](MCP.md)
