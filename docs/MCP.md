@@ -92,7 +92,7 @@ The current client supports the [MCP tools subset](MCP-TRANSPORT.md). Limits inc
 
 ## Agent call policies
 
-The local build exposes available boolean `annotations` on catalog entries. `readOnlyHint`, `destructiveHint` and `idempotentHint` describe the server's claims. They cannot grant permission or prove that retry is safe. Configure `operationKeys` to map a qualified tool name to its existing top-level string key argument. Use [external receipt verification](AGENT-RUNS.md#reconcile-a-missing-result) on ambiguous outcomes. Direct `callTool` remains outside the agent journal.
+AgentPort 0.4.0 exposes available boolean `annotations` on catalog entries. `readOnlyHint`, `destructiveHint` and `idempotentHint` describe the server's claims. They cannot grant permission or prove that retry is safe. Configure `operationKeys` to map a qualified tool name to its existing top-level string key argument. Use [external receipt verification](AGENT-RUNS.md#reconcile-a-missing-result) on ambiguous outcomes. Direct `callTool` remains outside the agent journal.
 
 By default, the core dispatches one call at a time. `parallelTools` is a list of qualified tools the host has verified are independent reads. The core can pair adjacent eligible calls in the same round, after both pass authorization. Local callbacks must be concurrency-safe. Remote calls require separate server connections, `readOnlyHint: true` and no positive destructive hint. Key-bound actions never qualify. Review independence even across two aliases that might point at the same underlying resource. Clients must associate replies by call ID.
 

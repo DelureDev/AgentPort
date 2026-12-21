@@ -2,7 +2,7 @@
 
 ![AgentPort — ChatGPT для настольных приложений](docs/assets/banner.svg)
 
-[![Открытая бета-версия 0.3.1 · MIT · Windows, macOS и Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1)
+[![AgentPort 0.4.0 · MIT · Windows, macOS и Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0)
 
 **Добавьте ChatGPT в своё настольное приложение.** С библиотекой AgentPort пользователи входят в ChatGPT через браузер и видят ответ модели прямо в приложении по мере его генерации. Каждый подключает свой аккаунт и решает, разрешить ли приложению использовать лимиты своего тарифа. API-ключ разработчика не нужен.
 
@@ -37,7 +37,7 @@ https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
 Проверь мою ОС и архитектуру процессора. Скачай SDK из релиза,
 проверь подпись и контрольную сумму до локальной установки.
 Если проверка не пройдёт, остановись.
-https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1
+https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0
 
 Покажи таблицу с тремя вымышленными именами файлов и предложенными
 для них папками. Используй invoice-24.pdf, invoice-25.pdf и beach.jpg
@@ -88,7 +88,7 @@ SDK из релиза до установки в окружение моего �
 https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
 https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
 https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
-https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1
+https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0
 
 Запускай AgentPort локально. Добавь вход через браузер по кнопке
 «Continue with ChatGPT». Покажи точный текст запроса к OpenAI.
@@ -151,13 +151,13 @@ python3 -m venv .tmp/first-chat-venv
 
 [Python](examples/first-chat.md#python) · [JavaScript](examples/first-chat.md#javascript) · [TypeScript](examples/first-chat.md#typescript) · [C#](examples/first-chat.md#c)
 
-Загружайте пакеты из [релиза с подписью проекта](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1). Мы пока не публикуем пакеты в PyPI, npm или NuGet. [Проверка загрузок](docs/SIGNING.md) · [Сборка из исходников](docs/LOCAL-BUILD.md)
+Загружайте пакеты из [релиза с подписью проекта](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0). Мы пока не публикуем пакеты в PyPI, npm или NuGet. [Проверка загрузок](docs/SIGNING.md) · [Сборка из исходников](docs/LOCAL-BUILD.md)
 
 ## Подойдёт ли мой тариф
 
 | Аккаунт | Что удалось проверить |
 | --- | --- |
-| Личный Plus | [Проверка прошла](docs/VERIFICATION.md#results) на Windows x64 с Python. Использовалась более ранняя сборка 0.3.1 с тем же исходным кодом ядра. |
+| Личный Plus | [Проверено на Windows x64](docs/VERIFICATION.md#historical-031-results) с Python SDK 0.3.1. См. также [проверку входа в 0.4.0](docs/VERIFICATION.md#results). |
 | Личный Free | В одном тесте не удалось разрешить использование тарифа. Доступность может меняться. |
 | Рабочая область организации | В одном тесте подключение заблокировала политика организации. Администратору может потребоваться разрешить интеграцию. |
 | Личный Pro и другие тарифы | У проекта пока нет подтверждённых результатов. |
@@ -181,11 +181,11 @@ python3 -m venv .tmp/first-chat-venv
 
 [Обязанности разработчика](docs/INTEGRATION.md) · [Условия OpenAI](https://openai.com/policies/sign-in-with-chatgpt-terms/)
 
-## Длительные задачи в локальной сборке
+## Длительные задачи
 
 За один `run` агент может выполнить до 20 раундов и 64 вызовов инструментов. Для ответа предусмотрен отдельный раунд. По умолчанию остаются 3 раунда и 16 вызовов. Приложение получает события, может приостановить или отменить задачу. Для восстановления после перезапуска включите зашифрованные контрольные точки через `persist=True`. Если ответ на запись потерян, продолжение заблокировано до проверки результата.
 
-[Запустить демо](examples/README.md#long-running-agent-cli) · [Настройки и восстановление](docs/AGENT-RUNS.md) · [Проверка с 1C-MCP](docs/AGENT-1C.ru.md). Для новых API нужна [локальная сборка](docs/LOCAL-BUILD.md). В опубликованных пакетах 0.3.1 их ещё нет.
+[Запустить демо](examples/README.md#long-running-agent-cli) · [Настройки и восстановление](docs/AGENT-RUNS.md) · [Проверка с 1C-MCP](docs/AGENT-1C.ru.md). Новые методы доступны во всех SDK версии 0.4.0.
 
 ## Аккаунт и данные
 

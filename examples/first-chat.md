@@ -25,7 +25,7 @@ prompt and still requires model-use consent.
 
 New to terminals or ZIP downloads? Follow the [beginner quickstart](../docs/QUICKSTART.md) for OS-specific folder paths, architecture checks and troubleshooting.
 
-[Download the current examples](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip) and extract them, or clone the repository. Open a terminal in the folder containing `examples` and `scripts`. The original `v0.3.1` source snapshot predates these examples. The [v0.3.1 SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) include the Rust runtime.
+[Download the current examples](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip) and extract them, or clone the repository. Open a terminal in the folder containing `examples` and `scripts`. The [v0.4.0 SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0) include the Rust runtime.
 
 Check architecture before installing. This release supports Windows x64, macOS 11+ ARM64 and Linux glibc 2.35+ x64 or ARM64. Use a matching native 64-bit runtime. Windows ARM64, Intel Macs and Alpine/musl are unsupported. Linux saved sign-in needs an unlocked Secret Service. See the [platform checks](../docs/QUICKSTART.md#check-your-computer-first). Internet access and a desktop browser are required. Review the code and [release verification options](../docs/SIGNING.md). Stop if a command fails or verification reports a mismatch.
 
@@ -35,7 +35,7 @@ Check architecture before installing. This release supports Windows x64, macOS 1
 
 Install [Python](https://www.python.org/downloads/) 3.10+ with `venv` and pip. The Windows commands use Python 3.13. Check `py -3.13 --version` and `py -3.13 -m pip --version` on Windows, or `python3 --version` and `python3 -m pip --version` on macOS/Linux. See the [runtime architecture check](../docs/QUICKSTART.md#get-python-and-the-example) before continuing. This route needs no Node.js or Rust.
 
-The [requirements file](requirements.txt) pins official 0.3.1 wheels and their SHA-256 hashes. pip checks the downloaded bytes automatically and skips other platforms. **pip does not independently verify the release signature.** The pins came from the signed manifest and depend on your trust in this checkout. For independent signature verification use [the signing guide](../docs/SIGNING.md) first. That optional route has separate tooling. Start with a new virtual environment and run each command only after the previous one succeeds.
+The [requirements file](requirements.txt) pins official 0.4.0 wheels and their SHA-256 hashes. pip checks the downloaded bytes automatically and skips other platforms. **pip does not independently verify the release signature.** The pins came from the signed manifest and depend on your trust in this checkout. For independent signature verification use [the signing guide](../docs/SIGNING.md) first. That optional route has separate tooling. Start with a new virtual environment and run each command only after the previous one succeeds.
 
 **Windows PowerShell** with the Python 3.13 launcher
 
@@ -53,7 +53,7 @@ python3 -m venv .tmp/first-chat-venv
 .tmp/first-chat-venv/bin/python examples/first_chat.py
 ```
 
-The install should report `Successfully installed agentport-0.3.1`. The run prints a notice and, for a fresh profile, a question ending in `[y/N]`. No activation is needed. If `.tmp/first-chat-venv` already exists, use a fresh checkout instead of overwriting it. [Read the Python example](first_chat.py).
+The install should report `Successfully installed agentport-0.4.0`. The run prints a notice and, for a fresh profile, a question ending in `[y/N]`. No activation is needed. If `.tmp/first-chat-venv` already exists, use a fresh checkout instead of overwriting it. [Read the Python example](first_chat.py).
 
 Press Enter or type `n` at the first question to see `Declined. No sign-in or model request made.` Only `y` approves. After sign-in, declining the second question prints `Declined. No model request made.` Closing the app preserves sign-in. [Sign out and remove the example](../docs/QUICKSTART.md#remove-the-example) when finished.
 

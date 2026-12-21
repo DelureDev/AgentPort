@@ -1,10 +1,10 @@
 # Release procedure
 
-AgentPort 0.3.1 Public Beta includes [signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1). A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
+AgentPort 0.4.0 includes [signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0). A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
 
 ## Control access to build artifacts
 
-GitHub Actions artifacts in a public repository can be downloaded by signed-in readers. Treat uploading one as distributing the binary. Public Beta checks still build and test each target. Public pushes and pull requests do not upload executables.
+GitHub Actions artifacts in a public repository can be downloaded by signed-in readers. Treat uploading one as distributing the binary. Pull request checks still build and test each target. Public pushes and pull requests do not upload executables.
 
 For an unpublished build, use a private build repository under the maintainer's control. Verify that it contains the exact reviewed sources, workflows and lockfile. Only use its trusted `main` branch. Keep private artifacts and drafts out of public workflows.
 
@@ -51,6 +51,8 @@ node scripts/verify_release.mjs
 
 The signer checks the committed public key, package inventory, checksums and byte equality of each core across all three SDKs and its Native output. It writes `agentport-release.json` and `agentport-release.sig` and verifies them with Node. [Verify independently](SIGNING.md) before uploading. Keep the approved artifacts unchanged.
 
+After signing, update the download helper, its tests, the four Python hashes, the .NET example and the First conversation workflow together. Test the pins with the signed files. If the tag includes these pins, record both the package commit and the tag. Confirm that the core, SDKs, native and packaging workflows and license are unchanged. Run the public download matrix after publication.
+
 The v1 signing identity is a non-exportable, signing-only Windows CNG key in the owner's user profile. The private key never enters the repository or CI. Other software running with the same account privileges could still use it. Protect the signing computer. The one-time `-InitializeKey` operation refuses an existing identity. A lost or compromised key requires a reviewed replacement, a new key name and version, independent fingerprint distribution and a notice about affected releases. Preserve prior verification material.
 
 ## Owner-operated check
@@ -78,7 +80,7 @@ Record only the version, platform, date, pass/fail stage and safe error code. Do
 ## Before publishing binaries
 
 - Obtain the owner's explicit approval. Review the [live check results](VERIFICATION.md), [OpenAI integration requirements](https://developers.openai.com/siwc/token-sharing-open-source), [host obligations](INTEGRATION.md) and [dependency notices](THIRD_PARTY_NOTICES.md), including the objc2 declaration. Repeat the account check if relevant runtime behavior changed.
-- Review platform signing requirements and Apple notarization. The beta has a detached project signature only. Authenticate the public key fingerprint over a channel independent of the download. Document the exact approved package source and the release tag. Preserve the distinction if later commits only change documentation.
+- Review platform signing requirements and Apple notarization. This release has a detached project signature only. Authenticate the public key fingerprint over a channel independent of the download. Document the exact approved package source and the release tag. Preserve the distinction if later commits only change documentation.
 - Confirm private reporting, secret scanning and push protection. Keep [confidential reporting instructions](../SECURITY.md#report-a-security-issue) available. Require approval for external contributor workflows. Maintain least-privilege tokens and actions pinned to full revisions.
 - Protect `main` and version tags from forced updates and deletion. Require the SDK, both reference jobs and `native-check` on pull requests. The latter runs the full matrix for changes to native inputs. Only approved main builds supply release artifacts.
 - Once an approved release is published, test all downloads and signatures anonymously from a clean checkout. Use a second account only with its owner's permission. Verify every operating system and architecture in the CI matrix before any separate registry decision.

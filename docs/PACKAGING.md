@@ -1,6 +1,6 @@
 # Package manager preparation
 
-**Public Beta.** No project packages have been published or reserved on PyPI, npm or NuGet as part of this release. Use [verified local files](GUIDE.md#install-the-sdk). A matching name on a registry is insufficient evidence of origin.
+No project packages have been published or reserved on PyPI, npm or NuGet as part of this release. Use [verified local files](GUIDE.md#install-the-sdk). A matching name on a registry is insufficient evidence of origin.
 
 | Manager | Candidate identity | Platform selection |
 | --- | --- | --- |

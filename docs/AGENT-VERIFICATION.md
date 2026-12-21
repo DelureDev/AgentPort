@@ -1,4 +1,6 @@
-# Agent runs — local verification and handoff
+# Agent runs — pre-release verification and handoff
+
+> Historical engineering results. See the [0.4.0 release checks](VERIFICATION.md#results) for signed packages and platform testing.
 
 Windows x64, December 21, 2026. Base `03593dc`. Runtime and tests through `0be026f`. [How to run](AGENT-RUNS.md) · [Integration instructions in Russian](AGENT-1C.ru.md) · [Public build history](VERIFICATION.md)
 
@@ -65,4 +67,4 @@ The local wheel, npm and NuGet archives are unsigned and retain the existing pac
 
 The runtime accepted both named roles. Model and effort pairs above are requested role settings, without separate runtime attestation. No fallback. The lead integrated, corrected and retested the changes.
 
-The next external step is an owner-operated test on an isolated, restored 1C fixture following the [integration instructions](AGENT-1C.ru.md). The existing write script has its own reservation files and single-request checks. To exercise cross-process recovery, adapt its host to preserve paths and check receipts across segment request IDs. Do not replay the original write on the occupied database. Release version selection, platform CI, signing and publication remain separate work.
+The next external step is an owner-operated test on an isolated, restored 1C fixture following the [integration instructions](AGENT-1C.ru.md). The existing write script has its own reservation files and single-request checks. To exercise cross-process recovery, adapt its host to preserve paths and check receipts across segment request IDs. Do not replay the original write on the occupied database. The 0.4.0 release process excludes live 1C testing.

@@ -17,7 +17,7 @@
 | Review account access | [What leaves the computer](FAQ.md#what-leaves-my-computer), [security model](../SECURITY.md) and [host responsibilities](INTEGRATION.md) |
 | Connect an MCP server or keep private notes | [Tool permissions, configuration and memory](MCP.md) |
 
-## Long-running tasks in the local build
+## Long-running tasks
 
 [Agent runs and recovery](AGENT-RUNS.md) · [Protocol extension](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031) · [1C-MCP по-русски](AGENT-1C.ru.md)
 

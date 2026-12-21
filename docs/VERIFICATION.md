@@ -1,12 +1,48 @@
-# AgentPort 0.3.1 verification
+# AgentPort 0.4.0 verification
 
-> For the **unreleased local agent build**, see the [agent test results, technical audit and handoff](AGENT-VERIFICATION.md). The historical release results below refer to the public 0.3.1 build.
+December 21, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0) · [Signature instructions](SIGNING.md) · [Agent recovery and fault tests](AGENT-VERIFICATION.md)
 
-Public Beta source reviewed on December 21, 2026. The [signed SDK archives](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) are a GitHub prerelease. The [package commit](https://github.com/DelureDev/AgentPort/commit/a9d990c145651b9ae6fdd012fddc542dee6e8cb0) uses the same core tree and Native workflow as the [native build](https://github.com/DelureDev/AgentPort/commit/7ce533ea07af7e59168483c86d5299d28b20081b). The source tag predates the new install helper and first conversation examples. Use [the current walkthrough](../examples/first-chat.md) for those. The runtime and signed archives are unchanged.
+The [package source](https://github.com/DelureDev/AgentPort/commit/77b0db15949aa0ac1fbd602647d2306937451a19) is `77b0db15949aa0ac1fbd602647d2306937451a19`. The tag also includes the verified installation pins, walkthrough updates and the release report. The runtime, SDKs, native and packaging workflows and license match the package source. The signed manifest SHA-256 is `1db6df18a8f3531bd5aea036f721db86c22a15b24eeeb5b79a32d2a349c9681b`. The SHA-256 of `SHA256SUMS` is `9735f4556dcf2f667be68db1730f54685ded9ffe465870ac6e8aaa98682344b9`.
+
+## Results
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| [Native](https://github.com/DelureDev/AgentPort/actions/runs/50856056764) | Passed | Base and full release builds on Windows x64, macOS ARM64, Linux x64 and Linux ARM64. Each ran the locked Rust suites, protocol checks, stdio MCP test and native credential reopen. |
+| [SDKs and reference](https://github.com/DelureDev/AgentPort/actions/runs/50856048773) | Passed | Python 19, Node 14, .NET harness, 47 packaging checks, seven demo tests and three signature verifier tests. The frozen reference passed 73 tests on Windows and Linux, plus Windows Electron and synthetic browser checks. |
+| [Packages](https://github.com/DelureDev/AgentPort/actions/runs/50856797527) | Passed | Twelve archives, 244 notices and four installed-consumer jobs. Python, JavaScript, compiled TypeScript and C# checked signed-out startup, agent events, structured limits, inspection, cancellation and deletion. The jobs also ran all ten example tests, MCP approval, inventory examples, npm staging and offline checks. |
+| Local Rust and packaging | Passed | Full, base, MCP-only and memory-only suites passed with 54, 42, 53 and 43 unit tests respectively plus three protocol tests per build. Rustfmt, Clippy with warnings denied in base and full builds, and a separate vault reopen passed. A Windows GNU source build passed installed checks. |
+| [Owner-operated check](RELEASE.md#owner-operated-check) | Passed | Windows x64, Python 3.13, local 0.4.0 candidate from the same Git tree as the package source. Plan permission, session reopen, catalog, streaming, conversation context, synthetic function dispatch, follow-up, local sign-out and signed-out restart passed. Exit code 0. No subscription tier or account identifier recorded. |
+| MCP interoperability | Passed | The Windows release core negotiated with the official JS SDK over stdio and loopback Streamable HTTP. A refused echo made no call and the approved echo executed once on each transport. |
+| Signing and integrity | Passed | The project key signed the exact CI archives and original core digests. Node and OpenSSL verified the signature. All three archives for each platform contained the matching Native executable. |
+| Independent rebuild | Passed for runtime equality | Repackaging the four original cores on Windows reproduced the wheel and npm contents. NuGet metadata and DLL bytes differed across builds, including debug paths. All four native digests and the .NET signatures and bodies of 99 methods matched. The signed files are the original CI outputs. |
+| Dependencies and source review | Passed with maintenance warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
+| Other checks | Not run | Live 1C data, third-party accounts, remote revocation, every catalog model, operating system publisher signatures, Apple notarization and registry publication. The live check used a local build. The distributed archives were tested offline. |
+
+## Build sizes
+
+Decimal MB. Full release binaries are compared to the base variant without MCP or memory.
+
+| Target | Base | Full | Wheel | npm | NuGet |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| win-x64 | 7.54 | 7.78 | 3.16 | 3.25 | 3.18 |
+| osx-arm64 | 7.81 | 8.02 | 3.30 | 3.42 | 3.32 |
+| linux-x64 | 8.82 | 9.00 | 3.68 | 3.78 | 3.69 |
+| linux-arm64 | 8.05 | 8.21 | 3.41 | 3.56 | 3.43 |
+
+## Release handoff
+
+The release review used the `routing_reviewer` role with `gpt-6.1-sol` at high effort for an independent read-only review of the release path. The runtime accepted the role without a fallback. Model and effort are the requested settings and were not separately attested. The reviewer found missing installed agent checks and identified the order required for signed pins. The lead enabled these checks on all four targets and separated the build version from the pinned public version. Follow-up review passed by inspection.
+
+The release badge in [both](../README.md) [READMEs](../README.ru.md) retains the original IBM Plex Mono outlines and palette. [Updated SVG](assets/badges.svg) SHA-256 `cd52eb9a1403b3c3a4bf16055461beae363b9fea2623896ad021ee63bbaa478d`. Rendered and reviewed at 487 × 31. No Figma mapping.
+
+## Historical 0.3.1 results
+
+The Public Beta source was reviewed on December 21, 2026. The [signed SDK archives](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) are a GitHub prerelease. The [package commit](https://github.com/DelureDev/AgentPort/commit/a9d990c145651b9ae6fdd012fddc542dee6e8cb0) uses the same core tree and Native workflow as the [native build](https://github.com/DelureDev/AgentPort/commit/7ce533ea07af7e59168483c86d5299d28b20081b). The source tag predates the new install helper and first conversation examples. Use [the current walkthrough](../examples/first-chat.md) for those. The 0.3.1 runtime and signed archives are unchanged.
 
 [Signature verification](SIGNING.md) · [Owner-operated account check](RELEASE.md#owner-operated-check) · [Security](../SECURITY.md) · [MCP guide](MCP.md)
 
-## Results
+### Checks for 0.3.1
 
 | Check | Status | Evidence |
 | --- | --- | --- |
@@ -28,7 +64,7 @@ Public Beta source reviewed on December 21, 2026. The [signed SDK archives](http
 
 A PowerShell fixture timed out on a Windows runner during the first native run. A portable Rust server now exercises the real process across all four targets. An earlier Windows run of the archived synthetic browser check also timed out in its final exercise. That check passed on the candidate commit with the original archived sources.
 
-## Size and platform matrix
+### Size and platform matrix for 0.3.1
 
 Sizes use decimal megabytes. The base build excludes MCP and profile notes. Every release package includes a full executable for exactly one platform. Size reporting is advisory.
 
