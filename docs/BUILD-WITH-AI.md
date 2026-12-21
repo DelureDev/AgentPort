@@ -21,7 +21,7 @@ except approved ChatGPT requests. Use the verified AgentPort SDK.
 https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
 https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
 https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
-https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0
+https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0
 
 First show a labeled offline preview using invented data.
 Show exactly what the app would send. Add a separate "Continue with
@@ -53,7 +53,7 @@ in my app's environment. Keep the connector in a trusted local process.
 https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
 https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
 https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
-https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0
+https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0
 
 Show the exact text before sending. Add a "Continue with ChatGPT"
 action to open sign-in in my browser. Explain plan usage
@@ -125,7 +125,7 @@ If I enable saved notes, add review and delete controls.
 
 ## Check what the assistant built
 
-1. **Install.** Confirm the package came from the [official release](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0). Check its [signature and digest](SIGNING.md). The SDK runs in the local host process or its trusted backend on the same computer. Never expose raw protocol access to web content.
+1. **Install.** Confirm the package came from the [official release](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0). Check its [signature and digest](SIGNING.md). The SDK runs in the local host process or its trusted backend on the same computer. Never expose raw protocol access to web content.
 2. **Decline.** Decline sign-in and confirm no browser opens. After connecting, decline the request and verify no model call or tool action follows. Test the same paths with synthetic responses first.
 3. **Inspect.** Check the app name, account, purpose, exact data, possible credit use and disconnect control. Sign in only at `auth.openai.com`. Never paste passwords, codes or callback URLs into an assistant.
 4. **Approve.** For your own live test, send only synthetic input. Confirm that streamed output is treated as data. A file write or external action needs a separate review of its destination and arguments.

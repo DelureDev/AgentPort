@@ -34,7 +34,7 @@ Approval gives the **local application** useful authority. It can ask OpenAI to 
 
 ## I have ChatGPT Plus. What should I expect?
 
-The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used a 0.3.1 build. The release report records the 0.5.0 check separately. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
+The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used a 0.3.1 build. The release report records the 0.6.0 check separately. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
 
 The app requests identity, email, ongoing access and permission to use your plan. Only proceed if the app and data preview match what you expect. Requests consume allowance and can spend [extra credits](https://chatgpt.com/settings/usage) if enabled. An app can stay connected after you close it.
 
@@ -80,7 +80,7 @@ After sign-in, call `listModels` or the corresponding method in your language. O
 
 ## Can this cost money?
 
-Requests use the connected user's allowance. Extra credits may be consumed if enabled. A tool task allows up to four model calls by default. In [agent runs](AGENT-RUNS.md), each explicitly authorized segment can use up to 21, including the final response. Check [usage settings](https://chatgpt.com/settings/usage) before authorizing a test. Cancellation cannot reverse usage already incurred.
+Requests use the connected user's allowance. Extra credits may be consumed if enabled. A tool task allows up to four coordinator requests by default. Each explicitly authorized [agent segment](AGENT-RUNS.md) can use up to 513, including the final response. Ultra can make additional specialist requests within the shared call limit of 16 by default and 512 at most. Check [usage settings](https://chatgpt.com/settings/usage) before authorizing a test. Cancellation cannot reverse usage already incurred.
 
 ## Does the app remember conversations?
 
