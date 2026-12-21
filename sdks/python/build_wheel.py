@@ -29,10 +29,10 @@ def main():
     args = parser.parse_args()
     binary = args.binary.read_bytes()
     check_machine(next(rid for rid, target in RID_TARGETS.items() if target == args.target), binary)
-    info = "agentport-0.5.0.dist-info"
+    info = "agentport-0.6.0.dist-info"
     suffix = ".exe" if args.target == "win_amd64" else ""
     metadata = (
-        "Metadata-Version: 2.4\nName: agentport\nVersion: 0.5.0\n"
+        "Metadata-Version: 2.4\nName: agentport\nVersion: 0.6.0\n"
         "Requires-Python: >=3.10\nSummary: Connect local Python apps to a user's ChatGPT plan with optional MCP tools\n"
         "Project-URL: Source, https://github.com/DelureDev/AgentPort\n"
         "Project-URL: Documentation, https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md\n"
@@ -62,7 +62,7 @@ def main():
     writer.writerow([info + "/RECORD", "", ""])
     files[info + "/RECORD"] = record.getvalue().encode()
     args.output.mkdir(parents=True, exist_ok=True)
-    wheel = args.output / f"agentport-0.5.0-py3-none-{args.target}.whl"
+    wheel = args.output / f"agentport-0.6.0-py3-none-{args.target}.whl"
     with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in files.items():
             entry = zipfile.ZipInfo(name)

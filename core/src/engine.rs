@@ -38,6 +38,8 @@ struct Turn {
     reasoning_effort: Option<String>,
     instructions: Option<String>,
     timeout_ms: Option<u64>,
+    model_timeout_ms: Option<u64>,
+    max_stagnant_rounds: Option<u32>,
     max_tool_rounds: Option<u32>,
     max_tool_calls: Option<usize>,
     max_tool_result_bytes: Option<usize>,
@@ -176,7 +178,7 @@ fn definitions(
     tools: Vec<Tool>,
     registry: &registry::Registry,
 ) -> Result<(Value, BTreeMap<String, jsonschema::Validator>)> {
-    if tools.len() > 64 {
+    if tools.len() > 65 {
         return Err(Error::new("budget"));
     }
     let mut schemas = BTreeMap::new();
@@ -249,9 +251,16 @@ fn batch(
     Ok(calls)
 }
 fn answer(items: &[Value]) -> String {
+    let has_final = items.iter().any(|v| {
+        v["type"] == "message" && v["role"] == "assistant" && v["phase"] == "final_answer"
+    });
     items
         .iter()
-        .filter(|v| v["type"] == "message" && v["role"] == "assistant")
+        .filter(|v| {
+            v["type"] == "message"
+                && v["role"] == "assistant"
+                && (!has_final || v["phase"] == "final_answer")
+        })
         .filter_map(|v| v["content"].as_array())
         .flatten()
         .filter_map(|c| match c["type"].as_str()? {

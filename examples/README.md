@@ -2,7 +2,7 @@
 
 ## Long-running agent CLI
 
-Install the AgentPort 0.5.0 Python wheel for your platform. This demo
+Install the AgentPort 0.6.0 Python wheel for your platform. This demo
 uses your own eligible, separately authenticated ChatGPT session. It never signs
 in automatically. Running or resuming sends task context to the provider and
 consumes plan allowance or credits if enabled. MCP servers run with your host
@@ -49,7 +49,11 @@ python examples/agent_run.py --profile agent-demo sign-out
 Do not open two active clients with the same profile. Use the live terminal
 commands during a run; separate-process controls apply after that client exits.
 `--rounds` (default 20), `--calls` (64), and `--timeout-ms` (600000) control each
-run/resume budget. Resume retains the original model and context. `get` reports
+run/resume budget. In 0.6.0 the ceilings are 512 rounds, 512 calls and 24 hours.
+Use `--model-timeout-ms` for each model response. `--max-stagnant-rounds`
+defaults to 3 and accepts 0 to disable the repeated-action check. With
+`--reasoning-effort ultra` on a supported model, each specialist uses a call
+and additional plan allowance. Resume retains the original model and context. `get` reports
 the core's reason, resumability, recovery guidance and call journal. Unknown or
 still-sent outcomes and `verify_operation` recovery are refused automatically.
 Verify the external operation independently; a host integration may then attest
@@ -177,7 +181,7 @@ For C#, create a .NET 8 console project, copy `Inventory.cs` to `Program.cs`, ad
 the matching `AgentPort.RID` package from your local artifact directory, then run:
 
 ```powershell
-dotnet add package AgentPort.win-x64 --version 0.5.0 --source ABSOLUTE_PACKAGES_PATH
+dotnet add package AgentPort.win-x64 --version 0.6.0 --source ABSOLUTE_PACKAGES_PATH
 dotnet run -- ABSOLUTE_CONFIG_PATH
 ```
 

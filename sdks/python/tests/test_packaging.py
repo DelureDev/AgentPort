@@ -23,14 +23,14 @@ class WheelTests(unittest.TestCase):
                 with zipfile.ZipFile(next(root.glob('*.whl'))) as wheel:
                     binary = 'agentport/bin/agentport-core' + ('.exe' if target == 'win_amd64' else '')
                     self.assertEqual(wheel.read(binary), core.read_bytes())
-                    self.assertIn(b'License-Expression: MIT', wheel.read('agentport-0.5.0.dist-info/METADATA'))
-                    self.assertIn(b'Description-Content-Type: text/markdown', wheel.read('agentport-0.5.0.dist-info/METADATA'))
-                    self.assertIn(b'# AgentPort Python SDK', wheel.read('agentport-0.5.0.dist-info/METADATA'))
-                    self.assertIn(b'MIT License', wheel.read('agentport-0.5.0.dist-info/licenses/LICENSE'))
-                    self.assertEqual(wheel.read('agentport-0.5.0.dist-info/licenses/THIRD_PARTY_NOTICES.md'), notices.read_bytes())
+                    self.assertIn(b'License-Expression: MIT', wheel.read('agentport-0.6.0.dist-info/METADATA'))
+                    self.assertIn(b'Description-Content-Type: text/markdown', wheel.read('agentport-0.6.0.dist-info/METADATA'))
+                    self.assertIn(b'# AgentPort Python SDK', wheel.read('agentport-0.6.0.dist-info/METADATA'))
+                    self.assertIn(b'MIT License', wheel.read('agentport-0.6.0.dist-info/licenses/LICENSE'))
+                    self.assertEqual(wheel.read('agentport-0.6.0.dist-info/licenses/THIRD_PARTY_NOTICES.md'), notices.read_bytes())
                     self.assertTrue((wheel.getinfo(binary).external_attr >> 16) & 0o100)
-                    self.assertIn(f'Tag: py3-none-{target}', wheel.read('agentport-0.5.0.dist-info/WHEEL').decode())
-                    for name, digest, length in csv.reader(io.StringIO(wheel.read('agentport-0.5.0.dist-info/RECORD').decode())):
+                    self.assertIn(f'Tag: py3-none-{target}', wheel.read('agentport-0.6.0.dist-info/WHEEL').decode())
+                    for name, digest, length in csv.reader(io.StringIO(wheel.read('agentport-0.6.0.dist-info/RECORD').decode())):
                         if digest:
                             data = wheel.read(name)
                             self.assertEqual(int(length), len(data))

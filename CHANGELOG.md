@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 · Ultra and longer agent runs
+
+- Choose [Ultra](docs/PROTOCOL.md#ultra) for a supported model in Python, Node.js or .NET. AgentPort coordinates up to two concurrent specialists. They use the same model at `max` and have no tools. Each uses one call and additional plan allowance.
+- Set [segment budgets](docs/AGENT-RUNS.md#longer-tasks) up to 24 hours, 512 tool rounds and 512 calls. The defaults remain 120 seconds, 3 rounds and 16 calls. A separate timeout can bound each model request.
+- Pause before repeating a batch after three identical rounds and results. Review the pending actions and explicitly resume, adjust the threshold or disable the guard for intentional polling.
+- Protocol 1 adds `ultra` and `longRuns` capabilities. Persistent reasoning is deferred. The catalog omits it and explicit requests fail locally. Existing opt-in checkpoints remain available.
+
 ## 0.5.0 · Reasoning effort
 
 - Discover available levels and the reported default for each model in the current profile. Choose a level for a single chat turn or an entire agent run in Python, Node.js or .NET.

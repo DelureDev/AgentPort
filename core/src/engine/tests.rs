@@ -452,6 +452,8 @@ async fn opted_in_long_run() {
         };
         client.send = &reply;
         let mut p = params();
+        // Exercise the configured budget even for deliberately identical calls.
+        p["maxStagnantRounds"] = json!(0);
         p["maxToolRounds"] = json!(20);
         p["maxToolCalls"] = json!(calls);
         let result = Engine::default().turn(true, p, &mut fixture, &client).await;
@@ -473,3 +475,4 @@ async fn opted_in_long_run() {
 
 mod agent;
 mod effort;
+mod modes;

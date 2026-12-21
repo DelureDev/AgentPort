@@ -69,6 +69,8 @@ On macOS or Linux, substitute `python3`. Type `CONNECT` only if you wish to open
 
 Type `TEST` to authorize the same short prompt at two advertised effort levels, a follow-up at provider defaults and a read-only sample lookup with explicit effort across rounds. A maximum of seven inference calls can consume plan allowance and extra credits. The model may decline a tool or phrase its answer differently. Review the reported stage before repeating a failed test. Press Enter to skip either step. The script attempts sign-out on exit from the live path. If it reports uncertainty, disconnect manually in ChatGPT settings.
 
+For the additional Ultra check, run `py -3.13 scripts/check_live.py --ultra` instead. With the same explicit confirmations it also checks two concurrent specialists, ordered answers, events and final synthesis. This uses up to eleven generation requests in total. The selected profile must offer Ultra.
+
 Record only the version, platform, date, pass/fail stage and safe error code. Do not attach account identifiers, model output, browser history, requests or credentials.
 
 ## Prepare a draft

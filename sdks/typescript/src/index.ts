@@ -11,8 +11,8 @@ export interface Approval { requestId: number; server: string; name: string; arg
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
-export interface ConversationOptions { memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
-export interface RunOptions extends ConversationOptions { maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
+export interface ConversationOptions { memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number; modelTimeoutMs?: number }
+export interface RunOptions extends ConversationOptions { maxStagnantRounds?: number; maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
 export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist'>;
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
@@ -45,6 +45,7 @@ export class AgentPort {
   private nextId = 0;
   private closed = false;
   private reasoningEffortSupported = false;
+  private capabilities: Record<string, boolean> = {};
   private closePromise?: Promise<void>;
   private readonly profile: string;
   constructor(private readonly appName: string, options: { profile?: string } = {}) { this.profile = options.profile ?? 'default'; }
@@ -77,6 +78,7 @@ export class AgentPort {
           } catch { this.fail(); }
         });
         const result = await this.request('initialize', { protocol: 1, agentEvents: true, appName: this.appName, profile: this.profile }, {}, false);
+        this.capabilities = result?.capabilities ?? {};
         this.reasoningEffortSupported = result?.capabilities?.reasoningEffort === true;
         if (result?.protocol !== 1) throw new AgentPortError('protocol_error');
       } catch (error) {
@@ -163,7 +165,14 @@ export class AgentPort {
     options.signal?.throwIfAborted();
     if ((method === 'chat' || method === 'run') && params.reasoningEffort !== undefined) {
       if (typeof params.reasoningEffort !== 'string' || typeof params.model !== 'string') throw new AgentPortError('invalid_params');
-      if (!this.reasoningEffortSupported) throw new AgentPortError('unsupported_reasoning_effort');
+      if (!this.reasoningEffortSupported || params.reasoningEffort === 'persistent' || params.reasoningEffort === 'ultra' && this.capabilities.ultra !== true) throw new AgentPortError('unsupported_reasoning_effort');
+    }
+    if (['chat', 'run', 'resumeRun'].includes(method)) {
+      for (const [key, low, high] of [['timeoutMs', 1, 86400000], ['modelTimeoutMs', 1, 86400000], ['maxToolRounds', 1, 512], ['maxToolCalls', 1, 512], ['maxStagnantRounds', 0, 512]] as const) {
+        const value = params[key];
+        if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < low || value > high)) throw new AgentPortError('invalid_params');
+      }
+      if (this.capabilities.longRuns !== true && (params.modelTimeoutMs !== undefined || params.maxStagnantRounds !== undefined || Number(params.timeoutMs ?? 0) > 600000 || Number(params.maxToolRounds ?? 0) > 20 || Number(params.maxToolCalls ?? 0) > 64)) throw new AgentPortError('unsupported');
     }
     const id = ++this.nextId;
     let abort: (() => void) | undefined;
@@ -228,7 +237,7 @@ export class AgentPort {
     if (options.model !== undefined) params.model = options.model;
     if (options.instructions !== undefined) params.instructions = options.instructions;
     if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
-    for (const key of ['maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'persist', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
+    for (const key of ['modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'persist', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const runTools = method === 'run' ? new Map(this.tools) : undefined;
     if (runTools) params.tools = [...runTools.values()].map(tool => tool.schema);
     return this.request(method, params, options, true, runTools);
@@ -242,7 +251,7 @@ export class AgentPort {
   resume(runId: string, options: ResumeOptions = {}): Promise<string> {
     if ('model' in options || 'reasoningEffort' in options) return Promise.reject(new AgentPortError('invalid_params'));
     const params: JsonObject = { runId };
-    for (const key of ['maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
+    for (const key of ['modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const snapshot = new Map(this.tools);
     params.tools = [...snapshot.values()].map(tool => tool.schema);
     return this.request('resumeRun', params, options, true, snapshot);

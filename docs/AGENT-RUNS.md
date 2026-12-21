@@ -1,6 +1,6 @@
 # Running and recovering a multi-step task
 
-**Requires AgentPort 0.4.0 or later.** [Per-request reasoning effort](PROTOCOL.md#reasoning-effort) requires 0.5.0. Use the [signed SDK with its bundled core](SIGNING.md). [Interactive example](../examples/README.md#long-running-agent-cli) · [Wire format](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031) · [Проверка с 1C-MCP](AGENT-1C.ru.md)
+**Requires AgentPort 0.4.0 or later.** [Per-request reasoning effort](PROTOCOL.md#reasoning-effort) requires 0.5.0. Ultra and extended limits require 0.6.0. Use the [signed SDK with its bundled core](SIGNING.md). [Interactive example](../examples/README.md#long-running-agent-cli) · [Wire format](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031) · [Проверка с 1C-MCP](AGENT-1C.ru.md)
 
 A run starts with a fresh task and leaves chat history alone. Give the user a choice about sending context and spending their provider allowance. For changes, show the destination, exact arguments and consequences at every approval. Never let a model approve its own request.
 
@@ -12,9 +12,19 @@ A run starts with a fresh task and leaves chat history alone. Give the user a ch
 | Analysis over paged reads | 10 | 32 | 300 s | Narrow queries, explicit independent reads, optional duplicate compaction |
 | Long task with changes | 20 | 64 | 600 s | Protected checkpoints, separate read/write grants, explicit approval, operation key and external receipt |
 
-A round is one completed model response with one or more calls. The default allows up to four model requests. The maximum is 20 tool rounds plus a final answer request. A model can finish earlier. A further validated tool batch on the final request pauses before dispatch. A batch that would exceed the call allowance also pauses as a whole. Nothing schedules a new paid request after a pause.
+A round is one completed model response with one or more calls. The default allows up to four coordinator requests. The maximum per segment is 512 calls and 512 tool rounds plus a final answer request. A model can finish earlier. A further validated tool batch on the final request pauses before dispatch. A batch that would exceed the call allowance also pauses as a whole. Nothing schedules a new paid request after a pause.
 
-An explicit resume renews time, tool rounds and calls for that segment. It inherits the previous limits unless overridden. A pending batch consumes one round and only its remaining calls. Increase the call limit if that batch would still exceed it. Round numbers and the cumulative call count continue across segments. The task retains up to 512 journal entries. The provider may enforce smaller limits or charge for the full input each time.
+An explicit resume renews time, tool rounds and calls for that segment. It inherits the previous limits unless overridden. A pending batch consumes one round and only its remaining calls. Increase the call limit if that batch would still exceed it. Round numbers and the cumulative call count continue across segments. The task retains up to 2048 journal entries. The provider may enforce smaller limits or charge for the full input each time.
+
+### Longer tasks
+
+Give each start or resume its own time and call budget. For example, `timeout_ms=3600000, model_timeout_ms=300000, max_tool_rounds=80, max_tool_calls=160` gives the task one hour and allows five minutes for each model response. The maximum segment time is 24 hours. Individual MCP timeouts and context limits still apply. Use `persist=True` for recovery after a process exit.
+
+Three consecutive identical batches and results trigger a pause if the coordinator requests the same actions again. Inspect `no_progress` before authorizing a retry. For intentional polling, set `max_stagnant_rounds` to a larger number or zero. Keep a finite time budget.
+
+### When to select Ultra
+
+For independent analysis tasks, select an explicit model that lists `ultra` and pass `reasoning_effort="ultra"`. AgentPort runs the coordinator and up to two concurrent tool-free specialists at `max` on that model. Each specialist request uses plan allowance and one call from the shared budget. The coordinator can also finish without delegating. [See the protocol](PROTOCOL.md#ultra) for events, data flow and recovery.
 
 ## Start and observe
 

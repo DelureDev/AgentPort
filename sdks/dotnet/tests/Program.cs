@@ -23,7 +23,7 @@ if (args.Contains("--fake"))
         {
             case "pauseRun": case "cancelRun": case "getRun": case "deleteRun": case "resolveRun": result = f["params"]!.DeepClone(); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.5.0", ["capabilities"] = new JsonObject { ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.6.0", ["capabilities"] = new JsonObject { ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -60,6 +60,24 @@ void Check(bool ok) { if (!ok) throw new Exception("Assertion failed"); }
 // These exact CLR signatures remain available to already compiled callers.
 Check(typeof(AgentPortClient).GetMethod("ChatAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>) }) != null);
 Check(typeof(AgentPortClient).GetMethod("RunAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>), typeof(int?), typeof(int?), typeof(int?), typeof(int?), typeof(bool), typeof(bool), typeof(string) }) != null);
+await using (var budgets = new AgentPortClient("Test", processStartInfo: Fake()))
+{
+    foreach (var effort in new[] { "ultra" }) {
+        var p = JsonNode.Parse(await budgets.RunAsync("effort-echo", model: "fake", reasoningEffort: effort, modelTimeoutMs: 86400000, timeoutMs: 86400000, maxToolRounds: 512, maxToolCalls: 512, maxStagnantRounds: 0))!;
+        Check(p["maxStagnantRounds"]!.GetValue<int>() == 0);
+    }
+    try { await budgets.RunAsync("effort-echo", maxStagnantRounds: -1); throw new Exception("Expected rejection"); } catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+}
+foreach (var persistentProfile in new[] { "default", "legacy" })
+{
+    await using var rejected = new AgentPortClient("Test", processStartInfo: Fake(), profile: persistentProfile);
+    try { await rejected.ChatAsync("effort-echo", model: "fake", reasoningEffort: "persistent"); throw new Exception("Expected rejection"); } catch (AgentPortException e) { Check(e.Code == "unsupported_reasoning_effort"); }
+    try { await rejected.RunAsync("effort-echo", model: "fake", reasoningEffort: "persistent"); throw new Exception("Expected rejection"); } catch (AgentPortException e) { Check(e.Code == "unsupported_reasoning_effort"); }
+}
+await using (var legacyBudget = new AgentPortClient("Test", processStartInfo: Fake(), profile: "legacy"))
+{
+    try { await legacyBudget.RunAsync("effort-echo", modelTimeoutMs: 1); throw new Exception("Expected rejection"); } catch (AgentPortException e) { Check(e.Code == "unsupported"); }
+}
 foreach (var profile in new[] { "default", "legacy" })
 {
     await using var effortClient = new AgentPortClient("Test", processStartInfo: Fake(), profile: profile);

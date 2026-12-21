@@ -26,7 +26,31 @@ def confirm(word, description):
         print("Unrecognized input. Try again or press Enter to skip.", flush=True)
 
 
-async def exercise(offline):
+async def check_ultra(client, models, calls):
+    model = next((m["slug"] for m in models if "ultra" in m.get("reasoningEfforts", [])), None)
+    if not model:
+        raise RuntimeError("ultra_unavailable")
+    events = []
+    calls.clear()
+    print("Checking ultra", flush=True)
+    prompt = ("Call local.agentport_delegate twice in the same round. Ask the first specialist "
+              "for 13+16, and the second for 17+24. Return just both results in order. "
+              "Use no other tools. This is a delegation integration test.")
+    client.on_event(lambda e: events.append((e["type"], e["runId"])))
+    answer = await client.run(prompt, model=model, reasoning_effort="ultra", max_tool_rounds=1,
+                              max_tool_calls=2, timeout_ms=720000, model_timeout_ms=300000)
+    if not events:
+        raise RuntimeError("ultra_behavior")
+    state = await client.get_run(events[0][1])
+    agents = [kind for kind, _ in events if kind.startswith("agent.")]
+    if (calls or "29" not in answer or "41" not in answer or answer.index("29") > answer.index("41")
+            or agents != ["agent.started"] * 2 + ["agent.completed"] * 2
+            or state.get("reasoningEffort") != "ultra"):
+        raise RuntimeError("ultra_behavior")
+    print("PASS ultra tool round and synthesis.")
+
+
+async def exercise(offline, ultra=False):
     from agentport import AgentPort, AgentPortError
     profile = "manual-" + uuid.uuid4().hex
     client = AgentPort(APP, profile=profile)
@@ -109,15 +133,22 @@ async def exercise(offline):
             print("PASS reopened session in another core process.")
         models = await client.list_models()
         print("PASS model catalog. Visible models:", len(models))
-        candidate = next((m for m in models if len(m.get("reasoningEfforts", [])) >= 2), None)
-        if candidate is None:
+        # Keep the basic consent bound even if a future catalog lists Ultra first.
+        for candidate in models:
+            levels = [v for v in candidate.get("reasoningEfforts", []) if v != "ultra"]
+            if len(levels) >= 2:
+                chosen = candidate["slug"]
+                first_level, second_level = levels[:2]
+                break
+        else:
             raise RuntimeError("effort_catalog")
-        chosen = candidate["slug"]
-        first_level, second_level = candidate["reasoningEfforts"][:2]
         print("PASS per-model effort catalog.")
+        if ultra:
+            print("Also exercise two parallel Ultra specialists on synthetic tasks.\n"
+                  "Ultra can consume substantially more allowance. Up to 11 total model requests.")
         if not confirm("TEST", "Send the same synthetic arithmetic prompt at two advertised reasoning levels,\n"
                        "one follow-up at provider defaults and a read-only sample tool exercise to OpenAI.\n"
-                       "Uses the first model with two levels. Up to seven generation requests can consume\n"
+                       "The basic check uses up to seven generation requests. Both checks can consume\n"
                        "your plan and extra credits if enabled. No personal files or application data are used."):
             print("SKIP generation.")
             return
@@ -154,6 +185,8 @@ async def exercise(offline):
         if len(calls) != 1 or "173" not in answer:
             raise RuntimeError("tool_behavior")
         print("PASS tool dispatch and follow-up.")
+        if ultra:
+            await check_ultra(client, models, calls)
     finally:
         try:
             if connected:
@@ -180,17 +213,18 @@ def main():
     parser.add_argument("--packages", type=Path, default=ROOT / "out/packages")
     parser.add_argument("--offline", "--simulate", action="store_true")
     parser.add_argument("--installed", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--ultra", action="store_true", help="Also test Ultra after consent")
     args = parser.parse_args()
     if args.installed:
         from agentport import AgentPortError
         try:
-            asyncio.run(exercise(args.offline))
+            asyncio.run(exercise(args.offline, args.ultra))
         except AgentPortError as error:
             print("STOP", error.code, "See docs/FAQ.md.")
             return 1
         except RuntimeError as error:
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
-                              "effort_catalog", "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
+                              "ultra_behavior", "ultra_unavailable", "effort_catalog", "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
                               "mcp_discovery", "mcp_result", "unexpected_note", "mcp_cleanup"}:
                 print("CHECK", str(error))
             else:
@@ -224,7 +258,7 @@ def main():
         python = root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         subprocess.run([python, "-I", "-m", "pip", "--isolated", "install", "--no-index",
                         "--no-deps", "--disable-pip-version-check", wheel], cwd=root, check=True)
-        flags = ["--offline"] if args.offline else []
+        flags = ["--offline"] if args.offline else (["--ultra"] if args.ultra else [])
         return subprocess.call([python, "-I", Path(__file__).resolve(), "--installed", *flags], cwd=root)
 
 

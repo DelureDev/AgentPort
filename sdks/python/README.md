@@ -2,7 +2,7 @@
 
 Python 3.10+; no runtime dependencies. Install the wheel matching your platform.
 
-For AgentPort 0.5.0, use a local build
+For AgentPort 0.6.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -110,9 +110,9 @@ snapshotted for each run or tool call, and a late answer after completion or can
 
 ### Long-running agent tasks
 
-Each execution segment accepts `maxToolRounds` (1–20), `maxToolCalls`
-(1–64), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
-aggregate), and `timeoutMs` (1–600000). Python uses snake_case names.
+Each execution segment accepts `maxToolRounds` (1–512), `maxToolCalls`
+(1–512), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
+aggregate), and `timeoutMs` (1–86400000). Python uses snake_case names.
 The core validates budgets and reserves a final model answer round.
 `persist` defaults to false. Opt in to durable checkpoints. `compact` defaults
 to false and enables deterministic context compaction without paid model calls.
@@ -174,3 +174,22 @@ await client.chat('Continue')  # automatic model and provider effort
 ```
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
+
+### Ultra and longer runs in 0.6.0
+
+Choose an explicit model that lists `ultra` and set `reasoning_effort="ultra"`.
+The coordinator can delegate independent tasks to two specialists at a time.
+AgentPort uses the same model at `max` for all three. Each specialist receives
+the assigned task without tools and uses one call and extra plan allowance.
+
+Start and resume accept up to 512 tool rounds and 512 calls. The defaults
+remain 3 rounds, 16 calls and 120 seconds. Set `timeout_ms` to allow up to
+24 hours. Use `model_timeout_ms` to cap each response within the remaining time.
+By default the core pauses before repeating the same actions after three
+identical batches and results. Review `no_progress` before resuming.
+Set `max_stagnant_rounds` from 1 to 512 or use 0 for intentional polling.
+
+Ultra and extended limits require matching core capabilities. The SDK rejects
+unsupported requests locally. Persistent reasoning is deferred. Checkpoint
+storage remains available with `persist` and a stable `tool_identity` for
+inline tools. Resume retains the original model and effort.

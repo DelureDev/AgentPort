@@ -8,7 +8,12 @@ use serde::Serialize;
 const RESULTS: usize = 1024 * 1024;
 const TTL: u64 = 7 * 24 * 3600 * 1000;
 const MAX_RUNS: usize = 32;
-const MAX_ENTRIES: usize = 512;
+const MAX_ENTRIES: usize = 2048;
+const MAX_MS: u64 = 86_400_000;
+const fn default_stagnation() -> u32 {
+    3
+}
+mod modes;
 fn invalid() -> Error {
     Error::new("invalid_params")
 }
@@ -27,12 +32,17 @@ pub(super) struct Limits {
     context: usize,
     results: usize,
     millis: u64,
+    #[serde(default)]
+    model_millis: Option<u64>,
+    #[serde(default = "default_stagnation")]
+    stagnant: u32,
     compact: bool,
 }
 impl Limits {
     pub fn new(o: &Turn, agent: bool) -> Result<Self> {
         if !agent
-            && (o.max_tool_rounds.is_some()
+            && (o.max_stagnant_rounds.is_some()
+                || o.max_tool_rounds.is_some()
                 || o.max_tool_calls.is_some()
                 || o.max_context_bytes.is_some()
                 || o.max_tool_result_bytes.is_some()
@@ -48,16 +58,22 @@ impl Limits {
             context: o.max_context_bytes.unwrap_or(LIMIT),
             results: o.max_tool_result_bytes.unwrap_or(RESULTS),
             millis: o.timeout_ms.unwrap_or(120000),
+            model_millis: o.model_timeout_ms,
+            stagnant: o.max_stagnant_rounds.unwrap_or_else(default_stagnation),
             compact: o.compact.unwrap_or(false),
         }
         .validated()
     }
     fn validated(self) -> Result<Self> {
-        if !(1..=20).contains(&self.rounds)
-            || !(1..=64).contains(&self.calls)
+        if !(1..=512).contains(&self.rounds)
+            || !(1..=512).contains(&self.calls)
             || !(1..=LIMIT).contains(&self.context)
             || !(1..=RESULTS).contains(&self.results)
-            || !(1..=600000).contains(&self.millis)
+            || !(1..=MAX_MS).contains(&self.millis)
+            || self
+                .model_millis
+                .is_some_and(|v| !(1..=MAX_MS).contains(&v))
+            || self.stagnant > 512
         {
             return Err(invalid());
         }
@@ -73,6 +89,8 @@ struct Resume {
     tools: Vec<Tool>,
     tool_identity: Option<String>,
     timeout_ms: Option<u64>,
+    model_timeout_ms: Option<u64>,
+    max_stagnant_rounds: Option<u32>,
     max_tool_rounds: Option<u32>,
     max_tool_calls: Option<usize>,
     max_context_bytes: Option<usize>,
@@ -109,6 +127,8 @@ pub(super) struct Entry {
     ended_at_ms: Option<u64>,
     error: Option<String>,
     resolved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    delegate: bool,
 }
 impl Entry {
     pub fn new(c: &Call, name: String, hints: Value, key: Option<String>, ask: bool) -> Self {
@@ -126,6 +146,7 @@ impl Entry {
             ended_at_ms: None,
             error: None,
             resolved: false,
+            delegate: false,
         }
     }
     fn fields(&self) -> Value {
@@ -179,10 +200,18 @@ impl Selection {
                 .as_array()
                 .and_then(|entries| entries.iter().find(|m| m["slug"] == slug))
                 .ok_or(Error::new("model_unavailable"))?;
-            if let Some(level) = self.reasoning_effort.as_deref()
+            if self.reasoning_effort.as_deref() == Some("ultra")
                 && !item["reasoningEfforts"]
                     .as_array()
-                    .is_some_and(|levels| levels.iter().any(|v| v == level))
+                    .is_some_and(|levels| levels.iter().any(|v| v == "max"))
+            {
+                return Err(Error::new("unsupported_reasoning_effort"));
+            }
+            if let Some(level) = self.reasoning_effort.as_deref()
+                && (!crate::api::valid_effort(level)
+                    || !item["reasoningEfforts"]
+                        .as_array()
+                        .is_some_and(|levels| levels.iter().any(|v| v == level)))
             {
                 return Err(Error::new("unsupported_reasoning_effort"));
             }
@@ -208,12 +237,16 @@ impl Selection {
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Run {
     id: String,
+    #[serde(skip)]
+    chat: bool,
     limits: Limits,
     persist: bool,
     input: Vec<Value>,
     instructions: String,
     #[serde(flatten)]
     selection: Selection,
+    #[serde(default)]
+    progress: modes::RunProgress,
     #[serde(skip)]
     notes: Option<String>,
     keys: Value,
@@ -244,12 +277,14 @@ impl Run {
     ) -> Self {
         let started = timestamp();
         Self {
+            chat: false,
             id: uuid::Uuid::new_v4().to_string(),
             limits,
             persist,
             input,
             instructions,
             selection,
+            progress: Default::default(),
             notes_hash: fingerprint(&json!(notes)),
             notes,
             keys,
@@ -291,6 +326,7 @@ impl Run {
             };
         }
         match self.reason.as_deref() {
+            Some("no_progress") => "review_progress",
             Some("limit") => "resume_after_limit",
             Some("round_limit" | "call_limit") => "renew_budget",
             Some("context_limit" | "result_limit") => "increase_budget_or_compact",
@@ -314,6 +350,9 @@ impl Run {
             "callsUsed":self.used_calls,"callsRemaining":l.calls.saturating_sub(self.used_calls),"totalCalls":self.calls.iter().filter(|c|c.started_at_ms.is_some()).count(),
             "contextBytes":self.context_bytes,"contextRemaining":l.context.saturating_sub(self.context_bytes),
             "resultBytes":self.result_bytes,"resultRemaining":l.results.saturating_sub(self.result_bytes),"timeoutMs":l.millis});
+        v["budget"]["modelTimeoutMs"] = json!(l.model_millis.unwrap_or(l.millis));
+        v["budget"]["maxStagnantRounds"] = json!(l.stagnant);
+        v["budget"]["stagnantRounds"] = json!(self.progress.repetitions);
         if full {
             v["calls"] = json!(self.calls);
             for call in v["calls"].as_array_mut().unwrap() {
@@ -347,7 +386,13 @@ impl Run {
     fn stop(&mut self, code: &str) {
         for c in &mut self.calls {
             if c.state == State::Sent {
-                c.state = State::Unknown;
+                // A child has no external capabilities. A lost child reply can be
+                // requested again on explicit resume, never an unknown external write.
+                c.state = if c.delegate {
+                    State::Planned
+                } else {
+                    State::Unknown
+                };
                 c.error = Some(code.into())
             }
         }
@@ -377,6 +422,8 @@ impl Run {
                 reason,
                 "paused"
                     | "timeout"
+                    | "model_timeout"
+                    | "no_progress"
                     | "round_limit"
                     | "call_limit"
                     | "result_limit"
@@ -442,12 +489,7 @@ impl Run {
             input.insert(0, json!({"role":"user","content":selected}));
         }
         let mut body = json!({"model":self.selection.model,"instructions":self.instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
-        if let Some(level) = &self.selection.reasoning_effort {
-            body["reasoning"] = json!({"effort":level});
-        }
-        if !tools[0]["tools"].as_array().unwrap().is_empty() {
-            body["tools"] = tools.clone()
-        }
+        self.configure_request(&mut body, tools);
         self.context_bytes = body.to_string().len();
         if self.context_bytes > self.limits.context {
             return Err(Error::new("context_limit"));
@@ -460,7 +502,7 @@ fn failure(mut err: Error, r: &Run) -> Error {
     err.details = Some(Box::new(r.details()));
     if matches!(
         err.code,
-        "round_limit" | "call_limit" | "result_limit" | "context_limit"
+        "round_limit" | "call_limit" | "result_limit" | "context_limit" | "no_progress"
     ) {
         err.code = "budget"
     }
@@ -653,6 +695,8 @@ impl Engine {
             context: p.max_context_bytes.unwrap_or(l.context),
             results: p.max_tool_result_bytes.unwrap_or(l.results),
             millis: p.timeout_ms.unwrap_or(l.millis),
+            model_millis: p.model_timeout_ms.or(l.model_millis),
+            stagnant: p.max_stagnant_rounds.unwrap_or(l.stagnant),
             compact: p.compact.unwrap_or(l.compact),
         }
         .validated()?;
@@ -661,6 +705,9 @@ impl Engine {
     }
 
     fn checkpoint(&self, r: &mut Run, peer: &Peer<'_>) -> Result<()> {
+        if r.chat {
+            return Ok(());
+        }
         r.updated = timestamp();
         r.seq = peer.progress.borrow().seq;
         peer.progress.borrow_mut().view = r.view(true);
@@ -678,6 +725,7 @@ impl Engine {
         peer: &Peer<'_>,
         mode: Mode,
     ) -> Result<Value> {
+        r.chat = mode == Mode::Chat;
         let end = Instant::now() + Duration::from_millis(r.limits.millis);
         if let Some(s) = &identity {
             if s.trim().is_empty() || s.len() > 256 {
@@ -690,6 +738,15 @@ impl Engine {
                 return Err(Error::new("tool_identity_required"));
             }
             self.registry.include(&mut tools)?;
+        }
+        if tools.len() > 64 {
+            return Err(Error::new("budget"));
+        }
+        if r.ultra() {
+            if tools.iter().any(|t| t.name == modes::DELEGATE) {
+                return Err(Error::new("duplicate"));
+            }
+            tools.push(modes::delegate_tool());
         }
         // The order of host registrations (notably a .NET concurrent
         // dictionary) need not be stable across process restarts.
@@ -720,6 +777,7 @@ impl Engine {
             within(peer, end, self.registry.recheck())
                 .await
                 .map_err(|e| resume_error(e.code, &r))?;
+            r.progress.reset_segment();
             r.used_calls = 0;
             r.used_rounds = 0;
             r.status = "running".into();
@@ -755,7 +813,9 @@ impl Engine {
             loop {
                 boundary(peer, end)?;
                 if r.calls.iter().any(Entry::pending) {
-                    self.finish_batch(&mut r, &schemas, peer, end).await?;
+                    self.finish_batch(&mut r, &schemas, peer, end, provider)
+                        .await?;
+                    r.observe_progress()?;
                     peer.event("round.completed", json!({}))?;
                     continue;
                 }
@@ -769,7 +829,11 @@ impl Engine {
                 }
                 peer.event("round.started", json!({}))?;
                 peer.event("model.started", r.selection.annotate(json!({})))?;
-                let output = provider.respond(body, peer, end).await?;
+                let deadline = r.model_end(end);
+                let output = provider
+                    .respond(body, peer, deadline)
+                    .await
+                    .map_err(|e| modes::model_error(e, deadline, end))?;
                 peer.check()?;
                 let calls = batch(&output.items, &schemas, &mut seen)?;
                 let text = answer(&output.items);
@@ -799,7 +863,7 @@ impl Engine {
                 for item in output.items.into_iter().filter(replayable) {
                     if item["type"] == "function_call" {
                         let call = &calls[entries.len()];
-                        let mut entry = self.registry.describe_call(call)?;
+                        let mut entry = r.describe(&self.registry, call)?;
                         entry.input_index = r.input.len() + items.len();
                         entry.round = r.round;
                         // Never accept another use of a bound operation key, even
@@ -884,6 +948,7 @@ impl Engine {
         schemas: &BTreeMap<String, jsonschema::Validator>,
         peer: &Peer<'_>,
         end: Instant,
+        provider: &mut impl Provider,
     ) -> Result<()> {
         if r.used_rounds >= r.limits.rounds {
             return Err(Error::new("round_limit"));
@@ -895,20 +960,24 @@ impl Engine {
             let call = batch(std::slice::from_ref(item), schemas, &mut HashSet::new())?
                 .pop()
                 .ok_or(Error::new("tools_changed"))?;
-            let current = self.registry.describe_call(&call)?;
+            let current = r.describe(&self.registry, &call)?;
             if current.name != e.name
+                || current.delegate != e.delegate
                 || current.ask != e.ask
                 || current.operation_key != e.operation_key
                 || call.id != e.call_id
             {
                 return Err(Error::new("tools_changed"));
             }
-            self.registry.available(e)?;
+            if !e.delegate {
+                self.registry.available(e)?;
+            }
             pending.push((i, call));
         }
         if r.used_calls + pending.len() > r.limits.calls {
             return Err(Error::new("call_limit"));
         }
+        r.guard_progress(&pending)?;
         r.used_rounds += 1;
         let mut queue = pending.as_slice();
         while let Some((i, first)) = queue.first() {
@@ -916,10 +985,22 @@ impl Engine {
             if r.result_bytes > r.limits.results {
                 r.request(&json!([{"tools":[]}]))?;
             }
+            if r.calls[*i].delegate {
+                let count = if queue.get(1).is_some_and(|(j, _)| r.calls[*j].delegate) {
+                    2
+                } else {
+                    1
+                };
+                self.delegates(r, &queue[..count], peer, end, provider)
+                    .await?;
+                queue = &queue[count..];
+                continue;
+            }
             let a = &r.calls[*i];
             let paired = queue.get(1).is_some_and(|(j, _)| {
                 let b = &r.calls[*j];
-                (a.server == "local" || a.server != b.server)
+                !b.delegate
+                    && (a.server == "local" || a.server != b.server)
                     && self.registry.independent(a)
                     && self.registry.independent(b)
             });

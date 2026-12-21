@@ -8,7 +8,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.5.0","capabilities":{"agentRuns":true,"reasoningEffort":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.6.0","capabilities":{"agentRuns":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"mcp":true,"memory":true}}}
 ```
 
 ## SDK map
@@ -36,7 +36,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 No tool, token or URL appears in the session object. `state` is `signed-out`, `connected`, `signed-in-no-plan` or `reauth-required`. Optional `email` is private. Display any `warning`. An existing grant can be refreshed on use.
 
-Use object parameters. Commands without options accept `{}`. Both turn methods take nonempty `text` and optional `model`, `instructions` and `timeoutMs` (1–600000, default 120000). Python uses `timeout_ms`. Of the two turn methods, only `run` accepts `tools`. Resume also receives the current tool snapshot. Without a model, the first visible model is selected. There is one active request. Other commands return `busy` except for [active run controls](#agent-runs) and a queued sign-out, which also cancels the active operation. Never reuse IDs.
+Use object parameters. Commands without options accept `{}`. Both turn methods take nonempty `text` and optional `model`, `instructions` and `timeoutMs` (1–86400000, default 120000). Both also accept `modelTimeoutMs` to cap one model response within that deadline. Python uses `timeout_ms` and `model_timeout_ms`. Of the two turn methods, only `run` accepts `tools`. Resume also receives the current tool snapshot. Without a model, the first visible model is selected. There is one active request. Other commands return `busy` except for [active run controls](#agent-runs) and a queued sign-out, which also cancels the active operation. Never reuse IDs.
 
 ## Reasoning effort
 
@@ -60,7 +60,15 @@ The example names are illustrative. Keep the order returned by `listModels`. The
 | Unavailable explicit model | `model_unavailable` |
 | Level outside the model's list, including `auto` | `unsupported_reasoning_effort` |
 
-Use `reasoning_effort` in Python and `reasoningEffort` in Node and .NET. Omit the option for automatic mode. A follow-up `chat` without a level starts with provider defaults even when the previous turn used a level. With explicit effort the core adds `reasoning.effort` to the [Responses request](https://developers.openai.com/api/docs/guides/reasoning) on every round, including the final response. With no effort it leaves the request shape unchanged. A higher level may consume more time and plan allowance.
+Use `reasoning_effort` in Python and `reasoningEffort` in Node and .NET. Omit the option for automatic mode. A follow-up `chat` without a level starts with provider defaults even when the previous turn used a level. For ordinary explicit levels the core adds `reasoning.effort` to the [Responses request](https://developers.openai.com/api/docs/guides/reasoning) on every round, including the final response. With no effort it leaves the request shape unchanged. A higher level may consume more time and plan allowance.
+
+### Ultra
+
+Check `capabilities.ultra` and choose a model whose current `reasoningEfforts` includes `ultra`. The adapter exposes Ultra only if the catalog advertises both `ultra` and `max`. It excludes `persistent`. A request for an unavailable preset fails with `unsupported_reasoning_effort`. Local checkpoint storage (`persist`) remains independent of reasoning effort.
+
+Explicit Ultra uses `max` on the selected model and makes `local.agentport_delegate` available to the coordinator. AgentPort schedules these calls in the local core using the [supported tool interface](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations). Inference still goes to OpenAI. Each specialist receives its own task, which may contain context the coordinator included. The core attaches no host tools, MCP tools, prior history or private notes to that request. Specialists cannot delegate again. Only the coordinator can ask the host to act, subject to existing approvals. A registered tool with this reserved name fails with `duplicate` in an Ultra run.
+
+The model decides whether to delegate. Each specialist costs one additional generation request and one call from the same budget. At most two specialists run concurrently. Their results go back to the coordinator. The core streams coordinator text only. In addition to tool events, watch for `agent.started`, `agent.completed` and `agent.failed`. Explicit resume can retry a missing specialist answer and charge again. It cannot replay an unresolved host action.
 
 The core checks the current profile catalog before inference and again on resume. It returns stable errors in `error.data.code` and never retries a refused generation at a different effort. A failure to fetch the catalog is reported as a provider or connection error. `model.started`, `getRun` and `listRuns` include `reasoningEffort` only for explicit choices. They expose no private reasoning. An older checkpoint has no selected effort. If access changes while paused, restore access before resuming or start a new task. Resume rejects overrides of both fields and cannot execute pending tools after a failed access check.
 
@@ -152,13 +160,17 @@ Run and resume return a string. SDKs snapshot registered tools for each request.
 
 | Wire field | Python | Default | Inclusive range |
 | --- | --- | ---: | --- |
-| `maxToolRounds` | `max_tool_rounds` | 3 | 1–20 |
-| `maxToolCalls` | `max_tool_calls` | 16 | 1–64 |
-| `timeoutMs` | `timeout_ms` | 120000 | 1–600000 |
+| `maxToolRounds` | `max_tool_rounds` | 3 | 1–512 |
+| `maxToolCalls` | `max_tool_calls` | 16 | 1–512 |
+| `timeoutMs` | `timeout_ms` | 120000 | 1–86400000 |
+| `modelTimeoutMs` | `model_timeout_ms` | Remaining segment time | 1–86400000 |
+| `maxStagnantRounds` | `max_stagnant_rounds` | 3 | 0–512 |
 | `maxContextBytes` | `max_context_bytes` | 8388608 | 1–8388608 |
 | `maxToolResultBytes` | `max_tool_result_bytes` | 1048576 | 1–1048576 |
 
-Time, rounds and calls are per segment. Context covers the entire serialized model body including schemas, instructions and selected notes. The result budget covers aggregate encoded outputs in the selected projection. Each model stream remains bounded at 8 MiB. `chat` only accepts the existing timeout among these options.
+Time, rounds and calls are per segment. Context covers the entire serialized model body including schemas, instructions and selected notes. The result budget covers aggregate encoded outputs in the selected projection. Each model stream remains bounded at 8 MiB. `chat` accepts the two timeout options. Check `capabilities.longRuns` for extended budgets, per-request timeouts and loop detection. The earlier limits were 20 rounds, 64 calls and 600000 ms. The smaller of the remaining segment time and `modelTimeoutMs` applies to each coordinator or specialist request. These settings do not extend individual MCP transport limits.
+
+The budget reports `modelTimeoutMs`, `maxStagnantRounds` and `stagnantRounds`. The counter tracks consecutive batches with identical tool names, arguments and results, ignoring provider call IDs and order. The coordinator can still answer or change actions. At the threshold the core pauses before dispatching the same actions again. Zero disables this safeguard. An explicit resume resets the counter.
 
 `getRun` returns `runId`, `model`, optional `reasoningEffort`, `status`, `round`, `persist`, `reason`, `resumable`, `recovery`, `startedAtMs`, `updatedAtMs`, `budget`, `calls` and `answer`. `listRuns` returns summaries without calls or answers. Deletion returns null. A call records `callId`, qualified `name`, `server`, `round`, `ask`, `hints`, `state`, timestamps, optional error and `resolved`. The states are `planned`, `awaiting_approval`, `approved`, `sent`, `completed`, `failed`, `denied` and `unknown`. An unknown entry can include its sensitive `operationKey`. Resolution returns the updated state. The original task, raw arguments and full transcript stay private to the core.
 
@@ -183,6 +195,8 @@ Read `error.data.code` and the more specific `reason`, `resumable`, `recovery` a
 | --- | --- |
 | `round_limit`, `call_limit` | Existing `budget` code. Authorize a fresh segment with enough capacity for the pending batch. |
 | `context_limit`, `result_limit` | Existing `budget` code. Raise the allowance or enable duplicate compaction when possible. |
+| `no_progress` | `budget` with `review_progress`. Review repeated results before resuming the pending batch. |
+| `model_timeout` | One model request hit its own limit. Inspect the run and adjust `modelTimeoutMs` on explicit resume if needed. |
 | `paused`, `timeout`, `temporary` | Review the journal and resume explicitly when eligible. |
 | `limit` | Provider allowance exhausted. Wait and explicitly release the generation pause. |
 | `connection_lost`, `tool_unavailable` | Check account and target. Reconfigure broken transports, then recheck eligibility. |

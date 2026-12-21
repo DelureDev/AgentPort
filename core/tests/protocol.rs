@@ -89,6 +89,9 @@ fn agent_progress_is_negotiated_and_profiles_are_exclusive() {
     let init = p.call("initialize", args.clone());
     assert_eq!(init["result"]["capabilities"]["agentRuns"], true);
     assert_eq!(init["result"]["capabilities"]["reasoningEffort"], true);
+    for cap in ["longRuns", "ultra"] {
+        assert_eq!(init["result"]["capabilities"][cap], true);
+    }
     for method in ["run", "chat"] {
         assert_eq!(
             p.call(method, json!({"text":"test","reasoningEffort":"high"}))["error"]["data"]["code"],
