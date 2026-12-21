@@ -125,13 +125,13 @@ public sealed class AgentPortClient : IAsyncDisposable
         if (method is "chat" or "run" && parameters?.ContainsKey("reasoningEffort") == true)
         {
             if (parameters["model"] is not JsonValue modelValue || !modelValue.TryGetValue<string>(out _)) throw new AgentPortException("invalid_params");
-            if (!reasoningEffortSupported || parameters["reasoningEffort"]?.GetValue<string>() is "ultra" or "persistent" && capabilities[parameters["reasoningEffort"]!.GetValue<string>()]?.ToJsonString() != "true") throw new AgentPortException("unsupported_reasoning_effort");
+            if (!reasoningEffortSupported || parameters["reasoningEffort"]?.GetValue<string>() == "persistent" || parameters["reasoningEffort"]?.GetValue<string>() == "ultra" && capabilities["ultra"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_reasoning_effort");
         }
         if (method is "chat" or "run" or "resumeRun")
         {
             foreach (var (key, low, high) in new[] { ("timeoutMs", 1, 86400000), ("modelTimeoutMs", 1, 86400000), ("maxToolRounds", 1, 512), ("maxToolCalls", 1, 512), ("maxStagnantRounds", 0, 512) })
                 if (parameters?[key] is JsonNode value && (value.GetValue<int>() < low || value.GetValue<int>() > high)) throw new AgentPortException("invalid_params");
-            if (capabilities["longRuns"]?.ToJsonString() != "true" && (parameters!.ContainsKey("renewDeadline") || parameters.ContainsKey("modelTimeoutMs") || parameters.ContainsKey("maxStagnantRounds") || parameters["timeoutMs"]?.GetValue<int>() > 600000 || parameters["maxToolRounds"]?.GetValue<int>() > 20 || parameters["maxToolCalls"]?.GetValue<int>() > 64)) throw new AgentPortException("unsupported");
+            if (capabilities["longRuns"]?.ToJsonString() != "true" && (parameters!.ContainsKey("modelTimeoutMs") || parameters.ContainsKey("maxStagnantRounds") || parameters["timeoutMs"]?.GetValue<int>() > 600000 || parameters["maxToolRounds"]?.GetValue<int>() > 20 || parameters["maxToolCalls"]?.GetValue<int>() > 64)) throw new AgentPortException("unsupported");
         }
         var id = Interlocked.Increment(ref nextId);
         var source = new Pending();
@@ -293,12 +293,11 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> DeleteRunAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("deleteRun", new() { ["runId"] = runId }, cancellationToken);
     public Task<JsonNode?> ResolveRunAsync(string runId, string callId, JsonNode? result, CancellationToken cancellationToken = default) => RequestAsync("resolveRun", new() { ["runId"] = runId, ["callId"] = callId, ["result"] = result?.DeepClone() }, cancellationToken);
     public Task<string> ResumeAsync(string runId, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, int? timeoutMs, bool? compact, string? toolIdentity, CancellationToken cancellationToken)
-        => ResumeAsync(runId, maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, timeoutMs, compact, toolIdentity, cancellationToken, null, null, null);
-    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool? compact = null, string? toolIdentity = null, CancellationToken cancellationToken = default, int? modelTimeoutMs = null, int? maxStagnantRounds = null, bool? renewDeadline = null)
+        => ResumeAsync(runId, maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, timeoutMs, compact, toolIdentity, cancellationToken, null, null);
+    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool? compact = null, string? toolIdentity = null, CancellationToken cancellationToken = default, int? modelTimeoutMs = null, int? maxStagnantRounds = null)
     {
         var p = AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact, toolIdentity);
         BudgetOptions(p, modelTimeoutMs, maxStagnantRounds);
-        if (renewDeadline != null) p["renewDeadline"] = renewDeadline;
         p["runId"] = runId; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
         return (await RequestAsync("resumeRun", p, cancellationToken).ConfigureAwait(false))!.GetValue<string>();
     }

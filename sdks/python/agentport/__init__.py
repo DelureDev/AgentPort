@@ -89,13 +89,13 @@ class AgentPort:
         if method in ('chat', 'run') and params and 'reasoningEffort' in params:
             if not isinstance(params['reasoningEffort'], str) or not isinstance(params.get('model'), str):
                 raise AgentPortError('invalid_params')
-            if not self._reasoning_effort_supported or params['reasoningEffort'] in ('ultra', 'persistent') and self._capabilities.get(params['reasoningEffort']) is not True:
+            if not self._reasoning_effort_supported or params['reasoningEffort'] == 'persistent' or params['reasoningEffort'] == 'ultra' and self._capabilities.get('ultra') is not True:
                 raise AgentPortError('unsupported_reasoning_effort')
         if method in ('chat', 'run', 'resumeRun'):
             for key, low, high in [('timeoutMs', 1, 86400000), ('modelTimeoutMs', 1, 86400000), ('maxToolRounds', 1, 512), ('maxToolCalls', 1, 512), ('maxStagnantRounds', 0, 512)]:
                 if key in params and (type(params[key]) is not int or not low <= params[key] <= high):
                     raise AgentPortError('invalid_params')
-            if self._capabilities.get('longRuns') is not True and (any(k in params for k in ('modelTimeoutMs', 'maxStagnantRounds', 'renewDeadline')) or params.get('timeoutMs', 0) > 600000 or params.get('maxToolRounds', 0) > 20 or params.get('maxToolCalls', 0) > 64):
+            if self._capabilities.get('longRuns') is not True and (any(k in params for k in ('modelTimeoutMs', 'maxStagnantRounds')) or params.get('timeoutMs', 0) > 600000 or params.get('maxToolRounds', 0) > 20 or params.get('maxToolCalls', 0) > 64):
                 raise AgentPortError('unsupported')
         self._next_id += 1
         request_id = self._next_id
@@ -307,13 +307,10 @@ class AgentPort:
         return await self._request('resolveRun', {'runId': run_id, 'callId': call_id, 'result': result})
     async def resume(self, run_id, *, max_tool_rounds=None, max_tool_calls=None,
                      max_context_bytes=None, max_tool_result_bytes=None, timeout_ms=None,
-                     compact=None, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None, renew_deadline=None):
+                     compact=None, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None):
         params = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, compact, tool_identity)
         if model_timeout_ms is not None: params['modelTimeoutMs'] = model_timeout_ms
         if max_stagnant_rounds is not None: params['maxStagnantRounds'] = max_stagnant_rounds
-        if renew_deadline is not None:
-            if type(renew_deadline) is not bool: raise AgentPortError('invalid_params')
-            params['renewDeadline'] = renew_deadline
         params['runId'] = run_id
         if timeout_ms is not None: params['timeoutMs'] = timeout_ms
         tools = dict(self._tools)

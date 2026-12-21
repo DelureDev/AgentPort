@@ -163,12 +163,20 @@ test('an event callback can await another agent request without waiting on itsel
 test('long run budgets and legacy rejection', async () => {
   const client = new AgentPort('Test'); const legacy = new AgentPort('Test', { profile: 'legacy' });
   try {
-    for (const reasoningEffort of ['ultra', 'persistent']) {
+    for (const reasoningEffort of ['ultra']) {
       const p = JSON.parse(await client.run('effort-echo', { model: 'fake', reasoningEffort, timeoutMs: 86400000, modelTimeoutMs: 86400000, maxToolRounds: 512, maxToolCalls: 512, maxStagnantRounds: 0 }));
       assert.equal(p.maxStagnantRounds, 0); assert.equal(p.reasoningEffort, reasoningEffort);
     }
     for (const options of [{ timeoutMs: 86400001 }, { modelTimeoutMs: 0 }, { maxToolCalls: 513 }, { maxStagnantRounds: -1 }]) await assert.rejects(client.run('effort-echo', options), { code: 'invalid_params' });
     for (const options of [{ modelTimeoutMs: 1 }, { maxStagnantRounds: 0 }, { timeoutMs: 86400000 }, { maxToolRounds: 512 }]) await assert.rejects(legacy.run('effort-echo', options), { code: 'unsupported' });
-    await assert.rejects(legacy.resume('r1', { renewDeadline: true }), { code: 'unsupported' });
   } finally { await client.close(); await legacy.close(); }
+});
+
+test('Persistent is deferred and rejected before dispatch', async () => {
+  for (const profile of ['default', 'legacy']) {
+    const client = new AgentPort('Test', { profile });
+    try {
+      for (const method of ['chat', 'run']) await assert.rejects(client[method]('effort-echo', { model: 'fake', reasoningEffort: 'persistent' }), { code: 'unsupported_reasoning_effort' });
+    } finally { await client.close(); }
+  }
 });

@@ -183,11 +183,10 @@ segment budget. Run/resume accept `maxStagnantRounds` (0..512, default 3;
 0 disables), and tool rounds/calls up to 512. Python uses snake_case.
 
 Higher usage is opt-in: select an explicit model and `reasoningEffort: "ultra"`
-or `"persistent"` (Python `reasoning_effort`; .NET named `reasoningEffort`).
-Ultra delegation and Persistent extended reasoning require provider support.
-These efforts and long-run budgets require the corresponding core capability;
+(Python `reasoning_effort`; .NET named `reasoningEffort`).
+Ultra delegation requires provider support. Persistent reasoning is deferred and
+explicit `persistent` requests are rejected locally.
+Ultra and long-run budgets require the corresponding core capability;
 older cores are rejected locally without silently downgrading effort.
 Use protected checkpoints with `persist: true` and a stable `toolIdentity` when
-using inline tools. Resume retains the original model and effort. Only an explicit
-resume `renewDeadline: true` (Python `renew_deadline=True`) authorizes one new
-24-hour window for an expired Persistent run; otherwise omit it.
+using inline tools. Resume retains the original model and effort.

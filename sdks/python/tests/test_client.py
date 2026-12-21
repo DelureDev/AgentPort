@@ -8,7 +8,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self): await self.client.close()
     async def test_long_runs(self):
         import json
-        for effort in ('ultra', 'persistent'):
+        for effort in ('ultra',):
             value = json.loads(await self.client.run('effort-echo', model='fake', reasoning_effort=effort, timeout_ms=86400000, model_timeout_ms=86400000, max_tool_rounds=512, max_tool_calls=512, max_stagnant_rounds=0))
             self.assertEqual(value['reasoningEffort'], effort)
             self.assertEqual(value['maxStagnantRounds'], 0)
@@ -23,8 +23,16 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         try:
             for options in ({'model_timeout_ms': 1}, {'max_stagnant_rounds': 3}, {'timeout_ms': 86400000}, {'max_tool_rounds': 512}):
                 with self.assertRaisesRegex(AgentPortError, '^unsupported$'): await legacy.run('effort-echo', **options)
-            with self.assertRaisesRegex(AgentPortError, '^unsupported$'): await legacy.resume('r1', renew_deadline=True)
         finally: await legacy.close()
+
+    async def test_persistent_deferred(self):
+        for profile in ('default', 'legacy'):
+            client = AgentPort('Test', profile=profile, _command=self.client._command)
+            try:
+                for method in (client.chat, client.run):
+                    with self.assertRaisesRegex(AgentPortError, '^unsupported_reasoning_effort$'):
+                        await method('effort-echo', model='fake', reasoning_effort='persistent')
+            finally: await client.close()
 
     async def test_reasoning_effort(self):
         import json

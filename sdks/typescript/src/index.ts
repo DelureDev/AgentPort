@@ -13,7 +13,7 @@ export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveH
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
 export interface ConversationOptions { memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number; modelTimeoutMs?: number }
 export interface RunOptions extends ConversationOptions { maxStagnantRounds?: number; maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
-export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist'> & { renewDeadline?: boolean };
+export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist'>;
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
@@ -165,14 +165,14 @@ export class AgentPort {
     options.signal?.throwIfAborted();
     if ((method === 'chat' || method === 'run') && params.reasoningEffort !== undefined) {
       if (typeof params.reasoningEffort !== 'string' || typeof params.model !== 'string') throw new AgentPortError('invalid_params');
-      if (!this.reasoningEffortSupported || ['ultra', 'persistent'].includes(params.reasoningEffort) && this.capabilities[params.reasoningEffort] !== true) throw new AgentPortError('unsupported_reasoning_effort');
+      if (!this.reasoningEffortSupported || params.reasoningEffort === 'persistent' || params.reasoningEffort === 'ultra' && this.capabilities.ultra !== true) throw new AgentPortError('unsupported_reasoning_effort');
     }
     if (['chat', 'run', 'resumeRun'].includes(method)) {
       for (const [key, low, high] of [['timeoutMs', 1, 86400000], ['modelTimeoutMs', 1, 86400000], ['maxToolRounds', 1, 512], ['maxToolCalls', 1, 512], ['maxStagnantRounds', 0, 512]] as const) {
         const value = params[key];
         if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < low || value > high)) throw new AgentPortError('invalid_params');
       }
-      if (this.capabilities.longRuns !== true && (params.renewDeadline !== undefined || params.modelTimeoutMs !== undefined || params.maxStagnantRounds !== undefined || Number(params.timeoutMs ?? 0) > 600000 || Number(params.maxToolRounds ?? 0) > 20 || Number(params.maxToolCalls ?? 0) > 64)) throw new AgentPortError('unsupported');
+      if (this.capabilities.longRuns !== true && (params.modelTimeoutMs !== undefined || params.maxStagnantRounds !== undefined || Number(params.timeoutMs ?? 0) > 600000 || Number(params.maxToolRounds ?? 0) > 20 || Number(params.maxToolCalls ?? 0) > 64)) throw new AgentPortError('unsupported');
     }
     const id = ++this.nextId;
     let abort: (() => void) | undefined;
@@ -252,10 +252,6 @@ export class AgentPort {
     if ('model' in options || 'reasoningEffort' in options) return Promise.reject(new AgentPortError('invalid_params'));
     const params: JsonObject = { runId };
     for (const key of ['modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
-    if (options.renewDeadline !== undefined) {
-      if (typeof options.renewDeadline !== 'boolean') return Promise.reject(new AgentPortError('invalid_params'));
-      params.renewDeadline = options.renewDeadline;
-    }
     const snapshot = new Map(this.tools);
     params.tools = [...snapshot.values()].map(tool => tool.schema);
     return this.request('resumeRun', params, options, true, snapshot);
