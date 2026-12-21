@@ -90,6 +90,12 @@ Use the full name `server.tool` for MCP and `local.handler` for host handlers. A
 
 The current client supports the [MCP tools subset](MCP-TRANSPORT.md). Limits include 16 servers, 64 tools, 256 policy entries, 30 seconds for configuration and 120 seconds for direct calls. There is no automatic call retry. A timeout or disconnect can leave the outcome unknown. Check the target service before retrying. Reconfigure first after an interrupted exchange.
 
+## Agent call policies
+
+The local build exposes available boolean `annotations` on catalog entries. `readOnlyHint`, `destructiveHint` and `idempotentHint` describe the server's claims. They cannot grant permission or prove that retry is safe. Configure `operationKeys` to map a qualified tool name to its existing top-level string key argument. Use [external receipt verification](AGENT-RUNS.md#reconcile-a-missing-result) on ambiguous outcomes. Direct `callTool` remains outside the agent journal.
+
+By default, the core dispatches one call at a time. `parallelTools` is a list of qualified tools the host has verified are independent reads. The core can pair adjacent eligible calls in the same round, after both pass authorization. Local callbacks must be concurrency-safe. Remote calls require separate server connections, `readOnlyHint: true` and no positive destructive hint. Key-bound actions never qualify. Review independence even across two aliases that might point at the same underlying resource. Clients must associate replies by call ID.
+
 ## Save a note and choose when to use it
 
 Notes are off by default. Enable them in the complete configuration. They are scoped to one app and profile and share the encrypted local record and OS-protected key used for sessions. A note write fails if protected storage is unavailable. Neither the model nor an MCP server has a built-in method to browse, save or delete notes.

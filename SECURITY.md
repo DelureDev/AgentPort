@@ -31,6 +31,14 @@ The core owns OAuth credentials. SDK methods never return a verifier, callback U
 
 See the [authentication implementation notes](docs/AUTH.md) and [host responsibilities](docs/INTEGRATION.md).
 
+## Agent checkpoints in local builds
+
+Persistent runs require explicit opt-in and an available profile key. The core authenticates each snapshot with AES-256-GCM and binds it to the installation, account and task ID. Data lives below `AgentPort/oauth/<profile digest>/runs/`. The process holds the profile lock during all operations. Snapshots can contain prompts, instructions, tool arguments, opaque provider state, results, approvals, operation IDs and answers. Treat every export, approval and recovery screen as sensitive. Progress excludes raw tool payloads, though public model text may repeat them.
+
+The [retention policy](docs/AGENT-RUNS.md#context-storage-and-cleanup) keeps uncertain operations until explicit cleanup. Closing or signing out does not delete durable checkpoints. Delete them separately before sign-out if needed. A malicious local process, filesystem rollback or compromised host remains outside this boundary.
+
+Never resume automatically after a timeout, lost response or process failure. A sent operation may have committed even if the caller sees an error. Reconcile against a trusted external status source and verify the exact target and operation before supplying a host-attested result. Never expose `resolveRun` to model-controlled tools. Revalidate external tenant and handler identity on restore. Changing a file behind a stable path can redirect an action without changing its advertised schema. See [recovery guidance](docs/AGENT-RUNS.md#reconcile-a-missing-result).
+
 ## MCP server trust
 
 The MCP client is disabled until configured. Trust the server, its administrator, executable, dependencies, configuration and update path **before** discovery. Never let a model, tool result, webview or untrusted project specify commands, arguments, URLs, credential names or policy. Prefer a separate low-privilege OS account or sandbox when using third-party programs.

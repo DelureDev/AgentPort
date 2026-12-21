@@ -126,6 +126,14 @@ See [Node](../sdks/typescript/README.md) and [.NET](../sdks/dotnet/README.md) fo
 
 Follow the [MCP and memory guide](MCP.md) for a runnable example, permission defaults, remote connections, note deletion and failure handling. The full runtime supports both features. They stay inactive until you configure them. A direct tool call needs no ChatGPT session. A model-assisted `run` needs the usual connected plan and can send tool metadata and results to OpenAI.
 
+## Upgrade from 0.3.1
+
+The [agent APIs](AGENT-RUNS.md) are in source only. Build and install the matching native and language packages together in an isolated environment. The local build retains the 0.3.1 package version. Avoid substituting cached public artifacts or mixing this build with the signed release. A raw protocol client can detect `capabilities.agentRuns` and opt into notifications with `agentEvents: true`.
+
+Existing `run` calls still return text, start a separate task, default to 3 tool rounds and 16 calls, and do not write checkpoints unless requested. `on_text`, current approval policies and `resumeAfterLimit` remain supported. Old callers that check `budget` can additionally inspect `reason`. A long run from the experimental Python patch can keep its three keyword arguments. Discard the patch when building this source. Existing chat and note records need no conversion. A prior uncheckpointed task cannot be recovered.
+
+Add a progress callback and capture `runId` before enabling persistence. Make retention visible to the user. Recreate the same approved configuration before resuming. Assign `toolIdentity` for persistent local handlers. Use `getRun` after interruption and avoid wrapping model or tool calls in a general retry loop. See [SDK method names and wire fields](PROTOCOL.md#agent-runs).
+
 ## Upgrade from 0.2
 
 The existing SDK imports and protocol version remain valid. Pick a platform-specific npm tarball or replace your `AgentPort` package reference with `AgentPort.<RID>`. Keep the `AgentPort` C# namespace. Each deployment should include exactly one matching runtime. Existing encrypted profiles open with an empty set of notes. Do not mix different core versions on one profile. Older cores can discard notes when rewriting the record.

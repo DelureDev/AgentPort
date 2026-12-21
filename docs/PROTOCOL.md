@@ -36,7 +36,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 No tool, token or URL appears in the session object. `state` is `signed-out`, `connected`, `signed-in-no-plan` or `reauth-required`. Optional `email` is private. Display any `warning`. An existing grant can be refreshed on use.
 
-Use object parameters. Commands without options accept `{}`. Both turn methods take nonempty `text` and optional `model`, `instructions` and `timeoutMs` (1–600000, default 120000). Python uses `timeout_ms`. Only `run` accepts `tools`. Without a model, the first visible model is selected. There is one active request. Other commands return `busy` except for a queued sign-out, which also cancels the active operation. Never reuse IDs.
+Use object parameters. Commands without options accept `{}`. Both turn methods take nonempty `text` and optional `model`, `instructions` and `timeoutMs` (1–600000, default 120000). Python uses `timeout_ms`. Of the two turn methods, only `run` accepts `tools`. Resume also receives the current tool snapshot. Without a model, the first visible model is selected. There is one active request. Other commands return `busy` except for [active run controls](#agent-runs) and a queued sign-out, which also cancels the active operation. Never reuse IDs.
 
 ## Streaming and cancellation
 
@@ -63,7 +63,7 @@ A tool definition contains `name`, `description` and a strict object `parameters
 
 A reverse request uses an opaque string ID. Echo it exactly in either a result or an error. For a failed or declined handler send `{"jsonrpc":"2.0","id":"tool-b4b2","error":{"code":-32000,"message":"tool_failed"}}`. Never include a stack trace or the original exception. Protect against prompt injection inside the application by validating authorization, intended resources and user consent independently.
 
-The core allows 64 definitions, 64 KiB per schema, 4096 bytes per description, 512000 bytes per argument string, four model rounds, 16 unique calls and 1 MiB of cumulative tool results. The final round must complete without further calls. Model request bodies, chat context and individual streams have size limits. Start a new conversation if the history reaches its budget.
+The core allows 64 definitions, 64 KiB per schema, 4096 bytes per description and 512000 bytes per argument string. The defaults are four model rounds, 16 unique calls and 1 MiB of cumulative tool results. The final round must complete without further calls. Local builds support [per-run limits](#agent-runs). Model request bodies, chat context and individual streams have size limits. Start a new conversation if the history reaches its budget.
 
 ## MCP tools and approvals
 
@@ -82,7 +82,7 @@ The example omits discovery replies. Each catalog entry contains `server`, `tool
 
 MCP schemas use JSON Schema 2020-12 by default and accept an explicit Draft 7 declaration. Optional properties are allowed. The local validator closes object schemas, rejects explicit open objects and blocks references and unsupported dialect declarations. Registered host functions retain strict Draft 7 validation. A task can advertise up to 64 definitions.
 
-A reverse `approve` can occur during `callTool` or `run`, including for a `local.name` policy. Only reply `true` for the specific active request and exact action approved by the user. Other values deny. Denied policies are excluded from model definitions. A successful direct call returns the complete MCP result object.
+A reverse `approve` can occur during `callTool`, `run` or `resumeRun`, including for a `local.name` policy. Only reply `true` for the specific active request and exact action approved by the user. Other values deny. Denied policies are excluded from model definitions. A successful direct call returns the complete MCP result object.
 
 ## Profile notes
 
@@ -105,3 +105,67 @@ Standard JSON-RPC error numbers cover parsing, invalid requests, missing methods
 ```
 
 See the [troubleshooting table](FAQ.md#troubleshooting) and [authentication design](AUTH.md).
+
+## Agent runs
+
+This extension is in the local source build. Send `agentEvents: true` in `initialize.params` to receive `event` notifications. Check `result.capabilities.agentRuns` before using new methods. The core stays on protocol 1 and suppresses these notifications for older clients. See the [run and recovery guide](AGENT-RUNS.md) for safety requirements.
+
+| Wire method | Python | Node | .NET | Parameters |
+| --- | --- | --- | --- | --- |
+| `run` | `run` | `run` | `RunAsync` | Existing fields plus optional budgets, `persist`, `compact` and `toolIdentity` |
+| `pauseRun` | `pause` | `pause` | `PauseAsync` | `runId` |
+| `resumeRun` | `resume` | `resume` | `ResumeAsync` | `runId`, current `tools`, optional budgets, `compact` and same `toolIdentity` |
+| `cancelRun` | `cancel` | `cancel` | `CancelAsync` | `runId` |
+| `getRun` | `get_run` | `getRun` | `GetRunAsync` | `runId` |
+| `listRuns` | `list_runs` | `listRuns` | `ListRunsAsync` | Empty object |
+| `deleteRun` | `delete_run` | `deleteRun` | `DeleteRunAsync` | `runId` |
+| `resolveRun` | `resolve_run` | `resolveRun` | `ResolveRunAsync` | `runId`, `callId` and host-verified non-null JSON `result` |
+| `event` | `on_event` | `onEvent` | `OnEvent` | Notification, no reply |
+
+Run and resume return a string. SDKs snapshot registered tools for each request. Resume never accepts new text, model, instructions, memory keys or persistence mode. Tools require their original definitions and effective permissions. `toolIdentity` is an optional nonempty host version or target identifier up to 256 bytes. Persistent inline tools require it. `persist` and `compact` are booleans, initially false. The core rejects unknown options and enforces integer limits before dispatch.
+
+| Wire field | Python | Default | Inclusive range |
+| --- | --- | ---: | --- |
+| `maxToolRounds` | `max_tool_rounds` | 3 | 1–20 |
+| `maxToolCalls` | `max_tool_calls` | 16 | 1–64 |
+| `timeoutMs` | `timeout_ms` | 120000 | 1–600000 |
+| `maxContextBytes` | `max_context_bytes` | 8388608 | 1–8388608 |
+| `maxToolResultBytes` | `max_tool_result_bytes` | 1048576 | 1–1048576 |
+
+Time, rounds and calls are per segment. Context covers the entire serialized model body including schemas, instructions and selected notes. The result budget covers aggregate encoded outputs in the selected projection. Each model stream remains bounded at 8 MiB. `chat` only accepts the existing timeout among these options.
+
+`getRun` returns `runId`, `model`, `status`, `round`, `persist`, `reason`, `resumable`, `recovery`, `startedAtMs`, `updatedAtMs`, `budget`, `calls` and `answer`. `listRuns` returns summaries without calls or answers. Deletion returns null. A call records `callId`, qualified `name`, `server`, `round`, `ask`, `hints`, `state`, timestamps, optional error and `resolved`. The states are `planned`, `awaiting_approval`, `approved`, `sent`, `completed`, `failed`, `denied` and `unknown`. An unknown entry can include its sensitive `operationKey`. Resolution returns the updated state. The original task, raw arguments and full transcript stay private to the core.
+
+During execution only matching `getRun`, `pauseRun` and `cancelRun` control requests and queued sign-out can interrupt normal serialization. Use a fresh numeric request ID per control. Active control replies acknowledge `pausing` or `cancelling`. The original request reports the actual outcome. Cancelling an idle paused task returns its updated state. The existing `cancel` notification still addresses the numeric request ID. The OS profile lock excludes a second core across all runs in that profile.
+
+### Event stream
+
+```json
+{"jsonrpc":"2.0","method":"event","params":{"requestId":8,"runId":"b27ec8bd-9aff-4209-9364-322d52fb7fa5","seq":7,"type":"tool.started","round":1,"server":"stock","name":"stock.lookup","callId":"call_a","description":"stock.lookup","state":"sent","status":"running","startedAtMs":1700000000000,"timestampMs":1700000000100,"toolStartedAtMs":1700000000100,"durationMs":0,"budget":{"roundsUsed":1,"roundsRemaining":2,"callsUsed":1,"callsRemaining":15,"totalCalls":1,"contextBytes":987,"contextRemaining":8387621,"resultBytes":0,"resultRemaining":1048576,"timeoutMs":120000}}}
+```
+
+- A segment begins with `run.started` or `run.resumed`. A model request emits `round.started`, `model.started` and zero or more `model.text_delta` events with `delta`. The existing `text` notification remains independent.
+- `tool.requested` follows full batch validation. `tool.approval_required` precedes a reverse approval. `tool.approved` includes policy grants. `tool.denied` ends a refused action. `tool.started` marks a committed dispatch intent, without proving delivery. `tool.completed` and `tool.failed` describe observed outcomes. `round.completed` closes a finished round.
+- A segment ends with `run.completed`, `run.cancelled`, `run.paused` or `run.failed`. Check the structured `error` and call states. Admission failures before a segment starts can return only an RPC error. A broken pipe can prevent delivery.
+- `runId` is a UUID spanning segments. `requestId` changes on resume. `seq` increases per task. Gaps are possible after a crash. There is no event replay. Use `getRun` to rebuild current state. Round zero precedes the first model request. Times are Unix milliseconds. Duration measures elapsed wall time from task start, or from dispatch for started tool entries. The budget reports the last model body, raw result bytes, per-segment usage and total dispatch attempts. Compaction may reduce the transmitted result size below the raw count.
+
+### Programmatic recovery
+
+Read `error.data.code` and the more specific `reason`, `resumable`, `recovery` and `runId`. HTTP errors may carry a numeric `status`. Python and Node expose `error.data`. C# exposes `ErrorData`. Query the journal after any ambiguous failure. Only `paused` with `resumable: true` is eligible for resume. The other statuses are `running`, `completed`, `failed`, `cancelled` and `needs_resolution`.
+
+| Reason or admission code | Typical next action |
+| --- | --- |
+| `round_limit`, `call_limit` | Existing `budget` code. Authorize a fresh segment with enough capacity for the pending batch. |
+| `context_limit`, `result_limit` | Existing `budget` code. Raise the allowance or enable duplicate compaction when possible. |
+| `paused`, `timeout`, `temporary` | Review the journal and resume explicitly when eligible. |
+| `limit` | Provider allowance exhausted. Wait and explicitly release the generation pause. |
+| `connection_lost`, `tool_unavailable` | Check account and target. Reconfigure broken transports, then recheck eligibility. |
+| `cancelled` | Terminal. Inspect any unresolved effects. |
+| `outcome_unknown`, `verify_operation` recovery | Block generation. Verify the destination and reconcile each unknown call. |
+| `tools_changed`, `memory_changed`, `memory_missing` | Restore trusted original bindings or leave stopped. A rejected resume preserves the previous checkpoint. |
+| `context_unavailable`, `history_limit`, `duplicate_operation` | Review prior changes. Exact replay is unavailable or unsafe. |
+| `profile_locked`, `busy` | Use the owning client or wait for release. |
+| `run_history_full`, `run_expired`, `run_not_found` | Review retention and application/profile selection. |
+| `run_storage_unavailable`, `run_storage` | Check protected storage and inspect the last readable checkpoint. Never infer that a failed save prevented a remote change. |
+
+`configure` also accepts `parallelTools` and `operationKeys`. See [policy and concurrency](MCP.md#agent-call-policies).
