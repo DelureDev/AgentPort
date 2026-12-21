@@ -1,11 +1,11 @@
-"""AgentPort 0.4.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.5.0: local, asynchronous desktop AI client."""
 import asyncio
 import inspect
 from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.4.0'
+__version__ = '0.5.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):

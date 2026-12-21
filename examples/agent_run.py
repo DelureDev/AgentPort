@@ -1,4 +1,4 @@
-"""Interactive agent tech demo. Requires a locally installed prerelease SDK/core."""
+"""Interactive agent tech demo. Requires the AgentPort 0.5.0 SDK and its bundled core."""
 import argparse
 import asyncio
 import json
@@ -24,7 +24,7 @@ def show(value):
                 "tool.denied": "-", "tool.approval_required": "?"}.get(kind, " ")
         budget = value.get("budget", {})
         # Never interpolate untrusted provider call IDs directly into a terminal.
-        details = json.dumps({k: value[k] for k in ("name", "callId", "error") if k in value})
+        details = json.dumps({k: value[k] for k in ("name", "callId", "error", "model", "reasoningEffort") if k in value})
         print(f"{mark} {value['seq']:>4}   round {value.get('round', '-'):>2}   {kind:<24} "
               f"{budget.get('callsRemaining', 0):>2} calls left   {details}", flush=True)
         if kind in ("run.started", "run.resumed"):
@@ -75,7 +75,7 @@ class Demo:
         # Render only observed progress, never model reasoning or tool payloads.
         self.output({k: event[k] for k in (
             "runId", "seq", "type", "round", "callId", "server", "name",
-            "description", "timestampMs", "durationMs", "status", "budget", "error"
+            "description", "timestampMs", "durationMs", "status", "budget", "error", "model", "reasoningEffort"
         ) if k in event})
 
     async def approve(self, request):
@@ -140,6 +140,8 @@ class Demo:
                 self.run_id = args.run_id
                 answer = await self.client.resume(args.run_id, **options)
             else:
+                if args.reasoning_effort is not None:
+                    options["reasoning_effort"] = args.reasoning_effort
                 answer = await self.client.run(args.prompt, model=args.model,
                                                persist=True, **options)
             self.output({"finalAnswer": answer, "runId": self.run_id})
@@ -166,6 +168,7 @@ def parser():
         command.add_argument("--timeout-ms", type=int, default=600000)
         if action == "run":
             command.add_argument("--model", required=True)
+            command.add_argument("--reasoning-effort", help="Exact level from connect. Omit for provider default.")
             command.add_argument("--prompt", default=PROMPT)
         else:
             command.add_argument("run_id")
@@ -197,7 +200,8 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
                 if state["state"] != "connected":
                     show({"session": state["state"]})
                     return 2
-                show({"models": [m["slug"] for m in await client.list_models()]})
+                show({"models": [{k: m[k] for k in ("slug", "reasoningEfforts", "defaultReasoningEffort") if k in m}
+                                 for m in await client.list_models()]})
                 return 0
             if args.action == "sign-out":
                 result = await client.sign_out()

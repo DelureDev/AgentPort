@@ -86,10 +86,22 @@ fn agent_progress_is_negotiated_and_profiles_are_exclusive() {
     let profile = uuid::Uuid::new_v4().to_string();
     let args =
         json!({"appName":"AgentPort agent test","profile":profile,"protocol":1,"agentEvents":true});
-    assert_eq!(
-        p.call("initialize", args.clone())["result"]["capabilities"]["agentRuns"],
-        true
-    );
+    let init = p.call("initialize", args.clone());
+    assert_eq!(init["result"]["capabilities"]["agentRuns"], true);
+    assert_eq!(init["result"]["capabilities"]["reasoningEffort"], true);
+    for method in ["run", "chat"] {
+        assert_eq!(
+            p.call(method, json!({"text":"test","reasoningEffort":"high"}))["error"]["data"]["code"],
+            "invalid_params"
+        );
+        assert_eq!(
+            p.call(
+                method,
+                json!({"text":"test","model":"offline","reasoningEffort":"auto"})
+            )["error"]["data"]["code"],
+            "unsupported_reasoning_effort"
+        );
+    }
     let params = json!({"text":"test","model":"offline","maxContextBytes":1});
     let started = p.call_event("run", params.clone());
     let id = started["runId"].clone();

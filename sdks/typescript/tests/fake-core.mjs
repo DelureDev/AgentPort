@@ -16,7 +16,7 @@ lines.on('line', line => {
     case 'listRuns': result = []; break;
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: '0.4.0', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
+      result = { protocol: 1, version: '0.5.0', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
     case 'listModels': result = [{ slug: 'fake', display_name: 'Fake', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' }, { slug: 'plain', display_name: 'Plain' }]; break;
     case 'cancel': return;

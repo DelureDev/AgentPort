@@ -71,6 +71,21 @@ pub fn refusal(status: u16, body: &Value) -> Error {
             | "previous_response_not_found"
     ) {
         "context_unavailable"
+    } else if matches!(code, "model_not_found" | "model_unavailable") {
+        "model_unavailable"
+    } else if code == "unsupported_reasoning_effort"
+        || (matches!(status, 200 | 400 | 422)
+            && details["param"] == "reasoning.effort"
+            && (status != 200
+                || matches!(
+                    code,
+                    "unsupported_value"
+                        | "unsupported_parameter"
+                        | "invalid_value"
+                        | "invalid_request_error"
+                )))
+    {
+        "unsupported_reasoning_effort"
     } else if code.contains("unsupported")
         || details["param"]
             .as_str()
@@ -165,6 +180,14 @@ impl Live {
         .await
     }
 }
+pub(crate) fn valid_effort(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s != "auto"
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
 fn visible(value: &Value) -> Result<Value> {
     let mut items = Vec::new();
     if let Some(list) = value["models"].as_array() {
@@ -177,7 +200,24 @@ fn visible(value: &Value) -> Result<Value> {
                 && slug.len() <= 256
                 && name.len() <= 512
             {
-                items.push(json!({"slug":slug,"display_name":name}));
+                // This profile's ordered presets govern per-request effort. Support for
+                // configuration_update items is a separate, mid-session feature.
+                let mut levels = Vec::new();
+                if let Some(presets) = entry["supported_reasoning_levels"].as_array() {
+                    let mut seen = std::collections::HashSet::new();
+                    for level in presets.iter().filter_map(|p| p["effort"].as_str()) {
+                        if valid_effort(level) && seen.insert(level) {
+                            levels.push(level);
+                        }
+                    }
+                }
+                let mut model = json!({"slug":slug,"display_name":name,"reasoningEfforts":levels});
+                if let Some(default) = entry["default_reasoning_level"].as_str()
+                    && levels.contains(&default)
+                {
+                    model["defaultReasoningEffort"] = json!(default);
+                }
+                items.push(model);
             }
         }
     }
@@ -234,12 +274,48 @@ mod tests {
         let catalog = json!({"models":[{"visibility":"hide","slug":"b","display_name":"B"},{"visibility":"list","slug":"c","display_name":"C","extra":1},{"visibility":"list","slug":"a","display_name":"A"}]});
         assert_eq!(
             visible(&catalog).unwrap(),
-            json!([{"slug":"c","display_name":"C"},{"slug":"a","display_name":"A"}])
+            json!([{"slug":"c","display_name":"C","reasoningEfforts":[]},{"slug":"a","display_name":"A","reasoningEfforts":[]}])
         );
         assert!(visible(&Value::Null).is_err());
     }
     #[test]
+    fn profile_presets_are_filtered_ordered_and_not_inferred() {
+        let catalog = json!({"models":[
+            {"visibility":"list","slug":"one","display_name":"One",
+             "supported_reasoning_levels":[{"effort":"medium","description":"skip"},{"effort":"low"},{"effort":"auto"},{"effort":"medium"},{"effort":"future_level"},null,{"effort":"bad value"}],
+             "default_reasoning_level":"low","supports_reasoning_effort_updates":false},
+            {"visibility":"list","slug":"two","display_name":"Two","default_reasoning_level":"high","multi_agent_reasoning_effort":"low"},
+            {"visibility":"list","slug":"three","display_name":"Three","supported_reasoning_levels":[{"effort":"low"}],"default_reasoning_level":"other"},
+            {"visibility":"list","slug":"four","display_name":"Four","supported_reasoning_levels":"high"}
+        ]});
+        assert_eq!(
+            visible(&catalog).unwrap(),
+            json!([
+                {"slug":"one","display_name":"One","reasoningEfforts":["medium","low","future_level"],"defaultReasoningEffort":"low"},
+                {"slug":"two","display_name":"Two","reasoningEfforts":[]},
+                {"slug":"three","display_name":"Three","reasoningEfforts":["low"]},
+                {"slug":"four","display_name":"Four","reasoningEfforts":[]}
+            ])
+        );
+    }
+    #[test]
     fn classifications() {
+        assert_eq!(
+            refusal(
+                400,
+                &json!({"error":{"param":"reasoning.effort","code":"unsupported_value"}})
+            )
+            .code,
+            "unsupported_reasoning_effort"
+        );
+        assert_eq!(
+            refusal(404, &json!({"error":{"code":"model_not_found"}})).code,
+            "model_unavailable"
+        );
+        assert_eq!(
+            refusal(429, &json!({"error":{"param":"reasoning.effort"}})).code,
+            "limit"
+        );
         for (s, k) in [
             (401, "unauthorized"),
             (403, "forbidden"),

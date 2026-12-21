@@ -67,7 +67,7 @@ py -3.13 scripts/check_live.py
 
 On macOS or Linux, substitute `python3`. Type `CONNECT` only if you wish to open the browser. Confirm `auth.openai.com`, the app name **AgentPort release check**, the personal account and intended workspace. The script verifies the plan grant, reopens a persistent session when available and fetches the visible catalog.
 
-Type `TEST` to authorize two short synthetic chat turns and a read-only sample lookup. A maximum of six inference calls can consume plan allowance and extra credits. The model may decline a tool or phrase its answer differently. Review the reported stage before repeating a failed test. Press Enter to skip either step. The script attempts sign-out on exit from the live path. If it reports uncertainty, disconnect manually in ChatGPT settings.
+Type `TEST` to authorize the same short prompt at two advertised effort levels, a follow-up at provider defaults and a read-only sample lookup with explicit effort across rounds. A maximum of seven inference calls can consume plan allowance and extra credits. The model may decline a tool or phrase its answer differently. Review the reported stage before repeating a failed test. Press Enter to skip either step. The script attempts sign-out on exit from the live path. If it reports uncertainty, disconnect manually in ChatGPT settings.
 
 Record only the version, platform, date, pass/fail stage and safe error code. Do not attach account identifiers, model output, browser history, requests or credentials.
 

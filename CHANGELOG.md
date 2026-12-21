@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 · Reasoning effort
+
+- Discover available levels and the reported default for each model in the current profile. Choose a level for a single chat turn or an entire agent run in Python, Node.js or .NET.
+- Keep the chosen model and level across tool calls, the final answer and checkpoint recovery. Inspect the selection in progress events and run details. Resume checks access before executing pending tools.
+- Protocol 1 remains compatible. Omitting effort keeps the previous provider request format. See the [wire contract](docs/PROTOCOL.md#reasoning-effort) and [agent CLI](examples/README.md#long-running-agent-cli).
+
 ## 0.4.0 · Agent runs
 
 - Added bounded per-run budgets, a final answer round and negotiated progress events across Python, TypeScript and .NET. Existing defaults and protocol 1 remain supported.

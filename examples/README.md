@@ -2,7 +2,7 @@
 
 ## Long-running agent CLI
 
-Install the AgentPort 0.4.0 Python wheel for your platform. This demo
+Install the AgentPort 0.5.0 Python wheel for your platform. This demo
 uses your own eligible, separately authenticated ChatGPT session. It never signs
 in automatically. Running or resuming sends task context to the provider and
 consumes plan allowance or credits if enabled. MCP servers run with your host
@@ -10,7 +10,7 @@ privileges: review a configuration before passing it to this program.
 
 Start from the repository root in an interactive terminal. The optional
 `connect` command opens browser authorization only after a typed confirmation.
-It lists model slugs for the same app name and profile as the demo.
+It lists model slugs, available reasoning levels and any reported default for this profile. Add `--reasoning-effort LEVEL` to `run` with an exact value listed for your model. Omit the option for automatic effort. Resume keeps the original selection.
 
 ```powershell
 python examples/agent_run.py --profile agent-demo connect
@@ -177,7 +177,7 @@ For C#, create a .NET 8 console project, copy `Inventory.cs` to `Program.cs`, ad
 the matching `AgentPort.RID` package from your local artifact directory, then run:
 
 ```powershell
-dotnet add package AgentPort.win-x64 --version 0.4.0 --source ABSOLUTE_PACKAGES_PATH
+dotnet add package AgentPort.win-x64 --version 0.5.0 --source ABSOLUTE_PACKAGES_PATH
 dotnet run -- ABSOLUTE_CONFIG_PATH
 ```
 
