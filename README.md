@@ -1,3 +1,5 @@
+**English** · [Русский](README.ru.md)
+
 ![AgentPort — ChatGPT for local apps](docs/assets/banner.svg)
 
 [![0.3.1 Public Beta · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1)
