@@ -4,7 +4,7 @@
 
 Исходный эксперимент использовал AgentPort `03593dc` с `tests/agentport/long-run.patch`. В обезличенной трассе `docs/evidence/astra-single.json` у всех 20 обращений один идентификатор запроса AgentPort. Создание и проведение имеют разные ключи операций. Отдельные чтения подтвердили сохранённую строку и движение. Указанные в отчёте 86 секунд относятся к тому эксперименту. Число вызовов MCP и число раундов модели могут отличаться.
 
-В AgentPort 0.4.0 сохранены параметры сценария `tests/stdio/agentport_astra_single.py`. Патч повторно не нужен. Контрольные точки, события и восстановление реализованы в общем ядре без имён инструментов и правил 1С. Внешний сценарий по-прежнему проверяет разрешения и создаёт файлы резервирования. Для работы без изменения этого сценария достаточно нового Python SDK. Сам исходный сценарий не включает постоянное сохранение и не реализует возобновление.
+В AgentPort 0.5.0 сохранены параметры сценария `tests/stdio/agentport_astra_single.py`. Патч повторно не нужен. Контрольные точки, события и восстановление реализованы в общем ядре без имён инструментов и правил 1С. Внешний сценарий по-прежнему проверяет разрешения и создаёт файлы резервирования. Для работы без изменения этого сценария достаточно нового Python SDK. Сам исходный сценарий не включает постоянное сохранение и не реализует возобновление.
 
 ## Проверка без входа, модели и базы
 
@@ -14,7 +14,7 @@
 Set-Location D:\Pyth\AgentPort
 python -m venv out\agent-venv
 $py = (Resolve-Path out\agent-venv\Scripts\python.exe).Path
-& $py -m pip install --no-index --no-deps --force-reinstall out\local\agentport-0.4.0-py3-none-win_amd64.whl
+& $py -m pip install --no-index --no-deps --force-reinstall out\local\agentport-0.5.0-py3-none-win_amd64.whl
 python scripts/check_live.py --offline --packages out/local
 & $py -m unittest discover -s examples/tests -v
 Set-Location D:\Pyth\1C-MCP

@@ -8,9 +8,9 @@ const fixtures = process.env.AGENTPORT_TEST_FIXTURES;
 function temp(t) { const dir = mkdtempSync(join(realpathSync(tmpdir()), 'agentport-get-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return join(dir, 'out'); }
 const offline = async () => { throw new Error('offline'); };
 test('supported targets and malformed inputs', () => {
-  assert.equal(target('python', 'win32', 'x64'), 'agentport-0.4.0-py3-none-win_amd64.whl');
-  assert.equal(target('node', 'darwin', 'arm64'), 'agentport-connector-0.4.0-osx-arm64.tgz');
-  assert.equal(target('dotnet', 'linux', 'arm64'), 'AgentPort.linux-arm64.0.4.0.nupkg');
+  assert.equal(target('python', 'win32', 'x64'), 'agentport-0.5.0-py3-none-win_amd64.whl');
+  assert.equal(target('node', 'darwin', 'arm64'), 'agentport-connector-0.5.0-osx-arm64.tgz');
+  assert.equal(target('dotnet', 'linux', 'arm64'), 'AgentPort.linux-arm64.0.5.0.nupkg');
   for (const sdk of ['', '../node', 'NODE']) assert.throws(() => target(sdk));
   assert.throws(() => target('node', 'win32', 'arm64'));
 });

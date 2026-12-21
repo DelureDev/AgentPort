@@ -1,6 +1,6 @@
 # Agent runs — pre-release verification and handoff
 
-> Historical engineering results. See the [0.4.0 release checks](VERIFICATION.md#results) for signed packages and platform testing.
+> Historical engineering results. See the [0.4.0 release checks](VERIFICATION.md#historical-040-results) for signed packages and platform testing.
 
 Windows x64, December 21, 2026. Base `03593dc`. Runtime and tests through `0be026f`. [How to run](AGENT-RUNS.md) · [Integration instructions in Russian](AGENT-1C.ru.md) · [Public build history](VERIFICATION.md)
 

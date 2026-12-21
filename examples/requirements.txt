@@ -1,12 +1,12 @@
-# AgentPort 0.4.0. Pins from the verified release manifest. Check platform support in first-chat.md.
+# AgentPort 0.5.0. Pins from the verified release manifest. Check platform support in first-chat.md.
 --no-index
 --only-binary=:all:
 --require-hashes
-agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.4.0/agentport-0.4.0-py3-none-macosx_11_0_arm64.whl ; sys_platform == "darwin" and platform_machine == "arm64" \
-    --hash=sha256:71b3fbf8a18399c403a8957c559ea15c1541335800c83b689f201279e17f3451
-agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.4.0/agentport-0.4.0-py3-none-manylinux_2_35_aarch64.whl ; sys_platform == "linux" and (platform_machine == "aarch64" or platform_machine == "arm64") \
-    --hash=sha256:600e44f12b9e2b06ea652d80472cf5f468056cbe4c2cfeec8d189c8b84537ffe
-agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.4.0/agentport-0.4.0-py3-none-manylinux_2_35_x86_64.whl ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "AMD64") \
-    --hash=sha256:9c770998d07d3e39cff30e0e128fb5d7840050c9893456c93300be4af46fb229
-agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.4.0/agentport-0.4.0-py3-none-win_amd64.whl ; sys_platform == "win32" and (platform_machine == "AMD64" or platform_machine == "x86_64") \
-    --hash=sha256:4de248313192b9ceb023ce9a866c426a08237cc9d72d4d84c4a9ba2975f860a6
+agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.5.0/agentport-0.5.0-py3-none-macosx_11_0_arm64.whl ; sys_platform == "darwin" and platform_machine == "arm64" \
+    --hash=sha256:e83c4e47106a4bbac0ccfb03905b681959c007c13e2dfa0b4f59da71114e9773
+agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.5.0/agentport-0.5.0-py3-none-manylinux_2_35_aarch64.whl ; sys_platform == "linux" and (platform_machine == "aarch64" or platform_machine == "arm64") \
+    --hash=sha256:84a70239ab4d9d6994980e3d7e7bda7be42e14893c69b6a929bc256d0dfa4109
+agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.5.0/agentport-0.5.0-py3-none-manylinux_2_35_x86_64.whl ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "AMD64") \
+    --hash=sha256:34da68fa6c0ba118651e66c20827a98a2efdfbf0b14b8cb37d6a95fe6aad3840
+agentport @ https://github.com/DelureDev/AgentPort/releases/download/v0.5.0/agentport-0.5.0-py3-none-win_amd64.whl ; sys_platform == "win32" and (platform_machine == "AMD64" or platform_machine == "x86_64") \
+    --hash=sha256:854bb72c5608b1cd08ec421249e8509f79d68253b3063138b686200f07411f6f
