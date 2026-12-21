@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use url::Url;
+pub(crate) use vault::RunFiles;
 
 const ISSUER: &str = "https://auth.openai.com";
 const RESOURCE: &str = "https://api.openai.com/v1";
@@ -136,6 +137,18 @@ pub struct Auth {
     warning: Option<&'static str>,
 }
 impl Auth {
+    pub fn run_owner(&self) -> Option<String> {
+        self.record.subject.as_ref().map(|sub| {
+            URL_SAFE_NO_PAD.encode(Sha256::digest(format!("{}\0{sub}", self.record.host)))
+        })
+    }
+    pub fn run_files(&self) -> Option<RunFiles> {
+        let subject = self.record.subject.as_ref()?;
+        if self.record.reauth || !self.record.grant.as_ref()?.scopes.iter().any(|s| s == PLAN) {
+            return None;
+        }
+        self.vault.run_files(&self.record.host, subject)
+    }
     pub async fn new(app_name: &str, profile: &str, http: reqwest::Client) -> Result<Self> {
         let (vault, saved, memory) = vault::Vault::open(app_name, profile)?;
         Ok(Self {

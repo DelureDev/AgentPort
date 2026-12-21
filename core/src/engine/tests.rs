@@ -27,6 +27,8 @@ impl Provider for Fixture {
 fn peer(send: &dyn Fn(Value) -> std::io::Result<()>) -> Peer<'_> {
     Peer {
         id: 7,
+        progress: Default::default(),
+        events: false,
         token: CancellationToken::new(),
         pending: Default::default(),
         send,
@@ -112,7 +114,7 @@ async fn tool_chain_preserves_call_ids_and_reasoning() {
         if v["method"] == "tool" {
             assert_eq!(v["params"]["callId"], "a");
             assert_eq!(v["params"]["arguments"]["x"], 3);
-            let (id, tx) = pending.borrow_mut().take().unwrap();
+            let (id, tx) = pending.borrow_mut().pop_first().unwrap();
             assert_eq!(id, v["id"]);
             tx.send(Ok(json!({"value":6}))).unwrap();
         }
@@ -231,7 +233,7 @@ async fn output_and_round_budgets_are_hard_limits() {
         let reply = |_| {
             pending
                 .borrow_mut()
-                .take()
+                .pop_first()
                 .unwrap()
                 .1
                 .send(Ok(output.clone()))
@@ -264,7 +266,7 @@ async fn host_permission_denies_before_dispatch_and_rejects_non_boolean_confirma
         sent.borrow_mut().push(v);
         pending
             .borrow_mut()
-            .take()
+            .pop_first()
             .unwrap()
             .1
             .send(Ok(json!("yes")))
@@ -347,7 +349,7 @@ async fn discovery_through_approval_and_followup_uses_real_http_mcp() {
             );
             pending
                 .borrow_mut()
-                .take()
+                .pop_first()
                 .unwrap()
                 .1
                 .send(Ok(json!(true)))
@@ -431,3 +433,42 @@ async fn direct_tool_denial_never_calls_server() {
     assert!(!server.is_finished());
     server.abort();
 }
+
+#[tokio::test]
+async fn opted_in_long_run() {
+    for (tools, calls, outcome) in [(20, 64, "ok"), (21, 64, "budget"), (17, 16, "budget")] {
+        let mut fixture = Fixture::default();
+        for n in 1..=tools {
+            fixture.out.push_back(turn(vec![call(&n.to_string(), 3)]));
+        }
+        fixture.out.push_back(reply("done"));
+        let mut client = peer(&|_| Ok(()));
+        let pending = client.pending.clone();
+        let reply = |_| {
+            if let Some((_, tx)) = pending.borrow_mut().pop_first() {
+                tx.send(Ok(json!(6))).unwrap();
+            }
+            Ok(())
+        };
+        client.send = &reply;
+        let mut p = params();
+        p["maxToolRounds"] = json!(20);
+        p["maxToolCalls"] = json!(calls);
+        let result = Engine::default().turn(true, p, &mut fixture, &client).await;
+        if outcome == "ok" {
+            assert_eq!(result.unwrap(), "done");
+            assert_eq!(fixture.sent.len(), 21);
+            assert_eq!(
+                fixture.sent.last().unwrap()["input"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                41
+            );
+        } else {
+            assert_eq!(result.unwrap_err().code, outcome);
+        }
+    }
+}
+
+mod agent;

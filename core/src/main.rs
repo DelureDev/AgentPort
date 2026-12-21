@@ -17,15 +17,21 @@ type Result<T> = std::result::Result<T, Error>;
 struct Error {
     code: &'static str,
     status: Option<u16>,
+    details: Option<Box<Value>>,
 }
 impl Error {
     const fn new(code: &'static str) -> Self {
-        Self { code, status: None }
+        Self {
+            code,
+            status: None,
+            details: None,
+        }
     }
     const fn http(code: &'static str, status: u16) -> Self {
         Self {
             code,
             status: Some(status),
+            details: None,
         }
     }
     fn frame(&self, id: Value) -> Value {
@@ -36,7 +42,12 @@ impl Error {
             "invalid_params" => -32602,
             _ => -32000,
         };
-        let mut data = json!({"code":self.code});
+        let mut data = self
+            .details
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        data["code"] = json!(self.code);
         if let Some(s) = self.status {
             data["status"] = json!(s);
         }

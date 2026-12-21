@@ -79,3 +79,61 @@ fn real_process_isolation_and_lock_release() {
     assert_eq!(p2.call("initialize", args)["result"]["protocol"], 1);
     assert_eq!(p2.call("clear", json!({}))["result"], Value::Null);
 }
+
+#[test]
+fn agent_progress_is_negotiated_and_profiles_are_exclusive() {
+    let mut p = Pipe::open();
+    let profile = uuid::Uuid::new_v4().to_string();
+    let args =
+        json!({"appName":"AgentPort agent test","profile":profile,"protocol":1,"agentEvents":true});
+    assert_eq!(
+        p.call("initialize", args.clone())["result"]["capabilities"]["agentRuns"],
+        true
+    );
+    let params = json!({"text":"test","model":"offline","maxContextBytes":1});
+    let started = p.call_event("run", params.clone());
+    let id = started["runId"].clone();
+    assert_eq!(started["type"], "run.started");
+    assert_eq!(p.receive()["params"]["type"], "run.paused");
+    let err = p.receive();
+    assert_eq!(err["error"]["data"]["reason"], "context_limit");
+    let key = json!({"runId":id});
+    assert_eq!(p.call("getRun", key.clone())["result"]["status"], "paused");
+    let mut locked = Pipe::open();
+    assert_eq!(
+        locked.call("initialize", args.clone())["error"]["data"]["code"],
+        "profile_locked"
+    );
+    for separate in [
+        json!({"protocol":1,"appName":"Another agent app","profile":profile}),
+        json!({"protocol":1,"appName":"AgentPort agent test","profile":format!("{profile}-b")}),
+    ] {
+        let mut q = Pipe::open();
+        assert_eq!(q.call("initialize", separate)["result"]["protocol"], 1);
+        assert_eq!(
+            q.call("getRun", key.clone())["error"]["data"]["code"],
+            "run_not_found"
+        );
+        // Legacy clients do not receive a new notification method.
+        assert_eq!(
+            q.call("run", params.clone())["error"]["data"]["code"],
+            "budget"
+        );
+    }
+    assert_eq!(
+        p.call("cancelRun", key.clone())["result"]["status"],
+        "cancelled"
+    );
+    assert_eq!(p.call("deleteRun", key.clone())["result"], Value::Null);
+    assert_eq!(p.call("listRuns", json!({}))["result"], json!([]));
+}
+impl Pipe {
+    fn call_event(&mut self, method: &str, params: Value) -> Value {
+        self.raw(&json!({"jsonrpc":"2.0","id":27,"method":method,"params":params}).to_string())["params"].clone()
+    }
+    fn receive(&mut self) -> Value {
+        let mut line = String::new();
+        self.buf.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+}

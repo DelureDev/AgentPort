@@ -1,0 +1,958 @@
+//! Standalone runs. A journal entry points into the original provider transcript.
+//! Only a completed provider batch can create entries. No model or tool can run
+//! through an unresolved outcome, even if a different call id would be used.
+use super::*;
+use crate::protocol::timestamp;
+use serde::Serialize;
+
+const RESULTS: usize = 1024 * 1024;
+const TTL: u64 = 7 * 24 * 3600 * 1000;
+const MAX_RUNS: usize = 32;
+const MAX_ENTRIES: usize = 512;
+fn invalid() -> Error {
+    Error::new("invalid_params")
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mode {
+    Start,
+    Resume,
+    Chat,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy)]
+pub(super) struct Limits {
+    rounds: u32,
+    calls: usize,
+    context: usize,
+    results: usize,
+    millis: u64,
+    compact: bool,
+}
+impl Limits {
+    pub fn new(o: &Turn, agent: bool) -> Result<Self> {
+        if !agent
+            && (o.max_tool_rounds.is_some()
+                || o.max_tool_calls.is_some()
+                || o.max_context_bytes.is_some()
+                || o.max_tool_result_bytes.is_some()
+                || o.compact.is_some()
+                || o.persist.is_some()
+                || o.tool_identity.is_some())
+        {
+            return Err(invalid());
+        }
+        Self {
+            rounds: o.max_tool_rounds.unwrap_or(3),
+            calls: o.max_tool_calls.unwrap_or(16),
+            context: o.max_context_bytes.unwrap_or(LIMIT),
+            results: o.max_tool_result_bytes.unwrap_or(RESULTS),
+            millis: o.timeout_ms.unwrap_or(120000),
+            compact: o.compact.unwrap_or(false),
+        }
+        .validated()
+    }
+    fn validated(self) -> Result<Self> {
+        if !(1..=20).contains(&self.rounds)
+            || !(1..=64).contains(&self.calls)
+            || !(1..=LIMIT).contains(&self.context)
+            || !(1..=RESULTS).contains(&self.results)
+            || !(1..=600000).contains(&self.millis)
+        {
+            return Err(invalid());
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Resume {
+    run_id: String,
+    #[serde(default)]
+    tools: Vec<Tool>,
+    tool_identity: Option<String>,
+    timeout_ms: Option<u64>,
+    max_tool_rounds: Option<u32>,
+    max_tool_calls: Option<usize>,
+    max_context_bytes: Option<usize>,
+    max_tool_result_bytes: Option<usize>,
+    compact: Option<bool>,
+}
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Debug)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    Planned,
+    AwaitingApproval,
+    Approved,
+    Sent,
+    Completed,
+    Failed,
+    Unknown,
+    Denied,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Entry {
+    call_id: String,
+    pub server: String,
+    pub name: String,
+    pub hints: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_key: Option<String>,
+    ask: bool,
+    state: State,
+    round: u32,
+    input_index: usize,
+    started_at_ms: Option<u64>,
+    ended_at_ms: Option<u64>,
+    error: Option<String>,
+    resolved: bool,
+}
+impl Entry {
+    pub fn new(c: &Call, name: String, hints: Value, key: Option<String>, ask: bool) -> Self {
+        Self {
+            call_id: c.id.clone(),
+            server: name.split_once('.').unwrap().0.to_owned(),
+            name,
+            hints,
+            operation_key: key,
+            ask,
+            state: State::Planned,
+            round: 0,
+            input_index: 0,
+            started_at_ms: None,
+            ended_at_ms: None,
+            error: None,
+            resolved: false,
+        }
+    }
+    fn fields(&self) -> Value {
+        let mut v = json!({"name":self.name,"server":self.server,"callId":self.call_id,"state":self.state,"description":self.name});
+        if let Some(start) = self.started_at_ms {
+            v["toolStartedAtMs"] = json!(start);
+            v["durationMs"] = json!(
+                self.ended_at_ms
+                    .unwrap_or_else(timestamp)
+                    .saturating_sub(start)
+            );
+        }
+        if let Some(error) = &self.error {
+            v["error"] = json!({"code":error})
+        }
+        v
+    }
+    fn pending(&self) -> bool {
+        matches!(
+            self.state,
+            State::Planned | State::AwaitingApproval | State::Approved
+        )
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub(super) struct Run {
+    id: String,
+    limits: Limits,
+    persist: bool,
+    input: Vec<Value>,
+    instructions: String,
+    model: Option<String>,
+    #[serde(skip)]
+    notes: Option<String>,
+    keys: Value,
+    notes_hash: String,
+    identity: String,
+    calls: Vec<Entry>,
+    round: u32,
+    used_calls: usize,
+    used_rounds: u32,
+    result_bytes: usize,
+    context_bytes: usize,
+    started: u64,
+    updated: u64,
+    seq: u64,
+    status: String,
+    reason: Option<String>,
+    answer: Option<String>,
+}
+impl Run {
+    pub fn new(
+        limits: Limits,
+        persist: bool,
+        input: Vec<Value>,
+        instructions: String,
+        model: Option<String>,
+        notes: Option<String>,
+        keys: Value,
+    ) -> Self {
+        let started = timestamp();
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            limits,
+            persist,
+            input,
+            instructions,
+            model,
+            notes_hash: fingerprint(&json!(notes)),
+            notes,
+            keys,
+            identity: String::new(),
+            calls: vec![],
+            round: 0,
+            used_calls: 0,
+            used_rounds: 0,
+            result_bytes: 0,
+            context_bytes: 0,
+            started,
+            updated: started,
+            seq: 0,
+            status: "running".into(),
+            reason: None,
+            answer: None,
+        }
+    }
+    fn unresolved(&self) -> bool {
+        self.calls
+            .iter()
+            .any(|e| matches!(e.state, State::Sent | State::Unknown))
+    }
+    fn expired(&self) -> bool {
+        !self.unresolved() && timestamp().saturating_sub(self.updated) > TTL
+    }
+    fn resumable(&self) -> bool {
+        self.status == "paused" && !self.unresolved()
+    }
+    fn recovery(&self) -> &'static str {
+        if self.status != "running" && self.unresolved() {
+            return "verify_operation";
+        }
+        if !self.resumable() {
+            return if self.status == "failed" {
+                "review_or_restart"
+            } else {
+                "none"
+            };
+        }
+        match self.reason.as_deref() {
+            Some("limit") => "resume_after_limit",
+            Some("round_limit" | "call_limit") => "renew_budget",
+            Some("context_limit" | "result_limit") => "increase_budget_or_compact",
+            Some("unauthorized" | "reauth_required") => "reauthenticate",
+            Some("connection_lost" | "tool_unavailable") => "reconnect",
+            _ => "resume",
+        }
+    }
+    fn details(&self) -> Value {
+        json!({"runId":self.id,"reason":self.reason,"resumable":self.resumable(),"recovery":self.recovery()})
+    }
+    fn view(&self, full: bool) -> Value {
+        let l = self.limits;
+        let mut v = self.details();
+        v["status"] = json!(self.status);
+        v["model"] = json!(self.model);
+        v["round"] = json!(self.round);
+        v["persist"] = json!(self.persist);
+        v["startedAtMs"] = json!(self.started);
+        v["updatedAtMs"] = json!(self.updated);
+        v["budget"] = json!({"roundsUsed":self.used_rounds,"roundsRemaining":l.rounds.saturating_sub(self.used_rounds),
+            "callsUsed":self.used_calls,"callsRemaining":l.calls.saturating_sub(self.used_calls),"totalCalls":self.calls.iter().filter(|c|c.started_at_ms.is_some()).count(),
+            "contextBytes":self.context_bytes,"contextRemaining":l.context.saturating_sub(self.context_bytes),
+            "resultBytes":self.result_bytes,"resultRemaining":l.results.saturating_sub(self.result_bytes),"timeoutMs":l.millis});
+        if full {
+            v["calls"] = json!(self.calls);
+            for call in v["calls"].as_array_mut().unwrap() {
+                let obj = call.as_object_mut().unwrap();
+                obj.remove("inputIndex");
+                // Only an explicit recovery inspection needs the operation key.
+                if obj["state"] != "unknown" {
+                    obj.remove("operationKey");
+                }
+            }
+            v["answer"] = json!(self.answer)
+        }
+        v
+    }
+    fn recover(&mut self) {
+        if self.status != "running" {
+            return;
+        }
+        // A crash can lose progress notifications emitted since the last write.
+        // Reserve more than the maximum number of SSE deltas in one segment.
+        self.seq += 1 << 28;
+        let reason = if self.calls.iter().any(|e| e.state == State::Denied) {
+            "permission_denied"
+        } else if self.calls.iter().any(|e| e.state == State::Failed) {
+            "tool_failed"
+        } else {
+            "connection_lost"
+        };
+        self.stop(reason);
+    }
+    fn stop(&mut self, code: &str) {
+        for c in &mut self.calls {
+            if c.state == State::Sent {
+                c.state = State::Unknown;
+                c.error = Some(code.into())
+            }
+        }
+        let reason = match code {
+            "network"
+            | "interrupted"
+            | "closed"
+            | "mcp_transport_error"
+            | "mcp_protocol_error"
+            | "mcp_http_error" => "connection_lost",
+            "mcp_disconnected" | "unknown_tool" => "tool_unavailable",
+            _ => code,
+        };
+        self.reason = Some(reason.into());
+        self.status = if code == "cancelled" {
+            "cancelled"
+        } else if self.unresolved() {
+            "needs_resolution"
+        } else if self
+            .calls
+            .iter()
+            .any(|e| matches!(e.state, State::Denied | State::Failed))
+        {
+            "failed"
+        } else if code != "unknown_tool"
+            && matches!(
+                reason,
+                "paused"
+                    | "timeout"
+                    | "round_limit"
+                    | "call_limit"
+                    | "result_limit"
+                    | "context_limit"
+                    | "limit"
+                    | "temporary"
+                    | "connection_lost"
+                    | "tool_unavailable"
+                    | "reauth_required"
+                    | "unauthorized"
+                    | "no_models"
+            )
+        {
+            "paused"
+        } else {
+            "failed"
+        }
+        .into();
+    }
+    fn record(&mut self, index: usize, value: &Value) -> Result<()> {
+        validate_json(value)?;
+        let encoded = value.to_string();
+        if encoded.len() > RESULTS || self.result_bytes + encoded.len() > LIMIT {
+            return Err(Error::new("result_limit"));
+        }
+        self.result_bytes += encoded.len();
+        let entry = &mut self.calls[index];
+        entry.state = State::Completed;
+        entry.ended_at_ms = Some(timestamp());
+        self.input
+            .push(json!({"type":"function_call_output","call_id":entry.call_id,"output":encoded}));
+        Ok(())
+    }
+    // Preserve the authoritative transcript. Only duplicate bytes in the model
+    // projection can be replaced, and only by a reference to a retained result.
+    fn request(&mut self, tools: &Value) -> Result<Value> {
+        let mut input = self.input.clone();
+        let mut size = self.result_bytes;
+        if self.limits.compact {
+            let mut first = BTreeMap::new();
+            for item in &mut input {
+                if item["type"] != "function_call_output" {
+                    continue;
+                }
+                let output = item["output"]
+                    .as_str()
+                    .ok_or(Error::new("context_unavailable"))?;
+                if let Some(id) = first.get(output) {
+                    let link = json!({"sameResultAsCallId":id}).to_string();
+                    if link.len() < output.len() {
+                        size -= output.len() - link.len();
+                        item["output"] = json!(link)
+                    }
+                } else {
+                    first.insert(output.to_string(), item["call_id"].clone());
+                }
+            }
+        }
+        if size > self.limits.results {
+            return Err(Error::new("result_limit"));
+        }
+        if let Some(selected) = &self.notes {
+            input.insert(0, json!({"role":"user","content":selected}));
+        }
+        let mut body = json!({"model":self.model,"instructions":self.instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
+        if !tools[0]["tools"].as_array().unwrap().is_empty() {
+            body["tools"] = tools.clone()
+        }
+        self.context_bytes = body.to_string().len();
+        if self.context_bytes > self.limits.context {
+            return Err(Error::new("context_limit"));
+        }
+        Ok(body)
+    }
+}
+
+fn failure(mut err: Error, r: &Run) -> Error {
+    err.details = Some(Box::new(r.details()));
+    if matches!(
+        err.code,
+        "round_limit" | "call_limit" | "result_limit" | "context_limit"
+    ) {
+        err.code = "budget"
+    }
+    err
+}
+fn boundary(peer: &Peer<'_>, end: Instant) -> Result<()> {
+    peer.check()?;
+    if Instant::now() >= end {
+        return Err(Error::new("timeout"));
+    }
+    if peer.progress.borrow().pause {
+        return Err(Error::new("paused"));
+    }
+    Ok(())
+}
+
+impl Engine {
+    fn disk(&self) -> Result<&crate::auth::RunFiles> {
+        self.files
+            .as_ref()
+            .ok_or(Error::new("run_storage_unavailable"))
+    }
+    fn load(&self, id: &str) -> Result<Run> {
+        let mut r = if let Some(r) = self.memory_runs.get(id) {
+            r.clone()
+        } else {
+            let bytes = self
+                .files
+                .as_ref()
+                .ok_or(Error::new("run_not_found"))?
+                .read(id)?;
+            let r: Run = serde_json::from_slice(&bytes).map_err(|_| Error::new("run_storage"))?;
+            if !r.persist || r.id != id {
+                return Err(Error::new("run_storage"));
+            }
+            r
+        };
+        r.recover();
+        Ok(r)
+    }
+    fn save_disk(&self, r: &Run) -> Result<()> {
+        let data = serde_json::to_vec(r).map_err(|_| Error::new("run_storage"))?;
+        if data.len() > 31 * 1024 * 1024 {
+            return Err(Error::new("run_storage"));
+        }
+        self.disk()?.save(&r.id, &data)
+    }
+    fn save(&mut self, r: &Run) -> Result<()> {
+        if r.persist {
+            self.save_disk(r)
+        } else {
+            if r.status != "running" {
+                self.memory_runs.insert(r.id.clone(), r.clone());
+            }
+            Ok(())
+        }
+    }
+    fn remove_run(&mut self, r: &Run) -> Result<()> {
+        if r.persist {
+            self.disk()?.delete(&r.id)
+        } else {
+            self.memory_runs.remove(&r.id);
+            Ok(())
+        }
+    }
+    fn inventory(&mut self, disk: bool) -> Result<Vec<Value>> {
+        let ids = if disk {
+            self.disk()?.ids()?
+        } else {
+            self.memory_runs.keys().cloned().collect()
+        };
+        let mut rows = vec![];
+        for id in ids {
+            let r = self.load(&id)?;
+            if r.expired() {
+                self.remove_run(&r)?
+            } else {
+                rows.push(r.view(false))
+            }
+        }
+        Ok(rows)
+    }
+    fn reserve(&mut self, disk: bool) -> Result<()> {
+        if !disk && self.memory_runs.len() < MAX_RUNS {
+            return Ok(());
+        }
+        let rows = self.inventory(disk)?;
+        if rows.len() >= MAX_RUNS {
+            if !disk
+                && let Some(old) = rows
+                    .iter()
+                    .filter(|v| {
+                        v["status"] == "completed"
+                            || (v["status"] == "cancelled" && v["recovery"] != "verify_operation")
+                            || (v["status"] == "failed" && v["recovery"] != "verify_operation")
+                    })
+                    .min_by_key(|v| v["updatedAtMs"].as_u64())
+            {
+                self.memory_runs.remove(old["runId"].as_str().unwrap());
+                return Ok(());
+            }
+            return Err(Error::new("run_history_full"));
+        }
+        Ok(())
+    }
+    pub fn manage(&mut self, method: &str, params: Value) -> Result<Value> {
+        let obj = params.as_object().ok_or_else(invalid)?;
+        if method == "listRuns" && obj.is_empty() {
+            let mut rows = self.inventory(false)?;
+            if self.files.is_some() {
+                rows.extend(self.inventory(true)?)
+            }
+            rows.sort_by_key(|v| std::cmp::Reverse(v["updatedAtMs"].as_u64()));
+            return Ok(Value::Array(rows));
+        }
+        if obj.len() != if method == "resolveRun" { 3 } else { 1 } {
+            return Err(invalid());
+        }
+        let id = params["runId"].as_str().ok_or_else(invalid)?;
+        let mut r = self.load(id)?;
+        if method == "deleteRun" {
+            self.remove_run(&r)?;
+            return Ok(Value::Null);
+        }
+        if r.expired() {
+            self.remove_run(&r)?;
+            return Err(Error::new("run_expired"));
+        }
+        match method {
+            "getRun" => return Ok(r.view(true)),
+            "cancelRun" if r.status == "paused" || r.status == "needs_resolution" => {
+                r.stop("cancelled")
+            }
+            "pauseRun" if r.status == "paused" => return Ok(r.view(true)),
+            "resolveRun" => {
+                let index = r
+                    .calls
+                    .iter()
+                    .position(|c| c.state == State::Unknown && params["callId"] == c.call_id)
+                    .ok_or(Error::new("no_unknown_call"))?;
+                let result = params
+                    .get("result")
+                    .filter(|v| !v.is_null())
+                    .ok_or_else(invalid)?;
+                r.record(index, result)?;
+                r.calls[index].resolved = true;
+                if !r.unresolved() && r.status != "cancelled" {
+                    if r.calls.iter().any(|e| e.state == State::Failed) {
+                        r.stop("tool_failed")
+                    } else {
+                        r.stop("paused")
+                    }
+                }
+            }
+            _ => return Err(failure(Error::new("run_not_active"), &r)),
+        }
+        r.updated = timestamp();
+        self.save(&r)?;
+        Ok(r.view(true))
+    }
+    pub async fn resume_run(
+        &mut self,
+        params: Value,
+        provider: &mut impl Provider,
+        peer: &Peer<'_>,
+    ) -> Result<Value> {
+        let p: Resume = serde_json::from_value(params).map_err(|_| invalid())?;
+        let mut r = self.load(&p.run_id)?;
+        if r.expired() {
+            self.remove_run(&r)?;
+            return Err(Error::new("run_expired"));
+        }
+        if !r.resumable() {
+            return Err(failure(
+                Error::new(if r.unresolved() {
+                    "outcome_unknown"
+                } else {
+                    "run_not_resumable"
+                }),
+                &r,
+            ));
+        }
+        if self.paused {
+            return Err(failure(Error::new("limit"), &r));
+        }
+        let l = r.limits;
+        r.limits = Limits {
+            rounds: p.max_tool_rounds.unwrap_or(l.rounds),
+            calls: p.max_tool_calls.unwrap_or(l.calls),
+            context: p.max_context_bytes.unwrap_or(l.context),
+            results: p.max_tool_result_bytes.unwrap_or(l.results),
+            millis: p.timeout_ms.unwrap_or(l.millis),
+            compact: p.compact.unwrap_or(l.compact),
+        }
+        .validated()?;
+        self.execute(r, p.tools, p.tool_identity, provider, peer, Mode::Resume)
+            .await
+    }
+
+    fn checkpoint(&self, r: &mut Run, peer: &Peer<'_>) -> Result<()> {
+        r.updated = timestamp();
+        r.seq = peer.progress.borrow().seq;
+        peer.progress.borrow_mut().view = r.view(true);
+        if r.persist {
+            self.save_disk(r)?
+        }
+        Ok(())
+    }
+    pub(super) async fn execute(
+        &mut self,
+        mut r: Run,
+        mut tools: Vec<Tool>,
+        identity: Option<String>,
+        provider: &mut impl Provider,
+        peer: &Peer<'_>,
+        mode: Mode,
+    ) -> Result<Value> {
+        let end = Instant::now() + Duration::from_millis(r.limits.millis);
+        if let Some(s) = &identity {
+            if s.trim().is_empty() || s.len() > 256 {
+                return Err(invalid());
+            }
+            inspect(s)?;
+        }
+        if mode != Mode::Chat {
+            if r.persist && !tools.is_empty() && identity.is_none() {
+                return Err(Error::new("tool_identity_required"));
+            }
+            self.registry.include(&mut tools)?;
+        }
+        // The order of host registrations (notably a .NET concurrent
+        // dictionary) need not be stable across process restarts.
+        tools.sort_by(|a, b| a.name.cmp(&b.name));
+        let (defs, schemas) = definitions(tools, &self.registry)?;
+        let binding = self.registry.identity(&defs, &identity);
+        if mode == Mode::Resume {
+            if binding != r.identity {
+                return Err(resume_error("tools_changed", &r));
+            }
+            peer.progress.borrow_mut().view = r.view(true);
+            boundary(peer, end)?;
+            provider
+                .refresh_for_resume()
+                .await
+                .map_err(|e| resume_error(e.code, &r))?;
+            r.notes = within(peer, end, provider.authorize_resume(&r.keys))
+                .await
+                .map_err(|e| resume_error(e.code, &r))?;
+            if fingerprint(&json!(r.notes)) != r.notes_hash {
+                return Err(resume_error("memory_changed", &r));
+            }
+            within(peer, end, self.registry.recheck())
+                .await
+                .map_err(|e| resume_error(e.code, &r))?;
+            r.used_calls = 0;
+            r.used_rounds = 0;
+            r.status = "running".into();
+            r.reason = None;
+        } else if mode == Mode::Start {
+            self.reserve(r.persist)?;
+            r.identity = binding;
+        }
+        if mode != Mode::Chat {
+            peer.progress.borrow_mut().seq = r.seq;
+            self.checkpoint(&mut r, peer)?;
+        }
+        let result = async {
+            peer.event(
+                if mode == Mode::Resume {
+                    "run.resumed"
+                } else {
+                    "run.started"
+                },
+                json!({}),
+            )?;
+            if r.model.is_none() {
+                let catalog = provider.catalog(peer, end).await?;
+                let slug = catalog[0]["slug"].as_str().ok_or(Error::new("no_models"))?;
+                inspect(slug)?;
+                r.model = Some(slug.to_owned());
+            }
+            let mut seen: HashSet<_> = r.calls.iter().map(|c| c.call_id.clone()).collect();
+            loop {
+                boundary(peer, end)?;
+                if r.calls.iter().any(Entry::pending) {
+                    self.finish_batch(&mut r, &schemas, peer, end).await?;
+                    peer.event("round.completed", json!({}))?;
+                    continue;
+                }
+                let body = r.request(&defs)?;
+                r.round += 1;
+                if mode != Mode::Chat {
+                    self.checkpoint(&mut r, peer)?
+                }
+                peer.event("round.started", json!({}))?;
+                peer.event("model.started", json!({"model":r.model}))?;
+                let output = provider.respond(body, peer, end).await?;
+                peer.check()?;
+                let calls = batch(&output.items, &schemas, &mut seen)?;
+                let text = answer(&output.items);
+                if calls.is_empty() {
+                    let reply = if text.is_empty() { output.text } else { text };
+                    if reply.is_empty() {
+                        return Err(Error::new("incomplete"));
+                    }
+                    if mode == Mode::Chat {
+                        r.input.extend(output.items.into_iter().filter(replayable));
+                        if !r.input.last().is_some_and(|v| v["role"] == "assistant") {
+                            r.input.push(json!({"role":"assistant","content":reply}))
+                        }
+                        if serde_json::to_vec(&r.input).map_err(|_| invalid())?.len() > LIMIT {
+                            return Err(Error::new("budget"));
+                        }
+                        self.history = std::mem::take(&mut r.input);
+                    }
+                    peer.event("round.completed", json!({}))?;
+                    return Ok(reply);
+                }
+                if r.calls.len() + calls.len() > MAX_ENTRIES {
+                    return Err(Error::new("history_limit"));
+                }
+                let mut entries = Vec::new();
+                let mut items = Vec::new();
+                for item in output.items.into_iter().filter(replayable) {
+                    if item["type"] == "function_call" {
+                        let call = &calls[entries.len()];
+                        let mut entry = self.registry.describe_call(call)?;
+                        entry.input_index = r.input.len() + items.len();
+                        entry.round = r.round;
+                        // Never accept another use of a bound operation key, even
+                        // if the provider chooses a fresh function_call id.
+                        if r.calls.iter().chain(&entries).any(|e| {
+                            e.name == entry.name
+                                && ((entry.operation_key.is_some()
+                                    && e.operation_key == entry.operation_key)
+                                    || (e.resolved
+                                        && r.input[e.input_index]["arguments"]
+                                            .as_str()
+                                            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                                            .as_ref()
+                                            == Some(&call.args)))
+                        }) {
+                            return Err(Error::new("duplicate_operation"));
+                        }
+                        entries.push(entry);
+                    }
+                    items.push(item)
+                }
+                validate_json(&Value::Array(items.clone()))?;
+                r.input.extend(items);
+                let first = r.calls.len();
+                r.calls.extend(entries);
+                self.checkpoint(&mut r, peer)?;
+                for e in &r.calls[first..] {
+                    peer.event("tool.requested", e.fields())?
+                }
+            }
+        }
+        .await;
+        if mode == Mode::Chat {
+            return result.map(Value::String).map_err(|e| {
+                if e.code == "context_limit" {
+                    Error::new("budget")
+                } else {
+                    e
+                }
+            });
+        }
+        let (kind, fields, result) = match result {
+            Ok(reply) => {
+                r.status = "completed".into();
+                r.answer = Some(reply.clone());
+                ("run.completed", json!({}), Ok(json!(reply)))
+            }
+            Err(mut e) => {
+                if peer.progress.borrow().disconnected {
+                    e = Error::new("closed")
+                }
+                r.stop(e.code);
+                let kind = match r.status.as_str() {
+                    "cancelled" => "run.cancelled",
+                    "paused" => "run.paused",
+                    _ => "run.failed",
+                };
+                let err = failure(e, &r);
+                let mut info = r.details();
+                info["code"] = json!(err.code);
+                (kind, json!({"error":info}), Err(err))
+            }
+        };
+        // Include the terminal event in the saved sequence before exposing it.
+        r.updated = timestamp();
+        r.seq = peer.progress.borrow().seq + u64::from(peer.events);
+        peer.progress.borrow_mut().view = r.view(true);
+        if let Err(mut err) = self.save(&r) {
+            let details = json!({"runId":r.id,"reason":"run_storage","resumable":false,"recovery":"inspect_checkpoint"});
+            err.details = Some(Box::new(details.clone()));
+            peer.progress.borrow_mut().view["status"] = json!("failed");
+            let _ = peer.event("run.failed", json!({"error":details}));
+            return Err(err);
+        }
+        peer.event(kind, fields)?;
+        result
+    }
+
+    async fn finish_batch(
+        &self,
+        r: &mut Run,
+        schemas: &BTreeMap<String, jsonschema::Validator>,
+        peer: &Peer<'_>,
+        end: Instant,
+    ) -> Result<()> {
+        if r.used_rounds >= r.limits.rounds {
+            return Err(Error::new("round_limit"));
+        }
+        let mut pending = Vec::new();
+        // Re-parse and validate every outstanding item against today's catalog.
+        for (i, e) in r.calls.iter().enumerate().filter(|(_, e)| e.pending()) {
+            let item = &r.input[e.input_index];
+            let call = batch(std::slice::from_ref(item), schemas, &mut HashSet::new())?
+                .pop()
+                .ok_or(Error::new("tools_changed"))?;
+            let current = self.registry.describe_call(&call)?;
+            if current.name != e.name
+                || current.ask != e.ask
+                || current.operation_key != e.operation_key
+                || call.id != e.call_id
+            {
+                return Err(Error::new("tools_changed"));
+            }
+            self.registry.available(e)?;
+            pending.push((i, call));
+        }
+        if r.used_calls + pending.len() > r.limits.calls {
+            return Err(Error::new("call_limit"));
+        }
+        r.used_rounds += 1;
+        let mut queue = pending.as_slice();
+        while let Some((i, first)) = queue.first() {
+            boundary(peer, end)?;
+            if r.result_bytes > r.limits.results {
+                r.request(&json!([{"tools":[]}]))?;
+            }
+            let a = &r.calls[*i];
+            let paired = queue.get(1).is_some_and(|(j, _)| {
+                let b = &r.calls[*j];
+                (a.server == "local" || a.server != b.server)
+                    && self.registry.independent(a)
+                    && self.registry.independent(b)
+            });
+            let count = if paired { 2 } else { 1 };
+            let group = &queue[..count];
+            for (idx, call) in group {
+                let e = &mut r.calls[*idx];
+                if e.ask {
+                    e.state = State::AwaitingApproval;
+                    self.checkpoint(r, peer)?;
+                    let e = &r.calls[*idx];
+                    peer.event("tool.approval_required", e.fields())?;
+                    if let Err(err) =
+                        within(peer, end, peer.approve(&e.server, &e.name, &call.args)).await
+                    {
+                        if err.code == "permission_denied" {
+                            let e = &mut r.calls[*idx];
+                            e.state = State::Denied;
+                            e.error = Some(err.code.into());
+                            self.checkpoint(r, peer)?;
+                            peer.event("tool.denied", r.calls[*idx].fields())?;
+                        }
+                        return Err(err);
+                    }
+                }
+                r.calls[*idx].state = State::Approved;
+                self.checkpoint(r, peer)?;
+                peer.event("tool.approved", r.calls[*idx].fields())?;
+                boundary(peer, end)?;
+            }
+            // A crash from here until the result checkpoint is indistinguishable
+            // from a lost reply. Mark the whole dispatch group before any I/O.
+            for (idx, _) in group {
+                r.calls[*idx].state = State::Sent;
+                r.calls[*idx].started_at_ms = Some(timestamp());
+                r.used_calls += 1;
+            }
+            self.checkpoint(r, peer)?;
+            for (idx, _) in group {
+                peer.event("tool.started", r.calls[*idx].fields())?
+            }
+            let left = within(peer, end, self.registry.dispatch(peer, first, r.round));
+            if let Some((j, second)) = group.get(1) {
+                let right = within(peer, end, self.registry.dispatch(peer, second, r.round));
+                tokio::pin!(left, right);
+                // Save each completion immediately. Never drop the other in-flight
+                // result just because its sibling failed.
+                let (x, y) = tokio::select! {
+                    v=&mut left=>{
+                        let x=self.settle(r,*i,v,peer);
+                        let y=self.settle(r,*j,right.await,peer);
+                        (x,y)
+                    }
+                    v=&mut right=>{
+                        let y=self.settle(r,*j,v,peer);
+                        let x=self.settle(r,*i,left.await,peer);
+                        (x,y)
+                    }
+                };
+                x?;
+                y?;
+            } else {
+                self.settle(r, *i, left.await, peer)?;
+            }
+            queue = &queue[count..];
+        }
+        Ok(())
+    }
+    fn settle(&self, r: &mut Run, i: usize, result: Result<Value>, peer: &Peer<'_>) -> Result<()> {
+        let settled = result.and_then(|v| r.record(i, &v));
+        if let Err(err) = &settled {
+            let entry = &mut r.calls[i];
+            entry.state = if matches!(err.code, "mcp_tool_error" | "tool_failed") {
+                State::Failed
+            } else {
+                State::Unknown
+            };
+            entry.error = Some(err.code.into());
+            entry.ended_at_ms = Some(timestamp());
+        }
+        self.checkpoint(r, peer)?;
+        peer.event(
+            if settled.is_ok() {
+                "tool.completed"
+            } else {
+                "tool.failed"
+            },
+            r.calls[i].fields(),
+        )?;
+        settled
+    }
+}
+fn resume_error(code: &'static str, r: &Run) -> Error {
+    let mut e = Error::new(code);
+    let mut details = r.details();
+    details["reason"] = json!(code);
+    details["recovery"] = json!(match code {
+        "tools_changed" => "restore_configuration",
+        "memory_missing" | "memory_changed" => "restore_memory",
+        "reauth_required" | "unauthorized" => "reauthenticate",
+        _ => "reconnect",
+    });
+    e.details = Some(Box::new(details));
+    e
+}
