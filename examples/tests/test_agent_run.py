@@ -7,7 +7,8 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "sdks" / "python"))
+if importlib.util.find_spec("agentport") is None:
+    sys.path.insert(0, str(ROOT / "sdks" / "python"))
 spec = importlib.util.spec_from_file_location("agent_run", ROOT / "examples" / "agent_run.py")
 demo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo)
@@ -83,10 +84,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_signed_out_and_list_do_not_send_or_sign_in(self):
         client = Fake()
-        self.assertEqual(await demo.main(["run", "--sample", "--model", "fake"], lambda *a, **k: client), 2)
+        self.assertEqual(await demo.main(["run", "--sample", "--model", "fake"], lambda *a, **k: client, no_lines), 2)
         self.assertEqual(client.calls, [])
         self.assertEqual(await demo.main(["list"], lambda *a, **k: client), 0)
         self.assertEqual(client.calls, ["list"])
+
+    async def test_no_redirected_consent(self):
+        from unittest.mock import patch
+        client = Fake()
+        with patch.object(sys.stdin, "isatty", return_value=False):
+            for args_ in (["connect"], ["run", "--sample", "--model", "fake"], ["resume", "r1", "--sample"]):
+                self.assertEqual(await demo.main(args_, lambda *a, **k: client), 2)
+        self.assertEqual(client.calls, [])
 
     async def test_structured_terminal_error(self):
         class Paused(Fake):

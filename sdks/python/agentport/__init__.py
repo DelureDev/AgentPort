@@ -274,14 +274,14 @@ class AgentPort:
     async def run(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None,
                   max_tool_rounds=None, max_tool_calls=None, max_context_bytes=None,
                   max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None):
-        options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, compact, tool_identity)
-        if persist: options['persist'] = persist
+        options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, None if compact is False else compact, tool_identity)
+        if persist is not False: options['persist'] = persist
         return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options)
     @staticmethod
     def _agent_options(rounds, calls, context, results, compact, identity):
         return {k: v for k, v in [('maxToolRounds', rounds), ('maxToolCalls', calls),
                 ('maxContextBytes', context), ('maxToolResultBytes', results),
-                ('compact', compact if compact else None), ('toolIdentity', identity)] if v is not None}
+                ('compact', compact), ('toolIdentity', identity)] if v is not None}
     async def pause(self, run_id): return await self._request('pauseRun', {'runId': run_id})
     async def cancel(self, run_id): return await self._request('cancelRun', {'runId': run_id})
     async def get_run(self, run_id): return await self._request('getRun', {'runId': run_id})
@@ -291,7 +291,7 @@ class AgentPort:
         return await self._request('resolveRun', {'runId': run_id, 'callId': call_id, 'result': result})
     async def resume(self, run_id, *, max_tool_rounds=None, max_tool_calls=None,
                      max_context_bytes=None, max_tool_result_bytes=None, timeout_ms=None,
-                     compact=False, tool_identity=None):
+                     compact=None, tool_identity=None):
         params = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, compact, tool_identity)
         params['runId'] = run_id
         if timeout_ms is not None: params['timeoutMs'] = timeout_ms

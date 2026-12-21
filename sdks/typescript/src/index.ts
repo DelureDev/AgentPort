@@ -9,7 +9,7 @@ export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-pla
 export interface Model { slug: string; display_name: string }
 export interface Approval { requestId: number; server: string; name: string; arguments: JsonObject; provider: string }
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
-export interface ToolInfo { name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
+export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
 export interface ConversationOptions { memoryKeys?: string[]; model?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
 export interface RunOptions extends ConversationOptions { maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
@@ -100,7 +100,8 @@ export class AgentPort {
   private frame(frame: any): void {
     if (!frame || typeof frame !== 'object' || frame.jsonrpc !== '2.0') throw new Error();
     if (frame.method === 'event') {
-      const handler = this.eventHandler;
+      const entry = this.pending.get(frame.params?.requestId);
+      const handler = entry?.active && entry.tools ? this.eventHandler : undefined;
       if (handler) this.events = this.events.then(async () => { try { await handler(frame.params); } catch { } });
     } else if (frame.method === 'text') {
       if (!Number.isSafeInteger(frame.params?.requestId) || typeof frame.params?.delta !== 'string') throw new Error();
@@ -224,8 +225,8 @@ export class AgentPort {
   }
   pause(runId: string): Promise<Json> { return this.request('pauseRun', { runId }); }
   cancel(runId: string): Promise<Json> { return this.request('cancelRun', { runId }); }
-  getRun(runId: string): Promise<Json> { return this.request('getRun', { runId }); }
-  listRuns(): Promise<Json[]> { return this.request('listRuns'); }
+  getRun(runId: string): Promise<JsonObject> { return this.request('getRun', { runId }); }
+  listRuns(): Promise<JsonObject[]> { return this.request('listRuns'); }
   deleteRun(runId: string): Promise<Json> { return this.request('deleteRun', { runId }); }
   resolveRun(runId: string, callId: string, result: Json): Promise<Json> { return this.request('resolveRun', { runId, callId, result }); }
   resume(runId: string, options: ResumeOptions = {}): Promise<string> {

@@ -9,10 +9,12 @@ in automatically. Running or resuming sends task context to the provider and
 consumes plan allowance or credits if enabled. MCP servers run with your host
 privileges: review a configuration before passing it to this program.
 
-Start from the repository root in an interactive terminal. Select an available
-model slug from your existing setup:
+Start from the repository root in an interactive terminal. The optional
+`connect` command opens browser authorization only after a typed confirmation.
+It lists model slugs for the same app name and profile as the demo.
 
 ```powershell
+python examples/agent_run.py --profile agent-demo connect
 python examples/agent_run.py --profile agent-demo run --sample --model YOUR_MODEL
 ```
 
@@ -42,6 +44,7 @@ python examples/agent_run.py --profile agent-demo get RUN_ID
 python examples/agent_run.py --profile agent-demo resume RUN_ID --sample
 python examples/agent_run.py --profile agent-demo cancel RUN_ID
 python examples/agent_run.py --profile agent-demo delete RUN_ID
+python examples/agent_run.py --profile agent-demo sign-out
 ```
 
 Do not open two active clients with the same profile. Use the live terminal

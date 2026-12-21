@@ -10,6 +10,7 @@ namespace AgentPort;
 
 public sealed class AgentPortException(string code, JsonNode? errorData = null) : Exception(code)
 {
+    public AgentPortException(string code) : this(code, null) { }
     public string Code { get; } = code;
     public JsonNode? ErrorData { get; } = errorData?.DeepClone();
 }
@@ -244,7 +245,10 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> ClearAsync(CancellationToken cancellationToken = default) => RequestAsync("clear", cancellationToken: cancellationToken);
     public Task<JsonNode?> ResumeAfterLimitAsync(CancellationToken cancellationToken = default) => RequestAsync("resumeAfterLimit", cancellationToken: cancellationToken);
     public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null) => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
-    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact, toolIdentity, persist));
+    // Keep the 0.3.1 CLR signature for already compiled consumers.
+    public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys)
+        => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
+    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist));
     async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys, JsonObject? options = null)
     {
         var p = options ?? new JsonObject(); p["text"] = text;
@@ -252,12 +256,12 @@ public sealed class AgentPortClient : IAsyncDisposable
         if (model != null) p["model"] = model; if (instructions != null) p["instructions"] = instructions; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
         return (await RequestAsync(method, p, token).ConfigureAwait(false))!.GetValue<string>();
     }
-    static JsonObject AgentOptions(int? rounds, int? calls, int? context, int? results, bool compact, string? identity, bool persist = false)
+    static JsonObject AgentOptions(int? rounds, int? calls, int? context, int? results, bool? compact, string? identity, bool persist = false)
     {
         var p = new JsonObject();
         if (rounds != null) p["maxToolRounds"] = rounds; if (calls != null) p["maxToolCalls"] = calls;
         if (context != null) p["maxContextBytes"] = context; if (results != null) p["maxToolResultBytes"] = results;
-        if (compact) p["compact"] = true; if (persist) p["persist"] = true; if (identity != null) p["toolIdentity"] = identity;
+        if (compact != null) p["compact"] = compact; if (persist) p["persist"] = true; if (identity != null) p["toolIdentity"] = identity;
         return p;
     }
     public Task<JsonNode?> PauseAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("pauseRun", new() { ["runId"] = runId }, cancellationToken);
@@ -266,7 +270,7 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> ListRunsAsync(CancellationToken cancellationToken = default) => RequestAsync("listRuns", cancellationToken: cancellationToken);
     public Task<JsonNode?> DeleteRunAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("deleteRun", new() { ["runId"] = runId }, cancellationToken);
     public Task<JsonNode?> ResolveRunAsync(string runId, string callId, JsonNode? result, CancellationToken cancellationToken = default) => RequestAsync("resolveRun", new() { ["runId"] = runId, ["callId"] = callId, ["result"] = result?.DeepClone() }, cancellationToken);
-    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool compact = false, string? toolIdentity = null, CancellationToken cancellationToken = default)
+    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool? compact = null, string? toolIdentity = null, CancellationToken cancellationToken = default)
     {
         var p = AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact, toolIdentity);
         p["runId"] = runId; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
