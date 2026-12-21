@@ -1,11 +1,11 @@
-"""AgentPort 0.5.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.6.0: local, asynchronous desktop AI client."""
 import asyncio
 import inspect
 from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.5.0'
+__version__ = '0.6.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
@@ -27,6 +27,7 @@ class AgentPort:
         self._start_lock, self._write_lock = asyncio.Lock(), asyncio.Lock()
         self._closed = False
         self._reasoning_effort_supported = False
+        self._capabilities = {}
         self._on_text = None
         self._on_event = None
         self._event_queues = {}
@@ -60,6 +61,7 @@ class AgentPort:
                     self._process = await asyncio.create_subprocess_exec(*self._command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT + 1)
                     self._reader = asyncio.create_task(self._read())
                     result = await self._request('initialize', {'protocol': 1, 'agentEvents': True, 'appName': self._app_name, 'profile': self._profile}, start=False)
+                    self._capabilities = result.get('capabilities', {})
                     self._reasoning_effort_supported = result.get('capabilities', {}).get('reasoningEffort') is True
                     if result.get('protocol') != 1:
                         raise AgentPortError('protocol_error')
@@ -87,8 +89,14 @@ class AgentPort:
         if method in ('chat', 'run') and params and 'reasoningEffort' in params:
             if not isinstance(params['reasoningEffort'], str) or not isinstance(params.get('model'), str):
                 raise AgentPortError('invalid_params')
-            if not self._reasoning_effort_supported:
+            if not self._reasoning_effort_supported or params['reasoningEffort'] in ('ultra', 'persistent') and self._capabilities.get(params['reasoningEffort']) is not True:
                 raise AgentPortError('unsupported_reasoning_effort')
+        if method in ('chat', 'run', 'resumeRun'):
+            for key, low, high in [('timeoutMs', 1, 86400000), ('modelTimeoutMs', 1, 86400000), ('maxToolRounds', 1, 512), ('maxToolCalls', 1, 512), ('maxStagnantRounds', 0, 512)]:
+                if key in params and (type(params[key]) is not int or not low <= params[key] <= high):
+                    raise AgentPortError('invalid_params')
+            if self._capabilities.get('longRuns') is not True and (any(k in params for k in ('modelTimeoutMs', 'maxStagnantRounds', 'renewDeadline')) or params.get('timeoutMs', 0) > 600000 or params.get('maxToolRounds', 0) > 20 or params.get('maxToolCalls', 0) > 64):
+                raise AgentPortError('unsupported')
         self._next_id += 1
         request_id = self._next_id
         future = asyncio.get_running_loop().create_future()
@@ -276,14 +284,15 @@ class AgentPort:
     async def list_models(self): return await self._request('listModels')
     async def clear(self): return await self._request('clear')
     async def resume_after_limit(self): return await self._request('resumeAfterLimit')
-    async def chat(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None):
-        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys, reasoning_effort=reasoning_effort)
+    async def chat(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None, model_timeout_ms=None):
+        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys, reasoning_effort=reasoning_effort, model_timeout_ms=model_timeout_ms)
     async def run(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None,
                   max_tool_rounds=None, max_tool_calls=None, max_context_bytes=None,
-                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None):
+                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None):
         options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, None if compact is False else compact, tool_identity)
+        if max_stagnant_rounds is not None: options['maxStagnantRounds'] = max_stagnant_rounds
         if persist is not False: options['persist'] = persist
-        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options, reasoning_effort)
+        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options, reasoning_effort, model_timeout_ms)
     @staticmethod
     def _agent_options(rounds, calls, context, results, compact, identity):
         return {k: v for k, v in [('maxToolRounds', rounds), ('maxToolCalls', calls),
@@ -298,16 +307,21 @@ class AgentPort:
         return await self._request('resolveRun', {'runId': run_id, 'callId': call_id, 'result': result})
     async def resume(self, run_id, *, max_tool_rounds=None, max_tool_calls=None,
                      max_context_bytes=None, max_tool_result_bytes=None, timeout_ms=None,
-                     compact=None, tool_identity=None):
+                     compact=None, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None, renew_deadline=None):
         params = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, compact, tool_identity)
+        if model_timeout_ms is not None: params['modelTimeoutMs'] = model_timeout_ms
+        if max_stagnant_rounds is not None: params['maxStagnantRounds'] = max_stagnant_rounds
+        if renew_deadline is not None:
+            if type(renew_deadline) is not bool: raise AgentPortError('invalid_params')
+            params['renewDeadline'] = renew_deadline
         params['runId'] = run_id
         if timeout_ms is not None: params['timeoutMs'] = timeout_ms
         tools = dict(self._tools)
         params['tools'] = [entry[0] for entry in tools.values()]
         return await self._request('resumeRun', params, tools=tools)
-    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys, options=None, reasoning_effort=None):
+    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys, options=None, reasoning_effort=None, model_timeout_ms=None):
         params = {'text': text, **(options or {})}
-        for key, value in [('reasoningEffort', reasoning_effort), ('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms)]:
+        for key, value in [('reasoningEffort', reasoning_effort), ('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms), ('modelTimeoutMs', model_timeout_ms)]:
             if value is not None: params[key] = value
         if memory_keys is not None: params['memoryKeys'] = list(memory_keys)
         tools = dict(self._tools) if method == 'run' else None

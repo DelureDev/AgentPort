@@ -159,3 +159,16 @@ test('an event callback can await another agent request without waiting on itsel
     } finally { await client.close(); }
   }
 });
+
+test('long run budgets and legacy rejection', async () => {
+  const client = new AgentPort('Test'); const legacy = new AgentPort('Test', { profile: 'legacy' });
+  try {
+    for (const reasoningEffort of ['ultra', 'persistent']) {
+      const p = JSON.parse(await client.run('effort-echo', { model: 'fake', reasoningEffort, timeoutMs: 86400000, modelTimeoutMs: 86400000, maxToolRounds: 512, maxToolCalls: 512, maxStagnantRounds: 0 }));
+      assert.equal(p.maxStagnantRounds, 0); assert.equal(p.reasoningEffort, reasoningEffort);
+    }
+    for (const options of [{ timeoutMs: 86400001 }, { modelTimeoutMs: 0 }, { maxToolCalls: 513 }, { maxStagnantRounds: -1 }]) await assert.rejects(client.run('effort-echo', options), { code: 'invalid_params' });
+    for (const options of [{ modelTimeoutMs: 1 }, { maxStagnantRounds: 0 }, { timeoutMs: 86400000 }, { maxToolRounds: 512 }]) await assert.rejects(legacy.run('effort-echo', options), { code: 'unsupported' });
+    await assert.rejects(legacy.resume('r1', { renewDeadline: true }), { code: 'unsupported' });
+  } finally { await client.close(); await legacy.close(); }
+});

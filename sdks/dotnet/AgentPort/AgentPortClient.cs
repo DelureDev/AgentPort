@@ -46,6 +46,7 @@ public sealed class AgentPortClient : IAsyncDisposable
     long nextId;
     volatile bool closed;
     bool reasoningEffortSupported;
+    JsonObject capabilities = new();
     readonly object disposalLock = new();
     Task? disposalTask;
     public event Action<string>? OnText;
@@ -97,6 +98,7 @@ public sealed class AgentPortClient : IAsyncDisposable
             reader = ReadAsync();
             if (closed) throw new AgentPortException("client_closed");
             var result = await RequestAsync("initialize", new() { ["protocol"] = 1, ["agentEvents"] = true, ["appName"] = appName, ["profile"] = profile }, cancellationToken, false).ConfigureAwait(false);
+            capabilities = result?["capabilities"] as JsonObject ?? new();
             reasoningEffortSupported = result?["capabilities"]?["reasoningEffort"]?.ToJsonString() == "true";
             if (result?["protocol"]?.GetValue<int>() != 1) throw new AgentPortException("protocol_error");
         }
@@ -123,7 +125,13 @@ public sealed class AgentPortClient : IAsyncDisposable
         if (method is "chat" or "run" && parameters?.ContainsKey("reasoningEffort") == true)
         {
             if (parameters["model"] is not JsonValue modelValue || !modelValue.TryGetValue<string>(out _)) throw new AgentPortException("invalid_params");
-            if (!reasoningEffortSupported) throw new AgentPortException("unsupported_reasoning_effort");
+            if (!reasoningEffortSupported || parameters["reasoningEffort"]?.GetValue<string>() is "ultra" or "persistent" && capabilities[parameters["reasoningEffort"]!.GetValue<string>()]?.ToJsonString() != "true") throw new AgentPortException("unsupported_reasoning_effort");
+        }
+        if (method is "chat" or "run" or "resumeRun")
+        {
+            foreach (var (key, low, high) in new[] { ("timeoutMs", 1, 86400000), ("modelTimeoutMs", 1, 86400000), ("maxToolRounds", 1, 512), ("maxToolCalls", 1, 512), ("maxStagnantRounds", 0, 512) })
+                if (parameters?[key] is JsonNode value && (value.GetValue<int>() < low || value.GetValue<int>() > high)) throw new AgentPortException("invalid_params");
+            if (capabilities["longRuns"]?.ToJsonString() != "true" && (parameters!.ContainsKey("renewDeadline") || parameters.ContainsKey("modelTimeoutMs") || parameters.ContainsKey("maxStagnantRounds") || parameters["timeoutMs"]?.GetValue<int>() > 600000 || parameters["maxToolRounds"]?.GetValue<int>() > 20 || parameters["maxToolCalls"]?.GetValue<int>() > 64)) throw new AgentPortException("unsupported");
         }
         var id = Interlocked.Increment(ref nextId);
         var source = new Pending();
@@ -252,13 +260,16 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> ClearAsync(CancellationToken cancellationToken = default) => RequestAsync("clear", cancellationToken: cancellationToken);
     public Task<JsonNode?> ResumeAfterLimitAsync(CancellationToken cancellationToken = default) => RequestAsync("resumeAfterLimit", cancellationToken: cancellationToken);
     public Task<string> ChatAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys) => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
-    public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, string? reasoningEffort = null)
+    public Task<string> ChatAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, string? reasoningEffort)
         => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, reasoningEffort == null ? null : new JsonObject { ["reasoningEffort"] = reasoningEffort });
+    public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, string? reasoningEffort = null, int? modelTimeoutMs = null)
+        => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, BudgetOptions(new JsonObject(), modelTimeoutMs, null), reasoningEffort);
     // Keep the 0.3.1 CLR signature for already compiled consumers.
     public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys)
         => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
     public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist));
-    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null, string? reasoningEffort = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), reasoningEffort);
+    public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity, string? reasoningEffort) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), reasoningEffort);
+    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null, string? reasoningEffort = null, int? modelTimeoutMs = null, int? maxStagnantRounds = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, BudgetOptions(AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), modelTimeoutMs, maxStagnantRounds), reasoningEffort);
     async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys, JsonObject? options = null, string? reasoningEffort = null)
     {
         if (reasoningEffort != null) (options ??= new JsonObject())["reasoningEffort"] = reasoningEffort;
@@ -281,11 +292,21 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> ListRunsAsync(CancellationToken cancellationToken = default) => RequestAsync("listRuns", cancellationToken: cancellationToken);
     public Task<JsonNode?> DeleteRunAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("deleteRun", new() { ["runId"] = runId }, cancellationToken);
     public Task<JsonNode?> ResolveRunAsync(string runId, string callId, JsonNode? result, CancellationToken cancellationToken = default) => RequestAsync("resolveRun", new() { ["runId"] = runId, ["callId"] = callId, ["result"] = result?.DeepClone() }, cancellationToken);
-    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool? compact = null, string? toolIdentity = null, CancellationToken cancellationToken = default)
+    public Task<string> ResumeAsync(string runId, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, int? timeoutMs, bool? compact, string? toolIdentity, CancellationToken cancellationToken)
+        => ResumeAsync(runId, maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, timeoutMs, compact, toolIdentity, cancellationToken, null, null, null);
+    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool? compact = null, string? toolIdentity = null, CancellationToken cancellationToken = default, int? modelTimeoutMs = null, int? maxStagnantRounds = null, bool? renewDeadline = null)
     {
         var p = AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact, toolIdentity);
+        BudgetOptions(p, modelTimeoutMs, maxStagnantRounds);
+        if (renewDeadline != null) p["renewDeadline"] = renewDeadline;
         p["runId"] = runId; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
         return (await RequestAsync("resumeRun", p, cancellationToken).ConfigureAwait(false))!.GetValue<string>();
+    }
+    static JsonObject BudgetOptions(JsonObject p, int? modelTimeoutMs, int? maxStagnantRounds)
+    {
+        if (modelTimeoutMs != null) p["modelTimeoutMs"] = modelTimeoutMs;
+        if (maxStagnantRounds != null) p["maxStagnantRounds"] = maxStagnantRounds;
+        return p;
     }
     public ValueTask DisposeAsync()
     {

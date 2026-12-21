@@ -2,7 +2,7 @@
 
 Python 3.10+; no runtime dependencies. Install the wheel matching your platform.
 
-For AgentPort 0.5.0, use a local build
+For AgentPort 0.6.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -110,9 +110,9 @@ snapshotted for each run or tool call, and a late answer after completion or can
 
 ### Long-running agent tasks
 
-Each execution segment accepts `maxToolRounds` (1–20), `maxToolCalls`
-(1–64), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
-aggregate), and `timeoutMs` (1–600000). Python uses snake_case names.
+Each execution segment accepts `maxToolRounds` (1–512), `maxToolCalls`
+(1–512), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
+aggregate), and `timeoutMs` (1–86400000). Python uses snake_case names.
 The core validates budgets and reserves a final model answer round.
 `persist` defaults to false. Opt in to durable checkpoints. `compact` defaults
 to false and enables deterministic context compaction without paid model calls.
@@ -174,3 +174,20 @@ await client.chat('Continue')  # automatic model and provider effort
 ```
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
+
+
+Version 0.6.0 keeps protocol 1 and existing defaults: segment timeout 120000 ms,
+3 tool rounds, 16 tool calls. `timeoutMs` is 1..86400000; `modelTimeoutMs`
+(1..86400000) limits each model request, and omission inherits the remaining
+segment budget. Run/resume accept `maxStagnantRounds` (0..512, default 3;
+0 disables), and tool rounds/calls up to 512. Python uses snake_case.
+
+Higher usage is opt-in: select an explicit model and `reasoningEffort: "ultra"`
+or `"persistent"` (Python `reasoning_effort`; .NET named `reasoningEffort`).
+Ultra delegation and Persistent extended reasoning require provider support.
+These efforts and long-run budgets require the corresponding core capability;
+older cores are rejected locally without silently downgrading effort.
+Use protected checkpoints with `persist: true` and a stable `toolIdentity` when
+using inline tools. Resume retains the original model and effort. Only an explicit
+resume `renewDeadline: true` (Python `renew_deadline=True`) authorizes one new
+24-hour window for an expired Persistent run; otherwise omit it.
