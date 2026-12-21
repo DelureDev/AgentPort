@@ -1,6 +1,6 @@
 # Release procedure
 
-AgentPort 0.4.0 includes [signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0). A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
+AgentPort 0.5.0 includes [signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0). A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
 
 ## Control access to build artifacts
 

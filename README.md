@@ -2,7 +2,7 @@
 
 ![AgentPort — ChatGPT for local apps](docs/assets/banner.svg)
 
-[![AgentPort 0.4.0 · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0)
+[![AgentPort 0.5.0 · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0)
 
 **Build a desktop app that works with your ChatGPT plan.** Start with an idea and an AI coding assistant, or add ChatGPT to an app you already have. AgentPort is the library your app uses to sign people in and stream replies. Each person connects their own eligible account. No developer API key required.
 
@@ -32,7 +32,7 @@ https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
 https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
 https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
 Check my OS and processor. Verify the SDK before installing locally.
-https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0
+https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0
 
 Start with invoice-24.pdf, invoice-25.pdf and beach.jpg as text.
 Show a preview and a table of suggested folders. Never scan or move
@@ -72,13 +72,13 @@ Prebuilt packages support **Windows x64**, **macOS 11+ on Apple silicon** and **
 
 [Python](examples/first-chat.md#python) · [JavaScript](examples/first-chat.md#javascript) · [TypeScript](examples/first-chat.md#typescript) · [C#](examples/first-chat.md#c)
 
-[Download the examples ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip). The walkthroughs fetch the matching package from [the signed release](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0). We have no registry packages on PyPI, npm or NuGet. [Verify downloads](docs/SIGNING.md) · [Build from source](docs/LOCAL-BUILD.md)
+[Download the examples ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip). The walkthroughs fetch the matching package from [the signed release](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0). We have no registry packages on PyPI, npm or NuGet. [Verify downloads](docs/SIGNING.md) · [Build from source](docs/LOCAL-BUILD.md)
 
 ## Will my plan work?
 
 | Account | What we observed |
 | --- | --- |
-| Personal Plus | [Tested on Windows x64](docs/VERIFICATION.md#historical-031-results) with the 0.3.1 Python SDK. See [0.4.0 results](docs/VERIFICATION.md#results) for the latest account check. |
+| Personal Plus | [Tested on Windows x64](docs/VERIFICATION.md#historical-031-results) with the 0.3.1 Python SDK. See [0.5.0 results](docs/VERIFICATION.md#results) for the latest account check. |
 | Personal Free | One trial could not grant plan usage. Availability can change. |
 | Managed workspace | One trial was blocked by the organization. An administrator may need to allow the integration. |
 | Personal Pro and other plans | No verified result from this project yet. |
@@ -98,11 +98,15 @@ The consent screen determines access for your app, workspace and region. Model a
 
 You build the interface and decide which data and actions to expose. Each person must connect their own eligible account. Sharing one subscription through a backend, reselling access or putting plan usage behind a paywall falls outside this integration. [Host responsibilities](docs/INTEGRATION.md) · [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)
 
+## Choose a reasoning level
+
+Use `listModels` to show the levels available for each model in the connected profile. For one `chat` turn or `run`, pass a model and one of its advertised levels. AgentPort keeps the selection through tool calls and resume. Omit the level to use the provider default. [SDK examples and CLI](docs/GUIDE.md#choose-a-reasoning-level) · [Protocol](docs/PROTOCOL.md#reasoning-effort)
+
 ## Longer agent tasks
 
 A single `run` can use up to 20 tool rounds and 64 calls, plus a final model answer. The defaults remain 3 rounds and 16 calls. Follow real events, pause or cancel, and opt into encrypted checkpoints to resume after restarting. If a tool reply is lost, the app must verify the outcome before continuing.
 
-[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). These APIs are included in every 0.4.0 SDK.
+[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). These APIs are included in every 0.5.0 SDK.
 
 ## Account and data safety
 

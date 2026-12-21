@@ -89,7 +89,7 @@ A tool definition contains `name`, `description` and a strict object `parameters
 
 A reverse request uses an opaque string ID. Echo it exactly in either a result or an error. For a failed or declined handler send `{"jsonrpc":"2.0","id":"tool-b4b2","error":{"code":-32000,"message":"tool_failed"}}`. Never include a stack trace or the original exception. Protect against prompt injection inside the application by validating authorization, intended resources and user consent independently.
 
-The core allows 64 definitions, 64 KiB per schema, 4096 bytes per description and 512000 bytes per argument string. The defaults are four model rounds, 16 unique calls and 1 MiB of cumulative tool results. The final round must complete without further calls. AgentPort 0.4.0 supports [per-run limits](#agent-runs). Model request bodies, chat context and individual streams have size limits. Start a new conversation if the history reaches its budget.
+The core allows 64 definitions, 64 KiB per schema, 4096 bytes per description and 512000 bytes per argument string. The defaults are four model rounds, 16 unique calls and 1 MiB of cumulative tool results. The final round must complete without further calls. AgentPort 0.4.0 and later support [per-run limits](#agent-runs). Model request bodies, chat context and individual streams have size limits. Start a new conversation if the history reaches its budget.
 
 ## MCP tools and approvals
 
@@ -134,7 +134,7 @@ See the [troubleshooting table](FAQ.md#troubleshooting) and [authentication desi
 
 ## Agent runs
 
-AgentPort 0.4.0 adds this extension. Send `agentEvents: true` in `initialize.params` to receive `event` notifications. Check `result.capabilities.agentRuns` before using new methods. The core stays on protocol 1 and suppresses these notifications for older clients. See the [run and recovery guide](AGENT-RUNS.md) for safety requirements.
+AgentPort 0.4.0 introduced this extension. Send `agentEvents: true` in `initialize.params` to receive `event` notifications. Check `result.capabilities.agentRuns` before using new methods. The core stays on protocol 1 and suppresses these notifications for older clients. See the [run and recovery guide](AGENT-RUNS.md) for safety requirements.
 
 | Wire method | Python | Node | .NET | Parameters |
 | --- | --- | --- | --- | --- |

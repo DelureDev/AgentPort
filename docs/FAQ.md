@@ -34,7 +34,7 @@ Approval gives the **local application** useful authority. It can ask OpenAI to 
 
 ## I have ChatGPT Plus. What should I expect?
 
-The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used a 0.3.1 build. The release report records the 0.4.0 check separately. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
+The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used a 0.3.1 build. The release report records the 0.5.0 check separately. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
 
 The app requests identity, email, ongoing access and permission to use your plan. Only proceed if the app and data preview match what you expect. Requests consume allowance and can spend [extra credits](https://chatgpt.com/settings/usage) if enabled. An app can stay connected after you close it.
 

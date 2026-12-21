@@ -8,7 +8,7 @@
 
 Prebuilt packages support Windows x64, macOS ARM64 and Linux glibc 2.35+ x64 or ARM64. You need Python 3.10+, Node.js 22+ or .NET 8+, depending on your app. Check the platform table below before downloading. Browser-only apps need a supported local desktop component.
 
-The [GitHub release](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0) includes the native runtime. The project has no PyPI, npm or NuGet registry release. Avoid CI artifacts and third-party mirrors.
+The [GitHub release](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0) includes the native runtime. The project has no PyPI, npm or NuGet registry release. Avoid CI artifacts and third-party mirrors.
 
 Use two neighboring folders, a trusted checkout named `AgentPort` and your app named `MyApp`. In the commands below, `cd ../MyApp` means leave the checkout and enter your app. If your folders differ, adjust the paths. Start each SDK walkthrough in `AgentPort`. If you extracted the [project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip), rename its inner `AgentPort-main` folder to `AgentPort` for these commands. Keep your app in its own folder.
 
@@ -48,14 +48,14 @@ On Windows, run from `MyApp`.
 
 ```powershell
 py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.4.0
+.\.venv\Scripts\python.exe -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.5.0
 ```
 
 On macOS or Linux, run from `MyApp`.
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.4.0
+.venv/bin/python -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.5.0
 ```
 
 Run your app with the same environment's Python. When the folders are elsewhere, replace `../AgentPort/out/packages` with the full path in quotes.
@@ -69,7 +69,7 @@ The following commands assume `MyApp` already has a `package.json`. If starting 
 ```sh
 node scripts/get_sdk.mjs node
 cd ../MyApp
-npm install --ignore-scripts --offline --no-audit --no-fund ../AgentPort/out/packages/agentport-connector-0.4.0-win-x64.tgz
+npm install --ignore-scripts --offline --no-audit --no-fund ../AgentPort/out/packages/agentport-connector-0.5.0-win-x64.tgz
 ```
 
 The offline command requires the other dependencies your app needs to be available locally. npm records the archive path in your project. Keep the verified archive available at that path for future installs.
@@ -85,7 +85,7 @@ This example assumes the `.csproj` file is in `MyApp`. For a new empty folder ru
 ```sh
 node scripts/get_sdk.mjs dotnet
 cd ../MyApp
-dotnet add package AgentPort.win-x64 --version 0.4.0 --source ../AgentPort/out/packages
+dotnet add package AgentPort.win-x64 --version 0.5.0 --source ../AgentPort/out/packages
 ```
 
 If your project file is in a subfolder, run the last command beside that file and adjust the relative package path. For a future restore on a fresh machine, supply the verified folder as a package source alongside any other sources your project requires.
@@ -102,6 +102,23 @@ The NuGet package supplies RID-specific native assets. Use normal directory depl
 4. List models for the connected account. Use a returned `slug` or omit `model` to select the first visible model. Do not assume a particular model or workspace is available.
 5. Serialize operations. Cancellation and sign-out can interrupt an active turn. Wait for in-flight work to settle. Refrain from automatic retries, especially after tool execution. Handle the [safe error codes](FAQ.md#troubleshooting).
 6. Call `clear` to forget conversation history. Closing releases the profile lock while preserving any protected registration. Invoke `sign_out`, `signOut` or `SignOutAsync` to retire the local grant and request revocation. Check warnings and offer [manual disconnection](../SECURITY.md#disconnect-and-recover).
+
+## Choose a reasoning level
+
+In 0.5.0, refresh the model picker after connecting or changing profiles. List each model’s `reasoningEfforts` in the order received. Offer an automatic choice even if the list is empty or missing. A reported `defaultReasoningEffort` is a hint for display. Omit the field for automatic mode, including on the next chat turn.
+
+```python
+models = await client.list_models()
+selected = next((m for m in models if m.get("reasoningEfforts")), None)
+if selected:
+    level = selected["reasoningEfforts"][0]
+    await client.chat("Compare the two options.", model=selected["slug"], reasoning_effort=level)
+    await client.chat("Summarize in one sentence.", model=selected["slug"])
+```
+
+The [agent CLI](../examples/README.md#long-running-agent-cli) lists choices on `connect`. Use `run --sample --model YOUR_MODEL --reasoning-effort LEVEL` with values from that list. Higher levels may take longer and consume more plan allowance. A paused run keeps its original model and level. If access changes, AgentPort stops before executing pending tools. It never silently substitutes another level.
+
+Existing calls and checkpoints without a selected level continue to use provider defaults. With an older core, a new SDK rejects explicit effort locally. See the [Python](../sdks/python/README.md#reasoning-effort), [Node](../sdks/typescript/README.md#reasoning-effort) and [.NET](../sdks/dotnet/README.md#reasoning-effort) examples and [protocol errors](PROTOCOL.md#reasoning-effort).
 
 ## Add a read-only tool
 
@@ -128,7 +145,7 @@ Follow the [MCP and memory guide](MCP.md) for a runnable example, permission def
 
 ## Upgrade from 0.3.1
 
-Install the [signed 0.4.0 SDK](SIGNING.md) to use the [agent APIs](AGENT-RUNS.md). Each archive contains the matching core. Start with an empty download directory to keep the previous version and its proofs separate. A raw protocol client can detect `capabilities.agentRuns` and opt into notifications with `agentEvents: true`.
+Install the [signed 0.5.0 SDK](SIGNING.md) to use the [agent APIs](AGENT-RUNS.md). Each archive contains the matching core. Start with an empty download directory to keep the previous version and its proofs separate. A raw protocol client can detect `capabilities.agentRuns` and opt into notifications with `agentEvents: true`.
 
 Existing `run` calls still return text, start a separate task, default to 3 tool rounds and 16 calls, and do not write checkpoints unless requested. `on_text`, current approval policies and `resumeAfterLimit` remain supported. Old callers that check `budget` can additionally inspect `reason`. A long run from the experimental Python patch can keep its three keyword arguments. Discard the patch when building this source. Existing chat and note records need no conversion. A prior uncheckpointed task cannot be recovered.
 
