@@ -157,3 +157,21 @@ await client.ResolveRunAsync(runId, callId, verifiedResult);
 await client.DeleteRunAsync(runId);
 // AgentPortException.Code and .ErrorData retain structured recovery information.
 ```
+
+
+### Reasoning effort
+
+```csharp
+var models = (await client.ListModelsAsync())!.AsArray();
+var model = models.FirstOrDefault(m => m?["reasoningEfforts"] is System.Text.Json.Nodes.JsonArray levels && levels.Count > 0);
+if (model != null)
+{
+    var slug = model["slug"]!.GetValue<string>();
+    var level = model["reasoningEfforts"]![0]!.GetValue<string>();
+    await client.ChatAsync("Compare options", model: slug, reasoningEffort: level);
+    await client.RunAsync("Compare options", model: slug, reasoningEffort: level);
+}
+await client.ChatAsync("Continue"); // automatic model and provider effort
+```
+
+Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list; `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`; it is never silently dropped. Resume preserves the saved model and effort and accepts no overrides.

@@ -6,14 +6,14 @@ const LIMIT = 8 * 1024 * 1024;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
 export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-plan' | 'reauth-required'; email?: string; warning?: string }
-export interface Model { slug: string; display_name: string }
+export interface Model { slug: string; display_name: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string }
 export interface Approval { requestId: number; server: string; name: string; arguments: JsonObject; provider: string }
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
-export interface ConversationOptions { memoryKeys?: string[]; model?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
+export interface ConversationOptions { memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
 export interface RunOptions extends ConversationOptions { maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
-export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'instructions' | 'persist'>;
+export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist'>;
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
@@ -44,6 +44,7 @@ export class AgentPort {
   onApproval(handler: ApprovalHandler): this { this.approval = handler; return this; }
   private nextId = 0;
   private closed = false;
+  private reasoningEffortSupported = false;
   private closePromise?: Promise<void>;
   private readonly profile: string;
   constructor(private readonly appName: string, options: { profile?: string } = {}) { this.profile = options.profile ?? 'default'; }
@@ -76,6 +77,7 @@ export class AgentPort {
           } catch { this.fail(); }
         });
         const result = await this.request('initialize', { protocol: 1, agentEvents: true, appName: this.appName, profile: this.profile }, {}, false);
+        this.reasoningEffortSupported = result?.capabilities?.reasoningEffort === true;
         if (result?.protocol !== 1) throw new AgentPortError('protocol_error');
       } catch (error) {
         this.fail();
@@ -159,6 +161,10 @@ export class AgentPort {
       await this.abortable(this.start(), options.signal);
     }
     options.signal?.throwIfAborted();
+    if ((method === 'chat' || method === 'run') && params.reasoningEffort !== undefined) {
+      if (typeof params.reasoningEffort !== 'string' || typeof params.model !== 'string') throw new AgentPortError('invalid_params');
+      if (!this.reasoningEffortSupported) throw new AgentPortError('unsupported_reasoning_effort');
+    }
     const id = ++this.nextId;
     let abort: (() => void) | undefined;
     try {
@@ -218,6 +224,7 @@ export class AgentPort {
   private conversation(method: string, text: string, options: RunOptions): Promise<string> {
     const params: JsonObject = { text };
     if (options.memoryKeys !== undefined) params.memoryKeys = [...options.memoryKeys];
+    if (options.reasoningEffort !== undefined) params.reasoningEffort = options.reasoningEffort;
     if (options.model !== undefined) params.model = options.model;
     if (options.instructions !== undefined) params.instructions = options.instructions;
     if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
@@ -233,6 +240,7 @@ export class AgentPort {
   deleteRun(runId: string): Promise<Json> { return this.request('deleteRun', { runId }); }
   resolveRun(runId: string, callId: string, result: Json): Promise<Json> { return this.request('resolveRun', { runId, callId, result }); }
   resume(runId: string, options: ResumeOptions = {}): Promise<string> {
+    if ('model' in options || 'reasoningEffort' in options) return Promise.reject(new AgentPortError('invalid_params'));
     const params: JsonObject = { runId };
     for (const key of ['maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const snapshot = new Map(this.tools);

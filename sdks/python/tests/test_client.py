@@ -6,6 +6,27 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
+    async def test_reasoning_effort(self):
+        import json
+        models = await self.client.list_models()
+        self.assertEqual(models[0]['reasoningEfforts'], ['low', 'high'])
+        self.assertEqual(models[0]['defaultReasoningEffort'], 'low')
+        self.assertNotIn('reasoningEfforts', models[1])
+        for method in (self.client.chat, self.client.run):
+            self.assertEqual(json.loads(await method('effort-echo', model='fake', reasoning_effort='high'))['reasoningEffort'], 'high')
+            self.assertNotIn('reasoningEffort', json.loads(await method('effort-echo')))
+            with self.assertRaisesRegex(AgentPortError, '^invalid_params$'):
+                await method('effort-echo', reasoning_effort='high')
+        legacy = AgentPort('Test', profile='legacy', _command=self.client._command)
+        try:
+            for method in (legacy.chat, legacy.run):
+                with self.assertRaisesRegex(AgentPortError, '^unsupported_reasoning_effort$'):
+                    await method('effort-echo', model='fake', reasoning_effort='high')
+                self.assertNotIn('reasoningEffort', json.loads(await method('effort-echo')))
+        finally: await legacy.close()
+        for options in ({'model': 'fake'}, {'reasoning_effort': 'high'}):
+            with self.assertRaises(TypeError): await self.client.resume('r1', **options)
+
     async def test_agent_terminal_events_and_lifecycle(self):
         events = []
         async def event(e):

@@ -14,12 +14,16 @@ if (args.Contains("--fake"))
             for (var seq = 1; seq <= 3; seq++) Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "event", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["runId"] = "r1", ["seq"] = seq, ["type"] = "run.failed" } }.ToJsonString());
             Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["error"] = new JsonObject { ["code"] = -32000, ["data"] = new JsonObject { ["code"] = "paused", ["runId"] = "r1", ["resumable"] = true } } }.ToJsonString()); continue;
         }
+        if (f["method"]?.GetValue<string>() is "chat" or "run" && f["params"]!["text"]?.GetValue<string>() == "effort-echo")
+        {
+            Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["result"] = f["params"]!.ToJsonString() }.ToJsonString()); continue;
+        }
         switch (f["method"]?.GetValue<string>())
 
         {
             case "pauseRun": case "cancelRun": case "getRun": case "deleteRun": case "resolveRun": result = f["params"]!.DeepClone(); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.4.0" }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.4.0", ["capabilities"] = new JsonObject { ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -53,6 +57,28 @@ ProcessStartInfo Fake()
     info.ArgumentList.Add("--fake"); return info;
 }
 void Check(bool ok) { if (!ok) throw new Exception("Assertion failed"); }
+// These exact CLR signatures remain available to already compiled callers.
+Check(typeof(AgentPortClient).GetMethod("ChatAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>) }) != null);
+Check(typeof(AgentPortClient).GetMethod("RunAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>), typeof(int?), typeof(int?), typeof(int?), typeof(int?), typeof(bool), typeof(bool), typeof(string) }) != null);
+foreach (var profile in new[] { "default", "legacy" })
+{
+    await using var effortClient = new AgentPortClient("Test", processStartInfo: Fake(), profile: profile);
+    foreach (var run in new[] { false, true })
+    {
+        Task<string> Call(string? model = null, string? effort = null) => run
+            ? effortClient.RunAsync("effort-echo", model: model, reasoningEffort: effort)
+            : effortClient.ChatAsync("effort-echo", model: model, reasoningEffort: effort);
+        Check(!JsonNode.Parse(await Call())!.AsObject().ContainsKey("reasoningEffort"));
+        try { await Call(effort: "high"); throw new Exception("Expected invalid_params"); }
+        catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+        if (profile == "legacy")
+        {
+            try { await Call("fake", "high"); throw new Exception("Expected unsupported_reasoning_effort"); }
+            catch (AgentPortException e) { Check(e.Code == "unsupported_reasoning_effort"); }
+        }
+        else Check(JsonNode.Parse(await Call("fake", "high"))!["reasoningEffort"]!.GetValue<string>() == "high");
+    }
+}
 await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
 {
     Check((await client.GetSessionAsync())!["state"]!.GetValue<string>() == "signed-out");

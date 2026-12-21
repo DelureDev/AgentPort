@@ -159,3 +159,19 @@ history = await client.list_runs()
 await client.resolve_run(run_id, call_id, verified_result)
 await client.delete_run(run_id)
 ```
+
+
+### Reasoning effort
+
+```python
+models = await client.list_models()
+# Choose an actual model and level advertised for this profile.
+model = next((m for m in models if m.get('reasoningEfforts')), None)
+if model:
+    level = model['reasoningEfforts'][0]
+    await client.chat('Compare options', model=model['slug'], reasoning_effort=level)
+    await client.run('Compare options', model=model['slug'], reasoning_effort=level)
+await client.chat('Continue')  # automatic model and provider effort
+```
+
+Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list; `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`; it is never silently dropped. Resume preserves the saved model and effort and accepts no overrides.

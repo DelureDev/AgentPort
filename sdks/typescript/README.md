@@ -178,3 +178,19 @@ await client.deleteRun(runId);
 `Config.parallelTools` names tools the host attests are independent reads.
 `Config.operationKeys` maps qualified tool names to an existing string argument
 used as the operation key. These are explicit host assertions, not inferred guarantees.
+
+
+### Reasoning effort
+
+```ts
+const models = await client.listModels();
+const model = models.find(m => m.reasoningEfforts?.length);
+if (model) {
+  const reasoningEffort = model.reasoningEfforts![0];
+  await client.chat('Compare options', { model: model.slug, reasoningEffort });
+  await client.run('Compare options', { model: model.slug, reasoningEffort });
+}
+await client.chat('Continue'); // automatic model and provider effort
+```
+
+Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list; `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`; it is never silently dropped. Resume preserves the saved model and effort and accepts no overrides.
