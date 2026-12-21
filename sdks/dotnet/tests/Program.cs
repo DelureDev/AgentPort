@@ -9,8 +9,16 @@ if (args.Contains("--fake"))
     {
         var f = JsonNode.Parse(line)!;
         JsonNode? result = null;
-        switch (f["method"]?.GetValue<string>())
+        if (f["method"]!.GetValue<string>() == "resumeRun" || f["method"]!.GetValue<string>() == "run" && f["params"]!["text"]!.GetValue<string>() == "agent-test")
         {
+            for (var seq = 1; seq <= 3; seq++) Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "event", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["runId"] = "r1", ["seq"] = seq, ["type"] = "run.failed" } }.ToJsonString());
+            Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["error"] = new JsonObject { ["code"] = -32000, ["data"] = new JsonObject { ["code"] = "paused", ["runId"] = "r1", ["resumable"] = true } } }.ToJsonString()); continue;
+        }
+        switch (f["method"]?.GetValue<string>())
+
+        {
+            case "pauseRun": case "cancelRun": case "getRun": case "deleteRun": case "resolveRun": result = f["params"]!.DeepClone(); break;
+            case "listRuns": result = new JsonArray(); break;
             case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.3.1" }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
@@ -125,5 +133,19 @@ await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
     client.OnApproval((Func<JsonObject, bool>)(_ => throw new Exception("secret")));
     Check(!(await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
     Check(await client.ChatAsync("memory", memoryKeys: new[] { "sample" }) == "memory");
+}
+await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
+{
+    var events = new List<int>();
+    client.OnEvent += e => { Thread.Sleep(2); events.Add(e["seq"]!.GetValue<int>()); };
+    try { await client.RunAsync("agent-test", maxToolRounds: 20, maxToolCalls: 64, persist: true); throw new Exception("Expected paused"); }
+    catch (AgentPortException e) { Check(e.Code == "paused" && e.ErrorData!["runId"]!.GetValue<string>() == "r1"); }
+    Check(events.SequenceEqual(new[] { 1, 2, 3 }));
+    try { await client.ResumeAsync("r1"); throw new Exception("Expected paused"); } catch (AgentPortException e) { Check(e.Code == "paused"); }
+    Check(events.SequenceEqual(new[] { 1, 2, 3, 1, 2, 3 }));
+    Check((await client.PauseAsync("r1"))!["runId"]!.GetValue<string>() == "r1");
+    await client.CancelAsync("r1"); await client.GetRunAsync("r1"); await client.DeleteRunAsync("r1");
+    Check((await client.ListRunsAsync())!.AsArray().Count == 0);
+    Check((await client.ResolveRunAsync("r1", "c1", JsonValue.Create("receipt")))!["result"]!.GetValue<string>() == "receipt");
 }
 Console.WriteLine("All synthetic SDK checks passed.");

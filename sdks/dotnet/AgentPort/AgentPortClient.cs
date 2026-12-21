@@ -8,9 +8,10 @@ using System.Text.Json.Nodes;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Tests")]
 namespace AgentPort;
 
-public sealed class AgentPortException(string code) : Exception(code)
+public sealed class AgentPortException(string code, JsonNode? errorData = null) : Exception(code)
 {
     public string Code { get; } = code;
+    public JsonNode? ErrorData { get; } = errorData?.DeepClone();
 }
 
 public sealed class AgentPortClient : IAsyncDisposable
@@ -25,7 +26,7 @@ public sealed class AgentPortClient : IAsyncDisposable
         public volatile bool Active = true;
         public Task Text { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
         // Only the RPC reader appends. Consumer code never blocks that reader.
-        public void Append(Action<string> handler, string delta)
+        public void Append<T>(Action<T> handler, T delta)
         {
             var previous = Text;
             Text = System.Threading.Tasks.Task.Run(async () => {
@@ -46,6 +47,7 @@ public sealed class AgentPortClient : IAsyncDisposable
     readonly object disposalLock = new();
     Task? disposalTask;
     public event Action<string>? OnText;
+    public event Action<JsonObject>? OnEvent;
     Func<JsonObject, Task<bool>>? approval;
     readonly ConcurrentDictionary<long, Func<JsonObject, Task<bool>>> approvals = new();
     public void OnApproval(Func<JsonObject, Task<bool>> handler) => approval = handler;
@@ -92,7 +94,7 @@ public sealed class AgentPortClient : IAsyncDisposable
             process.ErrorDataReceived += (_, _) => { }; process.BeginErrorReadLine();
             reader = ReadAsync();
             if (closed) throw new AgentPortException("client_closed");
-            var result = await RequestAsync("initialize", new() { ["protocol"] = 1, ["appName"] = appName, ["profile"] = profile }, cancellationToken, false).ConfigureAwait(false);
+            var result = await RequestAsync("initialize", new() { ["protocol"] = 1, ["agentEvents"] = true, ["appName"] = appName, ["profile"] = profile }, cancellationToken, false).ConfigureAwait(false);
             if (result?["protocol"]?.GetValue<int>() != 1) throw new AgentPortException("protocol_error");
         }
         catch { closed = true; try { process?.Kill(true); } catch { } throw; }
@@ -109,8 +111,8 @@ public sealed class AgentPortClient : IAsyncDisposable
     }
     async Task<JsonNode?> RequestAsync(string method, JsonObject? parameters = null, CancellationToken cancellationToken = default, bool start = true)
     {
-        var approvalSnapshot = method is "run" or "callTool" ? approval : null;
-        var snapshot = method == "run" ? tools.ToDictionary(t => t.Key, t => t.Value) : null;
+        var approvalSnapshot = method is "run" or "resumeRun" or "callTool" ? approval : null;
+        var snapshot = method is "run" or "resumeRun" ? tools.ToDictionary(t => t.Key, t => t.Value) : null;
         if (snapshot != null)
             parameters!["tools"] = new JsonArray(snapshot.Values.Select(t => (JsonNode)t.Schema.DeepClone()).ToArray());
         if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
@@ -131,7 +133,7 @@ public sealed class AgentPortClient : IAsyncDisposable
             }
             catch (OperationCanceledException) { await SendAsync(new() { ["jsonrpc"] = "2.0", ["method"] = "cancel", ["params"] = new JsonObject { ["id"] = id } }).ConfigureAwait(false); throw; }
         }
-        finally { approvals.TryRemove(id, out _); source.Active = false; pending.TryRemove(id, out _); runs.TryRemove(id, out _); }
+        finally { if (!cancellationToken.IsCancellationRequested) await source.Text.ConfigureAwait(false); approvals.TryRemove(id, out _); source.Active = false; pending.TryRemove(id, out _); runs.TryRemove(id, out _); }
     }
     void Spawn(Func<Task> action)
     {
@@ -158,6 +160,12 @@ public sealed class AgentPortClient : IAsyncDisposable
                     var method = frame["method"]?.GetValue<string>();
                     if (method == "approve" && frame["id"] is JsonValue approvalId && approvalId.TryGetValue<string>(out _)) Spawn(() => HandleApprovalAsync(frame));
                     else if (method == "tool" && frame["id"] is JsonValue toolId && toolId.TryGetValue<string>(out _)) Spawn(() => HandleToolAsync(frame));
+                    else if (method == "event")
+                    {
+                        var p = frame["params"]!.AsObject();
+                        if (OnEvent is { } handler && pending.TryGetValue(p["requestId"]!.GetValue<long>(), out var request))
+                            request.Append(handler, (JsonObject)p.DeepClone());
+                    }
                     else if (method == "text")
                     {
                         var requestId = frame["params"]!["requestId"]!.GetValue<long>();
@@ -168,7 +176,7 @@ public sealed class AgentPortClient : IAsyncDisposable
                     {
                         if (pending.TryGetValue(id, out var source))
                         {
-                            if (frame["error"] != null) source.TrySetException(new AgentPortException(frame["error"]?["data"]?["code"]?.GetValue<string>() ?? "core_error"));
+                            if (frame["error"] != null) source.TrySetException(new AgentPortException(frame["error"]?["data"]?["code"]?.GetValue<string>() ?? "core_error", frame["error"]?["data"]));
                             else if (frame.ContainsKey("result")) source.TrySetResult(frame["result"]?.DeepClone());
                             else throw new AgentPortException("protocol_error");
                         }
@@ -236,13 +244,33 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> ClearAsync(CancellationToken cancellationToken = default) => RequestAsync("clear", cancellationToken: cancellationToken);
     public Task<JsonNode?> ResumeAfterLimitAsync(CancellationToken cancellationToken = default) => RequestAsync("resumeAfterLimit", cancellationToken: cancellationToken);
     public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null) => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
-    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
-    async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys)
+    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact, toolIdentity, persist));
+    async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys, JsonObject? options = null)
     {
-        var p = new JsonObject { ["text"] = text };
+        var p = options ?? new JsonObject(); p["text"] = text;
         if (memoryKeys != null) p["memoryKeys"] = new JsonArray(memoryKeys.Select(k => (JsonNode?)JsonValue.Create(k)).ToArray());
         if (model != null) p["model"] = model; if (instructions != null) p["instructions"] = instructions; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
         return (await RequestAsync(method, p, token).ConfigureAwait(false))!.GetValue<string>();
+    }
+    static JsonObject AgentOptions(int? rounds, int? calls, int? context, int? results, bool compact, string? identity, bool persist = false)
+    {
+        var p = new JsonObject();
+        if (rounds != null) p["maxToolRounds"] = rounds; if (calls != null) p["maxToolCalls"] = calls;
+        if (context != null) p["maxContextBytes"] = context; if (results != null) p["maxToolResultBytes"] = results;
+        if (compact) p["compact"] = true; if (persist) p["persist"] = true; if (identity != null) p["toolIdentity"] = identity;
+        return p;
+    }
+    public Task<JsonNode?> PauseAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("pauseRun", new() { ["runId"] = runId }, cancellationToken);
+    public Task<JsonNode?> CancelAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("cancelRun", new() { ["runId"] = runId }, cancellationToken);
+    public Task<JsonNode?> GetRunAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("getRun", new() { ["runId"] = runId }, cancellationToken);
+    public Task<JsonNode?> ListRunsAsync(CancellationToken cancellationToken = default) => RequestAsync("listRuns", cancellationToken: cancellationToken);
+    public Task<JsonNode?> DeleteRunAsync(string runId, CancellationToken cancellationToken = default) => RequestAsync("deleteRun", new() { ["runId"] = runId }, cancellationToken);
+    public Task<JsonNode?> ResolveRunAsync(string runId, string callId, JsonNode? result, CancellationToken cancellationToken = default) => RequestAsync("resolveRun", new() { ["runId"] = runId, ["callId"] = callId, ["result"] = result?.DeepClone() }, cancellationToken);
+    public async Task<string> ResumeAsync(string runId, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, int? timeoutMs = null, bool compact = false, string? toolIdentity = null, CancellationToken cancellationToken = default)
+    {
+        var p = AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact, toolIdentity);
+        p["runId"] = runId; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
+        return (await RequestAsync("resumeRun", p, cancellationToken).ConfigureAwait(false))!.GetValue<string>();
     }
     public ValueTask DisposeAsync()
     {
