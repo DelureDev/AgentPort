@@ -69,3 +69,6 @@ jobs:
       - run: dotnet run --project sdks/dotnet/tests/Tests.csproj
       - run: python -m unittest discover -s sdks/python/tests
       - run: python -m unittest discover -s sdks/tests
+      - run: python -m unittest discover -s examples/tests -p test_agent_run.py -v
+        env:
+          PYTHONPATH: sdks/python

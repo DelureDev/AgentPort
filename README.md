@@ -102,7 +102,7 @@ You build the interface and decide which data and actions to expose. Each person
 
 A single `run` can use up to 20 tool rounds and 64 calls, plus a final model answer. The defaults remain 3 rounds and 16 calls. Follow real events, pause or cancel, and opt into encrypted checkpoints to resume after restarting. If a tool reply is lost, the app must verify the outcome before continuing.
 
-[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli-local-prerelease) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). The published 0.3.1 packages predate these APIs.
+[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). The published 0.3.1 packages predate these APIs.
 
 ## Account and data safety
 

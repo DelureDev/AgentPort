@@ -108,6 +108,6 @@ jobs:
           name: packages
           path: out/packages
       - run: python sdks/package_release.py --verify-only
-      - run: python sdks/verify_install.py out/packages
+      - run: python sdks/verify_install.py --agent out/packages
       - run: python sdks/stage_npm.py out/packages out/npm-registry --smoke
       - run: python scripts/check_live.py --offline

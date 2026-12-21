@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.3.1-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.3.1-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.3.1.nupkg"))
+    return (single(packages, f"agentport-0.4.0-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.4.0-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.4.0.nupkg"))
 
 
 def single(directory, pattern):
@@ -222,7 +222,7 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.3.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.4.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         cs_agent = '''
     string types = "", rid = "";
     client.OnEvent += e => types += e["type"]!.GetValue<string>() + ",";
@@ -254,6 +254,8 @@ Console.WriteLine("PASS installed C# SDK");
         run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
         run_smoke(root, env, python, node, dotnet, js, cs)
         run_examples(root, env, python, node, dotnet, js, cs)
+        if args.agent:
+            run([python, "-I", "-m", "unittest", "discover", "-s", REPO / "examples/tests", "-v"], root, env)
     print("PASS all installed release SDKs; no sign-in performed")
 
 

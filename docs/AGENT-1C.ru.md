@@ -4,17 +4,17 @@
 
 Исходный эксперимент использовал AgentPort `03593dc` с `tests/agentport/long-run.patch`. В обезличенной трассе `docs/evidence/astra-single.json` у всех 20 обращений один идентификатор запроса AgentPort. Создание и проведение имеют разные ключи операций. Отдельные чтения подтвердили сохранённую строку и движение. Указанные в отчёте 86 секунд относятся к тому эксперименту. Число вызовов MCP и число раундов модели могут отличаться.
 
-В локальном AgentPort сохранены параметры сценария `tests/stdio/agentport_astra_single.py`. Патч повторно не нужен. Контрольные точки, события и восстановление реализованы в общем ядре без имён инструментов и правил 1С. Внешний сценарий по-прежнему проверяет разрешения и создаёт файлы резервирования. Для работы без изменения этого сценария достаточно нового Python SDK. Сам исходный сценарий не включает постоянное сохранение и не реализует возобновление.
+В AgentPort 0.4.0 сохранены параметры сценария `tests/stdio/agentport_astra_single.py`. Патч повторно не нужен. Контрольные точки, события и восстановление реализованы в общем ядре без имён инструментов и правил 1С. Внешний сценарий по-прежнему проверяет разрешения и создаёт файлы резервирования. Для работы без изменения этого сценария достаточно нового Python SDK. Сам исходный сценарий не включает постоянное сохранение и не реализует возобновление.
 
 ## Проверка без входа, модели и базы
 
-Команды рассчитаны на Windows x64, PowerShell и соседние каталоги `D:\Pyth\AgentPort` и `D:\Pyth\1C-MCP`. Для другой машины соберите пакеты по [инструкции](LOCAL-BUILD.md). Локальные файлы не подписаны, а версия пакета совпадает с публичной 0.3.1. Используйте отдельное окружение и точный путь к wheel.
+Команды рассчитаны на Windows x64, PowerShell и соседние каталоги `D:\Pyth\AgentPort` и `D:\Pyth\1C-MCP`. Для другой машины соберите пакеты по [инструкции](LOCAL-BUILD.md). Локальные сборки не подписаны. Для пакетов из релиза [проверьте подпись](SIGNING.md) и замените каталог `out/local` на `out/packages`. Используйте отдельное окружение и точный путь к wheel.
 
 ```powershell
 Set-Location D:\Pyth\AgentPort
 python -m venv out\agent-venv
 $py = (Resolve-Path out\agent-venv\Scripts\python.exe).Path
-& $py -m pip install --no-index --no-deps --force-reinstall out\local\agentport-0.3.1-py3-none-win_amd64.whl
+& $py -m pip install --no-index --no-deps --force-reinstall out\local\agentport-0.4.0-py3-none-win_amd64.whl
 python scripts/check_live.py --offline --packages out/local
 & $py -m unittest discover -s examples/tests -v
 Set-Location D:\Pyth\1C-MCP
@@ -23,7 +23,7 @@ Set-Location D:\Pyth\1C-MCP
 & $py -B -X utf8 -c "import inspect, agentport, sys; sys.path.insert(0,'tests/stdio'); import agentport_astra_single as s; inspect.signature(agentport.AgentPort.run).bind(None,s.TASK,model=s.MODEL,instructions=s.INSTRUCTIONS,**s.BUDGET); print(s.BUDGET)"
 ```
 
-Для отдельного интерактивного показа используйте [демо](../examples/README.md#long-running-agent-cli-local-prerelease) с `--sample`. Там фиксированные остатки и другой профиль. Вход и отправка задачи модели требуют отдельных действий. Отправка расходует лимит провайдера.
+Для отдельного интерактивного показа используйте [демо](../examples/README.md#long-running-agent-cli) с `--sample`. Там фиксированные остатки и другой профиль. Вход и отправка задачи модели требуют отдельных действий. Отправка расходует лимит провайдера.
 
 ## Настройки для реальной проверки
 

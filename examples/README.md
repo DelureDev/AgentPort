@@ -1,9 +1,8 @@
 # AgentPort examples
 
-## Long-running agent CLI (local prerelease)
+## Long-running agent CLI
 
-Install the locally built 0.3.1 prerelease Python wheel/core containing the agent
-APIs; the published 0.3.1 package does not contain these additions. This demo
+Install the AgentPort 0.4.0 Python wheel for your platform. This demo
 uses your own eligible, separately authenticated ChatGPT session. It never signs
 in automatically. Running or resuming sends task context to the provider and
 consumes plan allowance or credits if enabled. MCP servers run with your host
@@ -178,7 +177,7 @@ For C#, create a .NET 8 console project, copy `Inventory.cs` to `Program.cs`, ad
 the matching `AgentPort.RID` package from your local artifact directory, then run:
 
 ```powershell
-dotnet add package AgentPort.win-x64 --version 0.3.1 --source ABSOLUTE_PACKAGES_PATH
+dotnet add package AgentPort.win-x64 --version 0.4.0 --source ABSOLUTE_PACKAGES_PATH
 dotnet run -- ABSOLUTE_CONFIG_PATH
 ```
 

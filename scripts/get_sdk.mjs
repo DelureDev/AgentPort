@@ -8,7 +8,9 @@ import { authenticate, check } from './verify_release.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = 'a9d990c145651b9ae6fdd012fddc542dee6e8cb0';
 const manifestHash = 'aee0f34d55bf81d3f7ed8cb1ce9bdd9d029f30e6266047c9a015e90960d6fbc4';
-const base = 'https://github.com/DelureDev/AgentPort/releases/download/v0.3.1/';
+// The public SDK and the build under review can have different versions.
+const published = '0.3.1';
+const base = `https://github.com/DelureDev/AgentPort/releases/download/v${published}/`;
 const proofNames = ['agentport-release.json', 'agentport-release.sig'];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const wheels = { 'win-x64': 'win_amd64', 'osx-arm64': 'macosx_11_0_arm64',
@@ -18,8 +20,8 @@ export function target(sdk, platform = process.platform, arch = process.arch) {
   need(['python', 'node', 'dotnet'].includes(sdk), 'Usage: node scripts/get_sdk.mjs python|node|dotnet');
   const rid = `${platform === 'win32' ? 'win' : platform === 'darwin' ? 'osx' : platform}-${arch}`;
   need(Object.hasOwn(wheels, rid), `Unsupported host: ${platform}/${arch}. Build from source.`);
-  return sdk === 'python' ? `agentport-0.3.1-py3-none-${wheels[rid]}.whl`
-    : sdk === 'node' ? `agentport-connector-0.3.1-${rid}.tgz` : `AgentPort.${rid}.0.3.1.nupkg`;
+  return sdk === 'python' ? `agentport-${published}-py3-none-${wheels[rid]}.whl`
+    : sdk === 'node' ? `agentport-connector-${published}-${rid}.tgz` : `AgentPort.${rid}.${published}.nupkg`;
 }
 // Check every existing ancestor; never follow an output symlink or replace a file.
 function safePath(path, directory = false) {
@@ -74,7 +76,7 @@ export async function getSdk(sdk, { out = join(root, 'out'), platform = process.
   const bytes = [await read(0)];
   need(sha(bytes[0]) === manifestHash, 'Unapproved release manifest');
   bytes.push(await read(1));
-  const data = authenticate(bytes[0], bytes[1], readFileSync(join(root, 'keys/agentport-v1.pub')));
+  const data = authenticate(bytes[0], bytes[1], readFileSync(join(root, 'keys/agentport-v1.pub')), published);
   need(data.source === source, 'Unapproved source commit');
   for (const i of [2, 3]) {
     const file = await read(i);

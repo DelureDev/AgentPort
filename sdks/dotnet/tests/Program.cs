@@ -19,7 +19,7 @@ if (args.Contains("--fake"))
         {
             case "pauseRun": case "cancelRun": case "getRun": case "deleteRun": case "resolveRun": result = f["params"]!.DeepClone(); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.3.1" }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.4.0" }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":

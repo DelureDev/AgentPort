@@ -25,6 +25,7 @@ const signature = sign('sha256', bytes, privateKey);
 
 test('rejects altered manifest, invalid signature and wrong key', () => {
   assert.deepEqual(authenticate(bytes, signature, pem), record);
+  assert.throws(() => authenticate(bytes, signature, pem, '0.0.0'), /version/);
   const wrong = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ type: 'spki', format: 'pem' });
   assert.throws(() => authenticate(bytes, signature, wrong), /signature/);
   assert.throws(() => authenticate(Buffer.concat([bytes, Buffer.from(' ')]), signature, pem), /signature/);

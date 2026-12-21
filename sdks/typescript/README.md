@@ -1,13 +1,13 @@
 # AgentPort TypeScript and JavaScript SDK
 
 For Node.js 22+ with ESM and TypeScript declarations. The
-`@agentport/connector` 0.3.1 local tarball includes one native core. Choose your
+`@agentport/connector` 0.4.0 local tarball includes one native core. Choose your
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
-AgentPort 0.3.1 Public Beta is available from source. Use only a local build
+For AgentPort 0.4.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
-from an official release when available. No registry package has been published.
+from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
@@ -128,7 +128,7 @@ Approval callbacks receive `requestId`, `server`, `name`, `arguments`, and `prov
 Only an explicit boolean true approves; missing handlers and exceptions deny. Handlers are
 snapshotted for each run or tool call, and a late answer after completion or cancellation cannot approve.
 
-### Long-running agent tasks (local 0.3.1 prerelease)
+### Long-running agent tasks (0.4.0)
 
 Each execution segment accepts `maxToolRounds` (1–20), `maxToolCalls`
 (1–64), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
