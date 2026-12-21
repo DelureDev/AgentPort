@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.5.0-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.5.0-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.5.0.nupkg"))
+    return (single(packages, f"agentport-0.6.0-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.6.0-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.6.0.nupkg"))
 
 
 def single(directory, pattern):
@@ -163,7 +163,7 @@ async def main():
             events = []
             client.on_event(events.append)
             try:
-                await client.run("test", model="offline", max_tool_rounds=20, max_tool_calls=64, max_context_bytes=1)
+                await client.run("test", model="offline", max_tool_rounds=512, max_tool_calls=512, max_context_bytes=1, timeout_ms=86400000, model_timeout_ms=900000, max_stagnant_rounds=3)
             except AgentPortError as error:
                 assert error.data["reason"] == "context_limit" and error.data["resumable"]
                 rid = error.data["runId"]
@@ -187,7 +187,7 @@ print("PASS installed Python SDK")
     let types = "";
     client.onEvent(e => { types += e.type + ","; });
     let rid = "";
-    try { await client.run("test", { model: "offline", maxToolRounds: 20, maxToolCalls: 64, maxContextBytes: 1 }); }
+    try { await client.run("test", { model: "offline", maxToolRounds: 512, maxToolCalls: 512, maxContextBytes: 1, timeoutMs: 86400000, modelTimeoutMs: 900000, maxStagnantRounds: 3 }); }
     catch (e) {
       if (!(e instanceof AgentPortError) || e.data.reason !== "context_limit" || !e.data.resumable) throw e;
       rid = String(e.data.runId);
@@ -230,13 +230,13 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.5.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.6.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         cs_agent = '''
     try { await client.ChatAsync("test", model: "offline", reasoningEffort: "auto"); throw new Exception("reserved effort accepted"); }
     catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
     string types = "", rid = "";
     client.OnEvent += e => types += e["type"]!.GetValue<string>() + ",";
-    try { await client.RunAsync("test", model: "offline", maxToolRounds: 20, maxToolCalls: 64, maxContextBytes: 1); }
+    try { await client.RunAsync("test", model: "offline", maxToolRounds: 512, maxToolCalls: 512, maxContextBytes: 1, timeoutMs: 86400000, modelTimeoutMs: 900000, maxStagnantRounds: 3); }
     catch (AgentPortException e) {
         if (e.ErrorData?["reason"]?.GetValue<string>() != "context_limit" || e.ErrorData?["resumable"]?.GetValue<bool>() != true) throw;
         rid = e.ErrorData!["runId"]!.GetValue<string>();

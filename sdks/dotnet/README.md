@@ -175,18 +175,21 @@ await client.ChatAsync("Continue"); // automatic model and provider effort
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
 
+### Ultra and longer runs in 0.6.0
 
-Version 0.6.0 keeps protocol 1 and existing defaults: segment timeout 120000 ms,
-3 tool rounds, 16 tool calls. `timeoutMs` is 1..86400000; `modelTimeoutMs`
-(1..86400000) limits each model request, and omission inherits the remaining
-segment budget. Run/resume accept `maxStagnantRounds` (0..512, default 3;
-0 disables), and tool rounds/calls up to 512. Python uses snake_case.
+Choose an explicit model that lists `ultra` and set `reasoningEffort: "ultra"`.
+The coordinator can delegate independent tasks to two specialists at a time.
+AgentPort uses the same model at `max` for all three. Each specialist receives
+the assigned task without tools and uses one call and extra plan allowance.
 
-Higher usage is opt-in: select an explicit model and `reasoningEffort: "ultra"`
-(Python `reasoning_effort`; .NET named `reasoningEffort`).
-Ultra delegation requires provider support. Persistent reasoning is deferred and
-explicit `persistent` requests are rejected locally.
-Ultra and long-run budgets require the corresponding core capability;
-older cores are rejected locally without silently downgrading effort.
-Use protected checkpoints with `persist: true` and a stable `toolIdentity` when
-using inline tools. Resume retains the original model and effort.
+Start and resume accept up to 512 tool rounds and 512 calls. The defaults
+remain 3 rounds, 16 calls and 120 seconds. Set `timeoutMs` to allow up to
+24 hours. Use `modelTimeoutMs` to cap each response within the remaining time.
+By default the core pauses before repeating the same actions after three
+identical batches and results. Review `no_progress` before resuming.
+Set `maxStagnantRounds` from 1 to 512 or use 0 for intentional polling.
+
+Ultra and extended limits require matching core capabilities. The SDK rejects
+unsupported requests locally. Persistent reasoning is deferred. Checkpoint
+storage remains available with `persist` and a stable `toolIdentity` for
+inline tools. Resume retains the original model and effort.

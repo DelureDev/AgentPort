@@ -1,4 +1,4 @@
-"""Interactive agent tech demo. Requires the AgentPort 0.5.0 SDK and its bundled core."""
+"""Interactive agent tech demo. Requires the AgentPort 0.6.0 SDK and its bundled core."""
 import argparse
 import asyncio
 import json
@@ -126,6 +126,10 @@ class Demo:
         self.client.on_event(self.event).on_approval(self.approve)
         options = dict(max_tool_rounds=args.rounds, max_tool_calls=args.calls,
                        timeout_ms=args.timeout_ms)
+        for key in ("model_timeout_ms", "max_stagnant_rounds"):
+            value = getattr(args, key, None)
+            if value is not None:
+                options[key] = value
         controls = asyncio.create_task(self.commands(lines))
         try:
             if args.action == "resume":
@@ -163,9 +167,11 @@ def parser():
         config = command.add_mutually_exclusive_group(required=True)
         config.add_argument("--sample", action="store_true", help="Bundled synthetic read-only inventory")
         config.add_argument("--config", help="Reviewed, trusted MCP JSON config (executes its servers)")
-        command.add_argument("--rounds", type=int, default=20, choices=range(1, 21))
-        command.add_argument("--calls", type=int, default=64, choices=range(1, 65))
+        command.add_argument("--rounds", type=int, default=20, metavar="1..512")
+        command.add_argument("--calls", type=int, default=64, metavar="1..512")
         command.add_argument("--timeout-ms", type=int, default=600000)
+        command.add_argument("--model-timeout-ms", type=int, help="Limit each model request within this segment")
+        command.add_argument("--max-stagnant-rounds", type=int, help="Pause before another unchanged batch (0 disables)")
         if action == "run":
             command.add_argument("--model", required=True)
             command.add_argument("--reasoning-effort", help="Exact level from connect. Omit for provider default.")
@@ -183,8 +189,12 @@ def parser():
 async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines):
     cli = parser()
     args = cli.parse_args(argv)
-    if args.action in ("run", "resume") and not 1 <= args.timeout_ms <= 600000:
-        cli.error("--timeout-ms must be between 1 and 600000")
+    if args.action in ("run", "resume"):
+        for key, low, high in (("rounds", 1, 512), ("calls", 1, 512), ("timeout_ms", 1, 86400000),
+                               ("model_timeout_ms", 1, 86400000), ("max_stagnant_rounds", 0, 512)):
+            value = getattr(args, key)
+            if value is not None and not low <= value <= high:
+                cli.error(f"--{key.replace('_', '-')} must be between {low} and {high}")
     async with client_factory(APP, profile=args.profile) as client:
         try:
             if args.action in ("connect", "run", "resume") and lines_factory is console_lines and not (

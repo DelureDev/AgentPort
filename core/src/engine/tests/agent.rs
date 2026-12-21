@@ -22,11 +22,12 @@ async fn validation_and_safe_defaults() {
     let mut f = Fixture::default();
     let client = peer(&|_| panic!("premature callback"));
     for (field, cap) in [
-        ("maxToolRounds", 20),
-        ("maxToolCalls", 64),
+        ("maxToolRounds", 512),
+        ("maxToolCalls", 512),
         ("maxContextBytes", LIMIT),
         ("maxToolResultBytes", 1048576),
-        ("timeoutMs", 600000),
+        ("timeoutMs", 86400000),
+        ("modelTimeoutMs", 86400000),
     ] {
         for value in [json!(-1), json!(0), json!(cap + 1), json!(true), json!(1.5)] {
             let p = json!({"text":"test",field:value});
@@ -39,7 +40,7 @@ async fn validation_and_safe_defaults() {
                 "invalid_params"
             );
         }
-        if field != "timeoutMs" {
+        if !matches!(field, "timeoutMs" | "modelTimeoutMs") {
             assert_eq!(
                 Engine::default()
                     .turn(false, json!({"text":"test",field:1}), &mut f, &client)
@@ -721,7 +722,8 @@ mod transport {
         let err = engine
             .turn(
                 true,
-                json!({"text":"test","persist":true,"maxToolRounds":20,"maxToolCalls":64}),
+                // This fixture intentionally polls the exact same receipt twenty times.
+                json!({"text":"test","persist":true,"maxToolRounds":20,"maxToolCalls":64,"maxStagnantRounds":0}),
                 &mut f,
                 &client,
             )

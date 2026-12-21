@@ -45,12 +45,12 @@ class SelectionTests(unittest.TestCase):
             root = Path(temporary)
             for system, arch, rid in [('Windows','AMD64','win-x64'), ('Darwin','arm64','osx-arm64'), ('Linux','x86_64','linux-x64'), ('Linux','aarch64','linux-arm64')]:
                 target = verify.host_target(system, arch)
-                for name in [f'agentport-0.5.0-py3-none-{target}.whl', f'agentport-connector-0.5.0-{rid}.tgz', f'AgentPort.{rid}.0.5.0.nupkg']:
+                for name in [f'agentport-0.6.0-py3-none-{target}.whl', f'agentport-connector-0.6.0-{rid}.tgz', f'AgentPort.{rid}.0.6.0.nupkg']:
                     (root / name).touch()
             for system, arch, rid in [('Windows','AMD64','win-x64'), ('Darwin','arm64','osx-arm64'), ('Linux','x86_64','linux-x64'), ('Linux','aarch64','linux-arm64')]:
                 wheel, npm, nuget = verify.select_artifacts(root, system, arch)
-                self.assertEqual(npm.name, f'agentport-connector-0.5.0-{rid}.tgz')
-                self.assertEqual(nuget.name, f'AgentPort.{rid}.0.5.0.nupkg')
+                self.assertEqual(npm.name, f'agentport-connector-0.6.0-{rid}.tgz')
+                self.assertEqual(nuget.name, f'AgentPort.{rid}.0.6.0.nupkg')
                 self.assertIn(verify.host_target(system, arch), wheel.name)
 
 

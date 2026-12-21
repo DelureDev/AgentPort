@@ -45,6 +45,20 @@ def args(action="run"):
 
 
 class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_special_modes_and_limits(self):
+        for action in ("run", "resume"):
+            client = Fake()
+            extra = (["--model", "m", "--reasoning-effort", "ultra"] if action == "run"
+                     else ["r1"])
+            config = demo.parser().parse_args([action, "--sample", "--timeout-ms", "86400000",
+                "--rounds", "512", "--calls", "512", "--model-timeout-ms", "3600000",
+                "--max-stagnant-rounds", "0", *extra])
+            self.assertEqual(await demo.Demo(client, output=lambda _:None).execute(config, no_lines()), 0)
+            sent = client.calls[0][1]
+            self.assertEqual(sent["model_timeout_ms"], 3600000)
+            self.assertEqual(sent["max_stagnant_rounds"], 0)
+            self.assertEqual(sent["max_tool_rounds"], 512)
+
     async def test_real_progress_final_and_budget_forwarding(self):
         client = Fake(); output = []
         self.assertEqual(await demo.Demo(client, output=output.append).execute(args(), no_lines()), 0)

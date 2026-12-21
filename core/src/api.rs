@@ -19,6 +19,15 @@ pub(crate) trait Provider {
     }
     async fn catalog(&mut self, peer: &Peer<'_>, deadline: Instant) -> Result<Value>;
     async fn respond(&mut self, body: Value, peer: &Peer<'_>, deadline: Instant) -> Result<Output>;
+    // No handler or MCP access. Stream only the coordinator's output to the host.
+    async fn delegate(
+        &mut self,
+        _requests: Vec<Value>,
+        _peer: &Peer<'_>,
+        _deadline: Instant,
+    ) -> Result<Vec<Result<Output>>> {
+        Err(Error::new("unsupported"))
+    }
 }
 pub struct Live {
     pub auth: Auth,
@@ -155,6 +164,14 @@ impl Live {
         // Never drop a rotating refresh midway through an exchange. The subsequent
         // model request observes cancellation and time spent refreshing.
         let token = self.auth.access_token().await?;
+        Self::authorized(request, &token, peer, deadline).await
+    }
+    async fn authorized(
+        request: reqwest::RequestBuilder,
+        token: &str,
+        peer: &Peer<'_>,
+        deadline: Instant,
+    ) -> Result<reqwest::Response> {
         within(peer, deadline, async {
             let response = request
                 .bearer_auth(token)
@@ -184,6 +201,7 @@ pub(crate) fn valid_effort(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && s != "auto"
+        && s != "persistent"
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
@@ -210,6 +228,9 @@ fn visible(value: &Value) -> Result<Value> {
                             levels.push(level);
                         }
                     }
+                }
+                if !levels.contains(&"max") {
+                    levels.retain(|v| *v != "ultra");
                 }
                 let mut model = json!({"slug":slug,"display_name":name,"reasoningEfforts":levels});
                 if let Some(default) = entry["default_reasoning_level"].as_str()
@@ -248,16 +269,62 @@ impl Provider for Live {
         visible(&within(peer, deadline, limited(r, 4 * 1024 * 1024)).await?)
     }
     async fn respond(&mut self, body: Value, peer: &Peer<'_>, deadline: Instant) -> Result<Output> {
+        peer.check()?;
+        let token = self.auth.access_token().await?;
+        self.complete(body, &token, peer, deadline, true).await
+    }
+    async fn delegate(
+        &mut self,
+        requests: Vec<Value>,
+        peer: &Peer<'_>,
+        deadline: Instant,
+    ) -> Result<Vec<Result<Output>>> {
+        peer.check()?;
+        if !(1..=2).contains(&requests.len()) {
+            return Err(Error::new("invalid_params"));
+        }
+        let token = self.auth.access_token().await?;
+        let mut requests = requests.into_iter();
+        let first = self.complete(requests.next().unwrap(), &token, peer, deadline, false);
+        if let Some(other) = requests.next() {
+            let (left, right) =
+                tokio::join!(first, self.complete(other, &token, peer, deadline, false));
+            Ok(vec![left, right])
+        } else {
+            Ok(vec![first.await])
+        }
+    }
+}
+impl Live {
+    async fn complete(
+        &self,
+        body: Value,
+        token: &str,
+        peer: &Peer<'_>,
+        deadline: Instant,
+        publish: bool,
+    ) -> Result<Output> {
         let req = self
             .client
             .post("https://api.openai.com/v1/responses")
             .header("Accept", "text/event-stream")
             .json(&body);
-        let mut r = self.send(req, peer, deadline).await?;
+        let mut r = Self::authorized(req, token, peer, deadline).await?;
         within(peer, deadline, async {
             let mut parser = Parser::default();
-            while let Some(chunk) = r.chunk().await.map_err(|_| Error::new("interrupted"))? {
-                if let Some(out) = parser.push(&chunk, |s| peer.text(s))? {
+            while let Some(chunk) = r.chunk().await.map_err(|e| {
+                Error::new(if e.is_timeout() {
+                    "timeout"
+                } else {
+                    "interrupted"
+                })
+            })? {
+                if let Some(out) =
+                    parser.push(
+                        &chunk,
+                        |s| if publish { peer.text(s) } else { peer.check() },
+                    )?
+                {
                     return Ok(out);
                 }
             }
@@ -282,7 +349,7 @@ mod tests {
     fn profile_presets_are_filtered_ordered_and_not_inferred() {
         let catalog = json!({"models":[
             {"visibility":"list","slug":"one","display_name":"One",
-             "supported_reasoning_levels":[{"effort":"medium","description":"skip"},{"effort":"low"},{"effort":"auto"},{"effort":"medium"},{"effort":"future_level"},null,{"effort":"bad value"}],
+             "supported_reasoning_levels":[{"effort":"medium","description":"skip"},{"effort":"low"},{"effort":"auto"},{"effort":"ultra"},{"effort":"persistent"},{"effort":"medium"},{"effort":"future_level"},null,{"effort":"bad value"}],
              "default_reasoning_level":"low","supports_reasoning_effort_updates":false},
             {"visibility":"list","slug":"two","display_name":"Two","default_reasoning_level":"high","multi_agent_reasoning_effort":"low"},
             {"visibility":"list","slug":"three","display_name":"Three","supported_reasoning_levels":[{"effort":"low"}],"default_reasoning_level":"other"},
