@@ -2,9 +2,10 @@ import json, sys
 for line in sys.stdin:
     f = json.loads(line)
     method = f.get('method')
-    if method == 'initialize': result = {'protocol': 1, 'version': '0.4.0'}
+    if method == 'initialize': result = {'protocol': 1, 'version': '0.5.0', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
+    elif method in ('chat', 'run') and f['params']['text'] == 'effort-echo': result = json.dumps(f['params'])
     elif method in ('getSession', 'signOut', 'signIn'): result = {'state': 'signed-out'}
-    elif method == 'listModels': result = [{'slug': 'fake', 'display_name': 'Fake'}]
+    elif method == 'listModels': result = [{'slug': 'fake', 'display_name': 'Fake', 'reasoningEfforts': ['low', 'high'], 'defaultReasoningEffort': 'low'}, {'slug': 'plain', 'display_name': 'Plain'}]
     elif method == 'configure': result = {'provider': f['params'].get('provider', 'chatgpt'), 'tools': []}
     elif method == 'listTools': result = []
     elif method == 'remember': result = None

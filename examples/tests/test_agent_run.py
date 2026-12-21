@@ -41,7 +41,7 @@ class Fake:
 
 def args(action="run"):
     return argparse.Namespace(action=action, run_id="r1", rounds=20, calls=64,
-                              timeout_ms=600000, model="fake", prompt="synthetic task")
+                              timeout_ms=600000, model="fake", reasoning_effort=None, prompt="synthetic task")
 
 
 class Tests(unittest.IsolatedAsyncioTestCase):
@@ -53,11 +53,23 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.calls[0][1], dict(model="fake", persist=True,
             max_tool_rounds=20, max_tool_calls=64, timeout_ms=600000))
 
+    async def test_explicit_effort_and_visible_model_event(self):
+        client = Fake()
+        config = args()
+        config.reasoning_effort = "medium"
+        output = []
+        view = demo.Demo(client, output=output.append)
+        self.assertEqual(await view.execute(config, no_lines()), 0)
+        self.assertEqual(client.calls[0][1]["reasoning_effort"], "medium")
+        view.event({"type":"model.started","model":"fake","reasoningEffort":"medium","internal":"hidden"})
+        self.assertEqual(output[-1], {"type":"model.started","model":"fake","reasoningEffort":"medium"})
+
     async def test_restart_resume_and_unknown_refusal(self):
         client = Fake(); output = []
         self.assertEqual(await demo.Demo(client, output=output.append).execute(args("resume"), no_lines()), 0)
         self.assertEqual(client.calls[0][0], "r1")
         self.assertNotIn("model", client.calls[0][1])
+        self.assertNotIn("reasoning_effort", client.calls[0][1])
         for state in ("unknown", "sent"):
             client.calls.clear(); client.state["calls"] = [{"state": state}]
             self.assertEqual(await demo.Demo(client, output=output.append).execute(args("resume"), no_lines()), 2)

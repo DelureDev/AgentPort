@@ -1,11 +1,11 @@
-"""AgentPort 0.4.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.5.0: local, asynchronous desktop AI client."""
 import asyncio
 import inspect
 from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.4.0'
+__version__ = '0.5.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
@@ -26,6 +26,7 @@ class AgentPort:
         self._next_id = 0
         self._start_lock, self._write_lock = asyncio.Lock(), asyncio.Lock()
         self._closed = False
+        self._reasoning_effort_supported = False
         self._on_text = None
         self._on_event = None
         self._event_queues = {}
@@ -59,6 +60,7 @@ class AgentPort:
                     self._process = await asyncio.create_subprocess_exec(*self._command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT + 1)
                     self._reader = asyncio.create_task(self._read())
                     result = await self._request('initialize', {'protocol': 1, 'agentEvents': True, 'appName': self._app_name, 'profile': self._profile}, start=False)
+                    self._reasoning_effort_supported = result.get('capabilities', {}).get('reasoningEffort') is True
                     if result.get('protocol') != 1:
                         raise AgentPortError('protocol_error')
                 except BaseException:
@@ -82,6 +84,11 @@ class AgentPort:
         approval = self._approval if method in ('run', 'resumeRun', 'callTool') else None
         if start:
             await self._start()
+        if method in ('chat', 'run') and params and 'reasoningEffort' in params:
+            if not isinstance(params['reasoningEffort'], str) or not isinstance(params.get('model'), str):
+                raise AgentPortError('invalid_params')
+            if not self._reasoning_effort_supported:
+                raise AgentPortError('unsupported_reasoning_effort')
         self._next_id += 1
         request_id = self._next_id
         future = asyncio.get_running_loop().create_future()
@@ -269,14 +276,14 @@ class AgentPort:
     async def list_models(self): return await self._request('listModels')
     async def clear(self): return await self._request('clear')
     async def resume_after_limit(self): return await self._request('resumeAfterLimit')
-    async def chat(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None):
-        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys)
-    async def run(self, text, *, model=None, instructions=None, timeout_ms=None, memory_keys=None,
+    async def chat(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None):
+        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys, reasoning_effort=reasoning_effort)
+    async def run(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None,
                   max_tool_rounds=None, max_tool_calls=None, max_context_bytes=None,
                   max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None):
         options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, None if compact is False else compact, tool_identity)
         if persist is not False: options['persist'] = persist
-        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options)
+        return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options, reasoning_effort)
     @staticmethod
     def _agent_options(rounds, calls, context, results, compact, identity):
         return {k: v for k, v in [('maxToolRounds', rounds), ('maxToolCalls', calls),
@@ -298,9 +305,9 @@ class AgentPort:
         tools = dict(self._tools)
         params['tools'] = [entry[0] for entry in tools.values()]
         return await self._request('resumeRun', params, tools=tools)
-    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys, options=None):
+    async def _conversation(self, method, text, model, instructions, timeout_ms, memory_keys, options=None, reasoning_effort=None):
         params = {'text': text, **(options or {})}
-        for key, value in [('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms)]:
+        for key, value in [('reasoningEffort', reasoning_effort), ('model', model), ('instructions', instructions), ('timeoutMs', timeout_ms)]:
             if value is not None: params[key] = value
         if memory_keys is not None: params['memoryKeys'] = list(memory_keys)
         tools = dict(self._tools) if method == 'run' else None

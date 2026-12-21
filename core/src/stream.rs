@@ -145,6 +145,15 @@ mod tests {
         }
     }
     #[test]
+    fn effort_refusal_in_a_successful_http_stream() {
+        let mut s = Parser::default();
+        let data = r#"{"type":"response.failed","response":{"error":{"code":"unsupported_value","param":"reasoning.effort"}}}"#;
+        let err = s
+            .push(format!("data: {data}\n\n").as_bytes(), |_| panic!())
+            .unwrap_err();
+        assert_eq!(err.code, "unsupported_reasoning_effort");
+    }
+    #[test]
     fn cumulative_budget() {
         let mut s = Parser::default();
         for _ in 0..8 {

@@ -35,6 +35,7 @@ pub struct Engine {
 struct Turn {
     text: String,
     model: Option<String>,
+    reasoning_effort: Option<String>,
     instructions: Option<String>,
     timeout_ms: Option<u64>,
     max_tool_rounds: Option<u32>,
@@ -312,6 +313,13 @@ impl Engine {
         if self.paused {
             return Err(Error::new("limit"));
         }
+        // An omitted level means provider default. JSON null is not a level.
+        if params
+            .get("reasoningEffort")
+            .is_some_and(|v| !v.is_string())
+        {
+            return Err(Error::new("invalid_params"));
+        }
         let opts: Turn =
             serde_json::from_value(params).map_err(|_| Error::new("invalid_params"))?;
         let limits = runs::Limits::new(&opts, agent)?;
@@ -329,6 +337,15 @@ impl Engine {
             }
             inspect(model)?;
         }
+        if let Some(level) = &opts.reasoning_effort {
+            if opts.model.is_none() {
+                return Err(Error::new("invalid_params"));
+            }
+            if !crate::api::valid_effort(level) {
+                return Err(Error::new("unsupported_reasoning_effort"));
+            }
+            inspect(level)?;
+        }
         let mut input = if agent { vec![] } else { self.history.clone() };
         input.push(json!({"role":"user","content":opts.text}));
         let run = runs::Run::new(
@@ -336,7 +353,10 @@ impl Engine {
             opts.persist.unwrap_or(false),
             input,
             instructions,
-            opts.model,
+            runs::Selection {
+                model: opts.model,
+                reasoning_effort: opts.reasoning_effort,
+            },
             notes,
             self.selected_keys.take(),
         );

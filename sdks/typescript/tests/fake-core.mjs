@@ -6,6 +6,7 @@ lines.on('line', line => {
   const frame = JSON.parse(line);
   if (typeof frame.id === 'string') { send({ id: run, result: JSON.stringify(frame.result ?? frame.error) }); return; }
   let result = null;
+  if (['chat', 'run'].includes(frame.method) && frame.params.text === 'effort-echo') { send({ id: frame.id, result: JSON.stringify(frame.params) }); return; }
   if (frame.method === 'resumeRun' || frame.method === 'run' && frame.params.text === 'agent-test') {
     for (let seq = 1; seq <= 3; seq++) send({ method: 'event', params: { requestId: frame.id, runId: 'r1', seq, type: 'run.started' } });
     send({ id: frame.id, error: { code: -32000, data: { code: 'paused', runId: 'r1', resumable: true } } }); return;
@@ -15,9 +16,9 @@ lines.on('line', line => {
     case 'listRuns': result = []; break;
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: '0.4.0' }; break;
+      result = { protocol: 1, version: '0.5.0', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
-    case 'listModels': result = [{ slug: 'fake', display_name: 'Fake' }]; break;
+    case 'listModels': result = [{ slug: 'fake', display_name: 'Fake', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' }, { slug: 'plain', display_name: 'Plain' }]; break;
     case 'cancel': return;
     case 'chat':
       if (frame.params.text === 'wait') return;

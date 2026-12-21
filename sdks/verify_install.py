@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.4.0-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.4.0-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.4.0.nupkg"))
+    return (single(packages, f"agentport-0.5.0-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.5.0-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.5.0.nupkg"))
 
 
 def single(directory, pattern):
@@ -154,6 +154,12 @@ async def main():
             raise AssertionError("models should require authentication")
         await client.clear()
         if {args.agent!r}:
+            try:
+                await client.chat("test", model="offline", reasoning_effort="auto")
+            except AgentPortError as error:
+                assert error.code == "unsupported_reasoning_effort"
+            else:
+                raise AssertionError("reserved effort accepted")
             events = []
             client.on_event(events.append)
             try:
@@ -176,6 +182,8 @@ print("PASS installed Python SDK")
         write(js / "package.json", json.dumps({"private": True, "type": "module"}))
         run([npm, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", "--no-package-lock", tgz], js, env)
         node_agent = '''
+    try { await client.chat("test", { model: "offline", reasoningEffort: "auto" }); throw Error("reserved effort accepted"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "unsupported_reasoning_effort") throw e; }
     let types = "";
     client.onEvent(e => { types += e.type + ","; });
     let rid = "";
@@ -222,8 +230,10 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.4.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.5.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         cs_agent = '''
+    try { await client.ChatAsync("test", model: "offline", reasoningEffort: "auto"); throw new Exception("reserved effort accepted"); }
+    catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
     string types = "", rid = "";
     client.OnEvent += e => types += e["type"]!.GetValue<string>() + ",";
     try { await client.RunAsync("test", model: "offline", maxToolRounds: 20, maxToolCalls: 64, maxContextBytes: 1); }

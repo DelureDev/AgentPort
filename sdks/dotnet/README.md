@@ -4,7 +4,7 @@
 `AgentPort.linux-x64` or `AgentPort.linux-arm64` for the deployment target.
 Each package contains one native core. Linux requires glibc >= 2.35.
 
-For AgentPort 0.4.0, use a local build
+For AgentPort 0.5.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -111,7 +111,7 @@ Approval callbacks receive `requestId`, `server`, `name`, `arguments`, and `prov
 Only an explicit boolean true approves; missing handlers and exceptions deny. Handlers are
 snapshotted for each run or tool call, and a late answer after completion or cancellation cannot approve.
 
-### Long-running agent tasks (0.4.0)
+### Long-running agent tasks
 
 Each execution segment accepts `maxToolRounds` (1–20), `maxToolCalls`
 (1–64), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
@@ -157,3 +157,20 @@ await client.ResolveRunAsync(runId, callId, verifiedResult);
 await client.DeleteRunAsync(runId);
 // AgentPortException.Code and .ErrorData retain structured recovery information.
 ```
+
+### Reasoning effort
+
+```csharp
+var models = (await client.ListModelsAsync())!.AsArray();
+var model = models.FirstOrDefault(m => m?["reasoningEfforts"] is System.Text.Json.Nodes.JsonArray levels && levels.Count > 0);
+if (model != null)
+{
+    var slug = model["slug"]!.GetValue<string>();
+    var level = model["reasoningEfforts"]![0]!.GetValue<string>();
+    await client.ChatAsync("Compare options", model: slug, reasoningEffort: level);
+    await client.RunAsync("Compare options", model: slug, reasoningEffort: level);
+}
+await client.ChatAsync("Continue"); // automatic model and provider effort
+```
+
+Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.

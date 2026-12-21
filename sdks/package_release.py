@@ -12,7 +12,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-VER = "0.4.0"
+VER = "0.5.0"
 TARGETS = {
     "win-x64": "win_amd64",
     "osx-arm64": "macosx_11_0_arm64",

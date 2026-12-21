@@ -151,6 +151,60 @@ impl Entry {
     }
 }
 
+// Flatten into the original journal so 0.4 checkpoints keep their model.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub(super) struct Selection {
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+}
+impl Selection {
+    async fn validate(
+        &mut self,
+        provider: &mut impl Provider,
+        peer: &Peer<'_>,
+        end: Instant,
+    ) -> Result<()> {
+        boundary(peer, end)?;
+        let catalog = provider.catalog(peer, end).await.map_err(|e| {
+            if e.code == "no_models" && self.model.is_some() {
+                Error::new("model_unavailable")
+            } else {
+                e
+            }
+        })?;
+        boundary(peer, end)?;
+        if let Some(slug) = self.model.as_deref() {
+            let item = catalog
+                .as_array()
+                .and_then(|entries| entries.iter().find(|m| m["slug"] == slug))
+                .ok_or(Error::new("model_unavailable"))?;
+            if let Some(level) = self.reasoning_effort.as_deref()
+                && !item["reasoningEfforts"]
+                    .as_array()
+                    .is_some_and(|levels| levels.iter().any(|v| v == level))
+            {
+                return Err(Error::new("unsupported_reasoning_effort"));
+            }
+        } else {
+            if self.reasoning_effort.is_some() {
+                return Err(invalid());
+            }
+            let slug = catalog[0]["slug"].as_str().ok_or(Error::new("no_models"))?;
+            inspect(slug)?;
+            self.model = Some(slug.to_owned());
+        }
+        Ok(())
+    }
+    fn annotate(&self, mut fields: Value) -> Value {
+        fields["model"] = json!(self.model);
+        if let Some(level) = &self.reasoning_effort {
+            fields["reasoningEffort"] = json!(level);
+        }
+        fields
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Run {
     id: String,
@@ -158,7 +212,8 @@ pub(super) struct Run {
     persist: bool,
     input: Vec<Value>,
     instructions: String,
-    model: Option<String>,
+    #[serde(flatten)]
+    selection: Selection,
     #[serde(skip)]
     notes: Option<String>,
     keys: Value,
@@ -183,7 +238,7 @@ impl Run {
         persist: bool,
         input: Vec<Value>,
         instructions: String,
-        model: Option<String>,
+        selection: Selection,
         notes: Option<String>,
         keys: Value,
     ) -> Self {
@@ -194,7 +249,7 @@ impl Run {
             persist,
             input,
             instructions,
-            model,
+            selection,
             notes_hash: fingerprint(&json!(notes)),
             notes,
             keys,
@@ -249,9 +304,8 @@ impl Run {
     }
     fn view(&self, full: bool) -> Value {
         let l = self.limits;
-        let mut v = self.details();
+        let mut v = self.selection.annotate(self.details());
         v["status"] = json!(self.status);
-        v["model"] = json!(self.model);
         v["round"] = json!(self.round);
         v["persist"] = json!(self.persist);
         v["startedAtMs"] = json!(self.started);
@@ -387,7 +441,10 @@ impl Run {
         if let Some(selected) = &self.notes {
             input.insert(0, json!({"role":"user","content":selected}));
         }
-        let mut body = json!({"model":self.model,"instructions":self.instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
+        let mut body = json!({"model":self.selection.model,"instructions":self.instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
+        if let Some(level) = &self.selection.reasoning_effort {
+            body["reasoning"] = json!({"effort":level});
+        }
         if !tools[0]["tools"].as_array().unwrap().is_empty() {
             body["tools"] = tools.clone()
         }
@@ -655,6 +712,11 @@ impl Engine {
             if fingerprint(&json!(r.notes)) != r.notes_hash {
                 return Err(resume_error("memory_changed", &r));
             }
+            // Reject a lost grant before changing the checkpoint or dispatching a pending tool.
+            r.selection
+                .validate(provider, peer, end)
+                .await
+                .map_err(|e| resume_error(e.code, &r))?;
             within(peer, end, self.registry.recheck())
                 .await
                 .map_err(|e| resume_error(e.code, &r))?;
@@ -679,11 +741,15 @@ impl Engine {
                 },
                 json!({}),
             )?;
-            if r.model.is_none() {
-                let catalog = provider.catalog(peer, end).await?;
-                let slug = catalog[0]["slug"].as_str().ok_or(Error::new("no_models"))?;
-                inspect(slug)?;
-                r.model = Some(slug.to_owned());
+            // Preserve local budget failures for explicit models, even when signed out.
+            // Reuse the preflight body after validating the exact selection.
+            let mut first_body = None;
+            if mode != Mode::Resume {
+                boundary(peer, end)?;
+                if r.selection.model.is_some() {
+                    first_body = Some(r.request(&defs)?);
+                }
+                r.selection.validate(provider, peer, end).await?;
             }
             let mut seen: HashSet<_> = r.calls.iter().map(|c| c.call_id.clone()).collect();
             loop {
@@ -693,13 +759,16 @@ impl Engine {
                     peer.event("round.completed", json!({}))?;
                     continue;
                 }
-                let body = r.request(&defs)?;
+                let body = match first_body.take() {
+                    Some(body) => body,
+                    None => r.request(&defs)?,
+                };
                 r.round += 1;
                 if mode != Mode::Chat {
                     self.checkpoint(&mut r, peer)?
                 }
                 peer.event("round.started", json!({}))?;
-                peer.event("model.started", json!({"model":r.model}))?;
+                peer.event("model.started", r.selection.annotate(json!({})))?;
                 let output = provider.respond(body, peer, end).await?;
                 peer.check()?;
                 let calls = batch(&output.items, &schemas, &mut seen)?;
@@ -948,6 +1017,7 @@ fn resume_error(code: &'static str, r: &Run) -> Error {
     let mut details = r.details();
     details["reason"] = json!(code);
     details["recovery"] = json!(match code {
+        "model_unavailable" | "unsupported_reasoning_effort" => "restore_model_access",
         "tools_changed" => "restore_configuration",
         "memory_missing" | "memory_changed" => "restore_memory",
         "reauth_required" | "unauthorized" => "reauthenticate",
@@ -961,6 +1031,34 @@ fn resume_error(code: &'static str, r: &Run) -> Error {
 mod tests {
     use super::*;
     #[test]
+    fn legacy_checkpoint_has_no_implicit_effort() {
+        let opts: Turn = serde_json::from_value(json!({"text":"test"})).unwrap();
+        let selection = Selection {
+            model: Some("fixture".to_owned()),
+            reasoning_effort: Some("high".to_owned()),
+        };
+        let r = Run::new(
+            Limits::new(&opts, true).unwrap(),
+            true,
+            vec![],
+            String::new(),
+            selection,
+            None,
+            Value::Null,
+        );
+        let mut old = serde_json::to_value(&r).unwrap();
+        assert_eq!(old["model"], "fixture");
+        assert_eq!(
+            old.as_object_mut().unwrap().remove("reasoning_effort"),
+            Some(json!("high"))
+        );
+        let mut recovered: Run = serde_json::from_value(old).unwrap();
+        let body = recovered.request(&json!([{"tools":[]}])).unwrap();
+        assert_eq!(body["model"], "fixture");
+        assert!(body.get("reasoning").is_none());
+        assert!(recovered.view(true).get("reasoningEffort").is_none());
+    }
+    #[test]
     fn retention_never_discards_unreconciled_actions() {
         let dir = tempfile::tempdir().unwrap();
         let mut engine = Engine {
@@ -973,7 +1071,7 @@ mod tests {
             true,
             vec![],
             String::new(),
-            None,
+            Selection::default(),
             None,
             Value::Null,
         );

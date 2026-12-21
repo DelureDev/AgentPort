@@ -189,7 +189,7 @@ async fn dispatch(
             events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"reasoningEffort":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
     let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;

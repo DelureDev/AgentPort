@@ -140,3 +140,22 @@ test('an event callback can await another agent request without waiting on itsel
     assert.notEqual(order[0], order[3]);
   } finally { await client.close(); }
 });
+
+ test('reasoning effort explicit, omitted, legacy and resume overrides', async () => {
+  for (const profile of ['default', 'legacy', 'disabled']) {
+    const client = new AgentPort('Test', { profile });
+    try {
+      const models = await client.listModels();
+      assert.deepEqual(models[0].reasoningEfforts, ['low', 'high']);
+      assert.equal(models[0].defaultReasoningEffort, 'low');
+      assert.equal(models[1].reasoningEfforts, undefined);
+      for (const method of ['chat', 'run']) {
+        if (profile !== 'default') await assert.rejects(client[method]('effort-echo', { model: 'fake', reasoningEffort: 'high' }), { code: 'unsupported_reasoning_effort' });
+        else assert.equal(JSON.parse(await client[method]('effort-echo', { model: 'fake', reasoningEffort: 'high' })).reasoningEffort, 'high');
+        assert.equal(Object.hasOwn(JSON.parse(await client[method]('effort-echo')), 'reasoningEffort'), false);
+        await assert.rejects(client[method]('effort-echo', { reasoningEffort: 'high' }), { code: 'invalid_params' });
+      }
+      for (const options of [{ model: 'fake' }, { reasoningEffort: 'high' }, { model: undefined }]) await assert.rejects(client.resume('r1', options), { code: 'invalid_params' });
+    } finally { await client.close(); }
+  }
+});

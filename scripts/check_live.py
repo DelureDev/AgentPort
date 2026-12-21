@@ -109,17 +109,28 @@ async def exercise(offline):
             print("PASS reopened session in another core process.")
         models = await client.list_models()
         print("PASS model catalog. Visible models:", len(models))
-        if not confirm("TEST", "Send two short arithmetic prompts and a read-only local tool exercise to OpenAI.\n"
-                       "Uses the first listed model. Up to six generation requests can consume your plan\n"
-                       "and extra credits if enabled. No personal files or application data are used."):
+        candidate = next((m for m in models if len(m.get("reasoningEfforts", [])) >= 2), None)
+        if candidate is None:
+            raise RuntimeError("effort_catalog")
+        chosen = candidate["slug"]
+        first_level, second_level = candidate["reasoningEfforts"][:2]
+        print("PASS per-model effort catalog.")
+        if not confirm("TEST", "Send the same synthetic arithmetic prompt at two advertised reasoning levels,\n"
+                       "one follow-up at provider defaults and a read-only sample tool exercise to OpenAI.\n"
+                       "Uses the first model with two levels. Up to seven generation requests can consume\n"
+                       "your plan and extra credits if enabled. No personal files or application data are used."):
             print("SKIP generation.")
             return
-        chosen = models[0]["slug"]
         deltas = []
         client.on_text(deltas.append)
-        first = await client.chat("Remember the number 37. Reply with just 37.", model=chosen)
-        if "37" not in first or not deltas:
-            raise RuntimeError("stream")
+        prompt = "Remember the number 37. Reply with just 37."
+        for level in (first_level, second_level):
+            await client.clear()
+            deltas.clear()
+            first = await client.chat(prompt, model=chosen, reasoning_effort=level)
+            if "37" not in first or not deltas:
+                raise RuntimeError("stream")
+        print("PASS identical synthetic prompt at two explicit reasoning levels.")
         second = await client.chat("Add 5 to the number I asked you to remember. Return only the result.", model=chosen)
         if "42" not in second:
             raise RuntimeError("conversation")
@@ -132,7 +143,14 @@ async def exercise(offline):
         client.register_tool("lookup_sample", "Read the sample value", {
             "type": "object", "properties": {}, "required": [], "additionalProperties": False
         }, lookup)
-        answer = await client.run("Use the local lookup_sample function once, then return just its value.", model=chosen)
+        starts = []
+        client.on_event(lambda e: starts.append((e.get("model"), e.get("reasoningEffort")))
+                        if e.get("type") == "model.started" else None)
+        answer = await client.run("Use the local lookup_sample function once, then return just its value.",
+                                  model=chosen, reasoning_effort=first_level)
+        if len(starts) < 2 or any(pair != (chosen, first_level) for pair in starts):
+            raise RuntimeError("effort_rounds")
+        print("PASS fixed reasoning effort across tool rounds.")
         if len(calls) != 1 or "173" not in answer:
             raise RuntimeError("tool_behavior")
         print("PASS tool dispatch and follow-up.")
@@ -172,7 +190,7 @@ def main():
             return 1
         except RuntimeError as error:
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
-                              "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
+                              "effort_catalog", "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
                               "mcp_discovery", "mcp_result", "unexpected_note", "mcp_cleanup"}:
                 print("CHECK", str(error))
             else:

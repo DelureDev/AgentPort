@@ -45,6 +45,7 @@ public sealed class AgentPortClient : IAsyncDisposable
     Task? reader;
     long nextId;
     volatile bool closed;
+    bool reasoningEffortSupported;
     readonly object disposalLock = new();
     Task? disposalTask;
     public event Action<string>? OnText;
@@ -96,6 +97,7 @@ public sealed class AgentPortClient : IAsyncDisposable
             reader = ReadAsync();
             if (closed) throw new AgentPortException("client_closed");
             var result = await RequestAsync("initialize", new() { ["protocol"] = 1, ["agentEvents"] = true, ["appName"] = appName, ["profile"] = profile }, cancellationToken, false).ConfigureAwait(false);
+            reasoningEffortSupported = result?["capabilities"]?["reasoningEffort"]?.ToJsonString() == "true";
             if (result?["protocol"]?.GetValue<int>() != 1) throw new AgentPortException("protocol_error");
         }
         catch { closed = true; try { process?.Kill(true); } catch { } throw; }
@@ -118,6 +120,11 @@ public sealed class AgentPortClient : IAsyncDisposable
             parameters!["tools"] = new JsonArray(snapshot.Values.Select(t => (JsonNode)t.Schema.DeepClone()).ToArray());
         if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (method is "chat" or "run" && parameters?.ContainsKey("reasoningEffort") == true)
+        {
+            if (parameters["model"] is not JsonValue modelValue || !modelValue.TryGetValue<string>(out _)) throw new AgentPortException("invalid_params");
+            if (!reasoningEffortSupported) throw new AgentPortException("unsupported_reasoning_effort");
+        }
         var id = Interlocked.Increment(ref nextId);
         var source = new Pending();
         pending[id] = source;
@@ -244,13 +251,17 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<JsonNode?> ListModelsAsync(CancellationToken cancellationToken = default) => RequestAsync("listModels", cancellationToken: cancellationToken);
     public Task<JsonNode?> ClearAsync(CancellationToken cancellationToken = default) => RequestAsync("clear", cancellationToken: cancellationToken);
     public Task<JsonNode?> ResumeAfterLimitAsync(CancellationToken cancellationToken = default) => RequestAsync("resumeAfterLimit", cancellationToken: cancellationToken);
-    public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null) => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
+    public Task<string> ChatAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys) => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
+    public Task<string> ChatAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, string? reasoningEffort = null)
+        => ConversationAsync("chat", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, reasoningEffort == null ? null : new JsonObject { ["reasoningEffort"] = reasoningEffort });
     // Keep the 0.3.1 CLR signature for already compiled consumers.
     public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys)
         => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys);
-    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist));
-    async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys, JsonObject? options = null)
+    public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist));
+    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null, string? reasoningEffort = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), reasoningEffort);
+    async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys, JsonObject? options = null, string? reasoningEffort = null)
     {
+        if (reasoningEffort != null) (options ??= new JsonObject())["reasoningEffort"] = reasoningEffort;
         var p = options ?? new JsonObject(); p["text"] = text;
         if (memoryKeys != null) p["memoryKeys"] = new JsonArray(memoryKeys.Select(k => (JsonNode?)JsonValue.Create(k)).ToArray());
         if (model != null) p["model"] = model; if (instructions != null) p["instructions"] = instructions; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;

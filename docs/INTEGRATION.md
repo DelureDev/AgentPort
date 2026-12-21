@@ -1,6 +1,6 @@
 # Host responsibilities
 
-This engineering review covers the local connector in version 0.4.0. The review was refreshed on December 21, 2026. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
+This engineering review covers the local connector in version 0.5.0. The review was refreshed on December 21, 2026. It uses the [open-source integration documentation](https://developers.openai.com/siwc/token-sharing-open-source), the [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective November 4, 2026, and the [usage policies](https://openai.com/policies/usage-policies/). Review the current rules and the complete host app before distribution. This review provides no legal certification or approval from OpenAI.
 
 ## Which integrations fit?
 

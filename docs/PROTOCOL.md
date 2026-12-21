@@ -8,7 +8,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.4.0","capabilities":{"agentRuns":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.5.0","capabilities":{"agentRuns":true,"reasoningEffort":true,"mcp":true,"memory":true}}}
 ```
 
 ## SDK map
@@ -18,7 +18,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 | `getSession` | `get_session` | `GetSessionAsync` | Session |
 | `signIn` | `sign_in` | `SignInAsync` | Session after browser consent |
 | `signOut` | `sign_out` | `SignOutAsync` | Local sign-out and optional warning |
-| `listModels` | `list_models` | `ListModelsAsync` | Ordered array of `slug` and `display_name` |
+| `listModels` | `list_models` | `ListModelsAsync` | Ordered list of models and [reasoning levels](#reasoning-effort) |
 | `chat` | `chat` | `ChatAsync` | Full answer, retaining completed turns |
 | `run` | `run` | `RunAsync` | Standalone answer, with optional tools |
 | `clear` | `clear` | `ClearAsync` | Null, clears chat history |
@@ -37,6 +37,32 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 No tool, token or URL appears in the session object. `state` is `signed-out`, `connected`, `signed-in-no-plan` or `reauth-required`. Optional `email` is private. Display any `warning`. An existing grant can be refreshed on use.
 
 Use object parameters. Commands without options accept `{}`. Both turn methods take nonempty `text` and optional `model`, `instructions` and `timeoutMs` (1–600000, default 120000). Python uses `timeout_ms`. Of the two turn methods, only `run` accepts `tools`. Resume also receives the current tool snapshot. Without a model, the first visible model is selected. There is one active request. Other commands return `busy` except for [active run controls](#agent-runs) and a queued sign-out, which also cancels the active operation. Never reuse IDs.
+
+## Reasoning effort
+
+Check `initialize.result.capabilities.reasoningEffort` before sending an explicit level. A missing or false flag means the SDK can still use the default mode. If a level was requested, fail locally with `unsupported_reasoning_effort` before sending the turn. This flag describes the core. Each model and profile has its own choices.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"listModels","params":{}}
+{"jsonrpc":"2.0","id":2,"result":[{"slug":"demo-a","display_name":"Demo A","reasoningEfforts":["low","medium","high"],"defaultReasoningEffort":"medium"},{"slug":"demo-b","display_name":"Demo B","reasoningEfforts":[]}]}
+{"jsonrpc":"2.0","id":3,"method":"run","params":{"model":"demo-a","reasoningEffort":"high","text":"Compare options"}}
+{"jsonrpc":"2.0","id":4,"method":"chat","params":{"model":"demo-b","text":"Give a short answer"}}
+```
+
+The example names are illustrative. Keep the order returned by `listModels`. The [profile catalog](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) supplies per-model presets. The adapter reads `supported_reasoning_levels[].effort` in order and removes duplicates, invalid tokens and the reserved string `auto`. An absent or empty `reasoningEfforts` means no selectable levels. The optional `defaultReasoningEffort` is reported only when `default_reasoning_level` matches an advertised level. Never infer a level from the model name or from another account. Refresh the picker after switching profiles.
+
+| Input | Result |
+| --- | --- |
+| Neither option | First visible model, provider chooses effort |
+| `model` alone | Explicit model, provider chooses effort |
+| `model` and `reasoningEffort` | Exact, case-sensitive selection for every model request in the turn |
+| Effort alone or a non-string effort, including JSON null | `invalid_params` |
+| Unavailable explicit model | `model_unavailable` |
+| Level outside the model's list, including `auto` | `unsupported_reasoning_effort` |
+
+Use `reasoning_effort` in Python and `reasoningEffort` in Node and .NET. Omit the option for automatic mode. A follow-up `chat` without a level starts with provider defaults even when the previous turn used a level. With explicit effort the core adds `reasoning.effort` to the [Responses request](https://developers.openai.com/api/docs/guides/reasoning) on every round, including the final response. With no effort it leaves the request shape unchanged. A higher level may consume more time and plan allowance.
+
+The core checks the current profile catalog before inference and again on resume. It returns stable errors in `error.data.code` and never retries a refused generation at a different effort. A failure to fetch the catalog is reported as a provider or connection error. `model.started`, `getRun` and `listRuns` include `reasoningEffort` only for explicit choices. They expose no private reasoning. An older checkpoint has no selected effort. If access changes while paused, restore access before resuming or start a new task. Resume rejects overrides of both fields and cannot execute pending tools after a failed access check.
 
 ## Streaming and cancellation
 
@@ -122,7 +148,7 @@ AgentPort 0.4.0 adds this extension. Send `agentEvents: true` in `initialize.par
 | `resolveRun` | `resolve_run` | `resolveRun` | `ResolveRunAsync` | `runId`, `callId` and host-verified non-null JSON `result` |
 | `event` | `on_event` | `onEvent` | `OnEvent` | Notification, no reply |
 
-Run and resume return a string. SDKs snapshot registered tools for each request. Resume never accepts new text, model, instructions, memory keys or persistence mode. Tools require their original definitions and effective permissions. `toolIdentity` is an optional nonempty host version or target identifier up to 256 bytes. Persistent inline tools require it. `persist` and `compact` are booleans, initially false. The core rejects unknown options and enforces integer limits before dispatch.
+Run and resume return a string. SDKs snapshot registered tools for each request. Resume never accepts new text, model, reasoning effort, instructions, memory keys or persistence mode. Tools require their original definitions and effective permissions. `toolIdentity` is an optional nonempty host version or target identifier up to 256 bytes. Persistent inline tools require it. `persist` and `compact` are booleans, initially false. The core rejects unknown options and enforces integer limits before dispatch.
 
 | Wire field | Python | Default | Inclusive range |
 | --- | --- | ---: | --- |
@@ -134,7 +160,7 @@ Run and resume return a string. SDKs snapshot registered tools for each request.
 
 Time, rounds and calls are per segment. Context covers the entire serialized model body including schemas, instructions and selected notes. The result budget covers aggregate encoded outputs in the selected projection. Each model stream remains bounded at 8 MiB. `chat` only accepts the existing timeout among these options.
 
-`getRun` returns `runId`, `model`, `status`, `round`, `persist`, `reason`, `resumable`, `recovery`, `startedAtMs`, `updatedAtMs`, `budget`, `calls` and `answer`. `listRuns` returns summaries without calls or answers. Deletion returns null. A call records `callId`, qualified `name`, `server`, `round`, `ask`, `hints`, `state`, timestamps, optional error and `resolved`. The states are `planned`, `awaiting_approval`, `approved`, `sent`, `completed`, `failed`, `denied` and `unknown`. An unknown entry can include its sensitive `operationKey`. Resolution returns the updated state. The original task, raw arguments and full transcript stay private to the core.
+`getRun` returns `runId`, `model`, optional `reasoningEffort`, `status`, `round`, `persist`, `reason`, `resumable`, `recovery`, `startedAtMs`, `updatedAtMs`, `budget`, `calls` and `answer`. `listRuns` returns summaries without calls or answers. Deletion returns null. A call records `callId`, qualified `name`, `server`, `round`, `ask`, `hints`, `state`, timestamps, optional error and `resolved`. The states are `planned`, `awaiting_approval`, `approved`, `sent`, `completed`, `failed`, `denied` and `unknown`. An unknown entry can include its sensitive `operationKey`. Resolution returns the updated state. The original task, raw arguments and full transcript stay private to the core.
 
 During execution only matching `getRun`, `pauseRun` and `cancelRun` control requests and queued sign-out can interrupt normal serialization. Use a fresh numeric request ID per control. Active control replies acknowledge `pausing` or `cancelling`. The original request reports the actual outcome. Cancelling an idle paused task returns its updated state. The existing `cancel` notification still addresses the numeric request ID. The OS profile lock excludes a second core across all runs in that profile.
 
