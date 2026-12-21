@@ -17,6 +17,7 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/77b0db15949aa
 | Signing and integrity | Passed | The project key signed the exact CI archives and original core digests. Node and OpenSSL verified the signature. All three archives for each platform contained the matching Native executable. |
 | Independent rebuild | Passed for runtime equality | Repackaging the four original cores on Windows reproduced the wheel and npm contents. NuGet metadata and DLL bytes differed across builds, including debug paths. All four native digests and the .NET signatures and bodies of 99 methods matched. The signed files are the original CI outputs. |
 | Dependencies and source review | Passed with maintenance warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
+| [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0) | Passed | GitHub published `v0.4.0` as an immutable release at [90bebaf](https://github.com/DelureDev/AgentPort/commit/90bebaf94ce06ecfd92c15ed31167c15300b107e). All 16 assets matched the signed set by name, length and SHA-256 both in the draft and over anonymous public downloads. Each clean checkout passed Node and OpenSSL verification, Windows installed SDK, example and offline MCP checks and nine release-helper tests. |
 | Other checks | Not run | Live 1C data, third-party accounts, remote revocation, every catalog model, operating system publisher signatures, Apple notarization and registry publication. The live check used a local build. The distributed archives were tested offline. |
 
 ## Build sizes
@@ -32,9 +33,11 @@ Decimal MB. Full release binaries are compared to the base variant without MCP o
 
 ## Release handoff
 
-The release review used the `routing_reviewer` role with `gpt-6.1-sol` at high effort for an independent read-only review of the release path. The runtime accepted the role without a fallback. Model and effort are the requested settings and were not separately attested. The reviewer found missing installed agent checks and identified the order required for signed pins. The lead enabled these checks on all four targets and separated the build version from the pinned public version. Follow-up review passed by inspection.
+The [tagged public installation workflow](https://github.com/DelureDev/AgentPort/actions/runs/50858136140) records the four platform results using the public URLs and the hashes in this checkout. The [tag commit verification](https://github.com/DelureDev/AgentPort/actions/runs/50857758758) passed. The repository upload approval was removed immediately after dispatching Packages. Use a fresh directory for future downloads to keep the 0.3.1 files and proofs separate.
 
-The release badge in [both](../README.md) [READMEs](../README.ru.md) retains the original IBM Plex Mono outlines and palette. [Updated SVG](assets/badges.svg) SHA-256 `cd52eb9a1403b3c3a4bf16055461beae363b9fea2623896ad021ee63bbaa478d`. Rendered and reviewed at 487 × 31. No Figma mapping.
+The release review used the `routing_reviewer` role with `gpt-6.1-sol` at high effort for an independent read-only review of the release path. The runtime accepted the role without a fallback. Model and effort are the requested settings and were not separately attested. The reviewer found missing installed agent checks and identified the order required for signed pins. The lead enabled these checks on all four targets and separated the build version from the pinned public version. Follow-up reviews passed by inspection, including the final manifest hash, source, four Python pins, npm and .NET versions and documentation.
+
+The release badge in the [English](../README.md) and [Russian](../README.ru.md) READMEs retains the original IBM Plex Mono outlines and palette. [Updated SVG](assets/badges.svg) SHA-256 `cd52eb9a1403b3c3a4bf16055461beae363b9fea2623896ad021ee63bbaa478d`. Rendered and reviewed at 487 × 31. No Figma mapping.
 
 ## Historical 0.3.1 results
 
