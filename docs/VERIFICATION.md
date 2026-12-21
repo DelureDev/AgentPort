@@ -18,6 +18,8 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/894e3276fbffd
 | Signing and integrity | Passed | The project key signed the manifest covering the exact CI archives and original core digests. Node and OpenSSL verified the signature. All three archives for each platform contained the matching Native executable. |
 | Independent rebuild | Passed for runtime comparison | Repackaging the original cores on Windows reproduced the wheel and npm contents. NuGet XML matched after normalizing line endings and generated identifiers. DLL bytes differed, including debug paths. All four native digests and the .NET signatures and bodies of 101 methods matched. The signed files are the original CI outputs. |
 | Dependencies and source review | Passed with maintenance warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
+| [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0) | Passed | GitHub published an immutable release at [dc9b735](https://github.com/DelureDev/AgentPort/commit/dc9b735398b4e13a4dfff995022aafb0e24f636c). All 16 files matched the approved names, sizes and SHA-256 digests in the draft and over anonymous public downloads. Each clean checkout passed both signature verifiers, Windows installed SDK, example and offline MCP checks and nine release-helper tests. |
+| Public source ZIP | Passed | On Windows x64, the tagged ZIP matched the public checkout for installation pins, helper, verifier and key. The three SDKs installed from the public release. Python, JavaScript, TypeScript and C# declined redirected consent. All eleven example tests and offline checks passed. |
 | Other checks | Not run | Live 1C data, other accounts, remote revocation, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. The live test used a local build. The distributed archives were tested offline. |
 
 ## Build sizes
@@ -32,6 +34,8 @@ Decimal MB. Full release binaries are compared to the base variant without MCP o
 | linux-arm64 | 8.07 | 8.23 | 3.42 | 3.56 | 3.43 |
 
 ## Release handoff
+
+The [tag commit verification](https://github.com/DelureDev/AgentPort/actions/runs/50871821979) passed. The [tagged public installation workflow](https://github.com/DelureDev/AgentPort/actions/runs/50872220283) records the four platform results using the public release URLs and the pins in this checkout. The package job retained the same artifact when GitHub retried the macOS installation job after a runner capacity timeout.
 
 The live catalog supplied ordered `supported_reasoning_levels[].effort` values and `default_reasoning_level` per model. The adapter keeps the default only when it is offered. Clients should fetch current choices and omit effort for automatic selection. The repository upload approval was removed after dispatching Packages. Use a fresh download directory for 0.5.0.
 
