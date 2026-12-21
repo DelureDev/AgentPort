@@ -107,3 +107,48 @@ are included in conversations.
 Approval callbacks receive `requestId`, `server`, `name`, `arguments`, and `provider`.
 Only an explicit boolean true approves; missing handlers and exceptions deny. Handlers are
 snapshotted for each run or tool call, and a late answer after completion or cancellation cannot approve.
+
+### Long-running agent tasks (local 0.3.1 prerelease)
+
+Agent runs accept per-task budgets: `maxToolRounds` (1–20), `maxToolCalls`
+(1–64), `maxContextBytes` (1–8388608), `maxToolResultBytes` (1–1048576,
+aggregate), and `timeoutMs` (1–600000). Python uses snake_case names.
+The core validates budgets and reserves a final model answer round.
+`persist` defaults to false; opt in to durable checkpoints. `compact` defaults
+to false and enables deterministic context compaction without paid model calls.
+`toolIdentity` optionally binds inline tools to a host-selected identity.
+
+Progress events are JSON objects containing `requestId`, `runId`, `seq`, `type`,
+round/timing/status/budget fields and optional tool/error fields. Events describe
+observed actions, exclude tool arguments/results by default, and preserve wire
+order. Keep callbacks short; callbacks may be async in Python/TypeScript.
+Existing text and approval callbacks remain available. Initialization advertises
+`agentEvents: true`; protocol 1 and older cores remain supported for existing APIs.
+
+Pause is cooperative: the original run fails with `paused` and structured recovery
+data after its checkpoint. Resume supplies the current registered inline-tool
+snapshot and revalidates the core's saved tools/permissions. Resume accepts budget,
+timeout, compact and tool identity options, but no memory keys. Cancellation tokens
+or AbortSignal still cancel an individual RPC. The core owns run/resume deadlines.
+Lifecycle methods return JSON metadata; list returns an array; run/resume return text.
+Do not automatically retry unknown mutating outcomes. `resolveRun` accepts a result
+only after the host has verified the external operation's receipt; it does not
+execute or retry that operation. Arbitrary external tools cannot guarantee exactly-once.
+
+```python
+client.on_event(lambda event: print(event['seq'], event['type']))
+try:
+    answer = await client.run('Complete the task', max_tool_rounds=20,
+                              max_tool_calls=64, timeout_ms=600000, persist=True)
+except AgentPortError as error:
+    print(error.code, error.data)  # runId, reason, resumable, recovery, status if present
+
+# Use the runId from an event or structured error:
+await client.pause(run_id)
+answer = await client.resume(run_id, max_tool_rounds=20, timeout_ms=600000)
+await client.cancel(run_id)
+state = await client.get_run(run_id)
+history = await client.list_runs()
+await client.resolve_run(run_id, call_id, verified_result)
+await client.delete_run(run_id)
+```

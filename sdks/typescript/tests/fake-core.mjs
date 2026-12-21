@@ -6,7 +6,13 @@ lines.on('line', line => {
   const frame = JSON.parse(line);
   if (typeof frame.id === 'string') { send({ id: run, result: JSON.stringify(frame.result ?? frame.error) }); return; }
   let result = null;
+  if (frame.method === 'resumeRun' || frame.method === 'run' && frame.params.text === 'agent-test') {
+    for (let seq = 1; seq <= 3; seq++) send({ method: 'event', params: { requestId: frame.id, runId: 'r1', seq, type: 'run.started' } });
+    send({ id: frame.id, error: { code: -32000, data: { code: 'paused', runId: 'r1', resumable: true } } }); return;
+  }
   switch (frame.method) {
+    case 'pauseRun': case 'cancelRun': case 'getRun': case 'deleteRun': case 'resolveRun': result = frame.params; break;
+    case 'listRuns': result = []; break;
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
       result = { protocol: 1, version: '0.3.1' }; break;

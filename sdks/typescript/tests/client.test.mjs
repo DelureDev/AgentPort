@@ -104,3 +104,18 @@ test('v0.3 configuration, memory and strict approval', async () => {
     assert.equal(await client.chat('memory', { memoryKeys: ['sample'] }), 'memory');
   } finally { await client.close(); }
 });
+
+test('agent progress drains on error, preserves recovery, lifecycle methods', async () => {
+  const client = new AgentPort('Test');
+  const events = [];
+  client.onEvent(async e => { await new Promise(resolve => setTimeout(resolve, 1)); events.push(e.seq); });
+  try {
+    await assert.rejects(client.run('agent-test', { maxToolRounds: 20, maxToolCalls: 64, persist: true }), e => e.code === 'paused' && e.data.runId === 'r1' && e.data.resumable);
+    assert.deepEqual(events, [1, 2, 3]);
+    await assert.rejects(client.resume('r1'), { code: 'paused' });
+    assert.deepEqual(events, [1, 2, 3, 1, 2, 3]);
+    for (const method of ['pause', 'cancel', 'getRun', 'deleteRun']) assert.deepEqual(await client[method]('r1'), { runId: 'r1' });
+    assert.deepEqual(await client.listRuns(), []);
+    assert.deepEqual((await client.resolveRun('r1', 'c1', { receipt: 1 })).result, { receipt: 1 });
+  } finally { await client.close(); }
+});

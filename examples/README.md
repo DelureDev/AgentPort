@@ -1,5 +1,67 @@
 # AgentPort examples
 
+## Long-running agent CLI (local prerelease)
+
+Install the locally built 0.3.1 prerelease Python wheel/core containing the agent
+APIs; the published 0.3.1 package does not contain these additions. This demo
+uses your own eligible, separately authenticated ChatGPT session. It never signs
+in automatically. Running or resuming sends task context to the provider and
+consumes plan allowance or credits if enabled. MCP servers run with your host
+privileges: review a configuration before passing it to this program.
+
+Start from the repository root in an interactive terminal. Select an available
+model slug from your existing setup:
+
+```powershell
+python examples/agent_run.py --profile agent-demo run --sample --model YOUR_MODEL
+```
+
+The bundled server checks fixed synthetic pencil and pen stock. The default task
+compares both quantities and verifies the lower-stock item. It performs no real
+database operations. To use an independently reviewed MCP server, replace
+`--sample` with `--config ABSOLUTE_CONFIG.json` and supply `--prompt "Your task"`.
+Use `ask` permissions for actions requiring approval; the demo refuses configs
+with `allow` tools. Sample approvals accept only the two exact inventory lookups.
+
+Progress lines show actual sequenced events, run IDs, rounds, tool call IDs,
+statuses and budgets. At an approval prompt inspect the displayed exact request,
+then type `approve NUMBER` or `deny NUMBER`. Approval applies once to that pending
+call; stale numbers do nothing, and EOF denies outstanding/future approvals.
+Progress does not show hidden reasoning. Tool arguments are displayed only for
+the explicit approval decision. A final result is printed as `finalAnswer`.
+
+While a task is active, type `pause` for a cooperative checkpoint or `cancel` to
+cancel it. Wait for the terminal status/error before closing the process. A pause
+can wait for an in-flight operation; it does not promise to undo that operation.
+The demo opts into persistent checkpoints, which can contain sensitive task data.
+Reuse the same app/profile and trusted MCP configuration after restarting:
+
+```powershell
+python examples/agent_run.py --profile agent-demo list
+python examples/agent_run.py --profile agent-demo get RUN_ID
+python examples/agent_run.py --profile agent-demo resume RUN_ID --sample
+python examples/agent_run.py --profile agent-demo cancel RUN_ID
+python examples/agent_run.py --profile agent-demo delete RUN_ID
+```
+
+Do not open two active clients with the same profile. Use the live terminal
+commands during a run; separate-process controls apply after that client exits.
+`--rounds` (default 20), `--calls` (64), and `--timeout-ms` (600000) control each
+run/resume budget. Resume retains the original model and context. `get` reports
+the core's reason, resumability, recovery guidance and call journal. Unknown or
+still-sent outcomes and `verify_operation` recovery are refused automatically.
+Verify the external operation independently; a host integration may then attest
+its receipt through `resolve_run`. This CLI deliberately has no receipt-forging
+or automatic retry command. Review non-resumable failures before starting anew.
+Deleting a checkpoint does not undo external changes.
+
+The new CLI has a fully synthetic offline test suite (no login, network, model
+requests or external tool processes):
+
+```powershell
+python -m unittest discover -s examples/tests -p test_agent_run.py -v
+```
+
 **Try a real local tool without signing in.** [Set up the Python example](../docs/QUICKSTART.md) or [download the 31-second screen recording (MP4)](https://github.com/DelureDev/AgentPort/raw/refs/heads/main/docs/assets/try-offline.mp4). If you already installed the wheel, run `python examples/try_offline.py` with that environment's Python from the repository root.
 
 [Try a first conversation](first-chat.md) in Python, JavaScript, TypeScript or C# for real ChatGPT suggestions with separate sign-in and sending decisions. [Build your own app](../docs/BUILD-WITH-AI.md) when you're ready.

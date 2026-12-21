@@ -10,13 +10,17 @@ export interface Model { slug: string; display_name: string }
 export interface Approval { requestId: number; server: string; name: string; arguments: JsonObject; provider: string }
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
-export interface Config { provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
+export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
 export interface ConversationOptions { memoryKeys?: string[]; model?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number }
+export interface RunOptions extends ConversationOptions { maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
+export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'instructions' | 'persist'>;
+export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
+export type EventHandler = (event: RunEvent) => void | Promise<void>;
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
 type Tool = { schema: JsonObject; handler: ToolHandler };
 type Pending = { active: boolean; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
 export class AgentPortError extends Error {
-  constructor(public readonly code: string) { super(code); this.name = 'AgentPortError'; }
+  constructor(public readonly code: string, public readonly data: JsonObject = {}) { super(code); this.name = 'AgentPortError'; }
 }
 function corePath(): string {
   const rid = `${process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : 'linux'}-${process.arch}`;
@@ -35,6 +39,9 @@ export class AgentPort {
   private readonly pending = new Map<number, Pending>();
   private readonly tools = new Map<string, Tool>();
   private approval?: ApprovalHandler;
+  private eventHandler?: EventHandler;
+  private events: Promise<void> = Promise.resolve();
+  onEvent(handler: EventHandler): this { this.eventHandler = handler; return this; }
   onApproval(handler: ApprovalHandler): this { this.approval = handler; return this; }
   private nextId = 0;
   private closed = false;
@@ -69,7 +76,7 @@ export class AgentPort {
             }
           } catch { this.fail(); }
         });
-        const result = await this.request('initialize', { protocol: 1, appName: this.appName, profile: this.profile }, {}, false);
+        const result = await this.request('initialize', { protocol: 1, agentEvents: true, appName: this.appName, profile: this.profile }, {}, false);
         if (result?.protocol !== 1) throw new AgentPortError('protocol_error');
       } catch (error) {
         this.fail();
@@ -92,7 +99,10 @@ export class AgentPort {
   }
   private frame(frame: any): void {
     if (!frame || typeof frame !== 'object' || frame.jsonrpc !== '2.0') throw new Error();
-    if (frame.method === 'text') {
+    if (frame.method === 'event') {
+      const handler = this.eventHandler;
+      if (handler) this.events = this.events.then(async () => { try { await handler(frame.params); } catch { } });
+    } else if (frame.method === 'text') {
       if (!Number.isSafeInteger(frame.params?.requestId) || typeof frame.params?.delta !== 'string') throw new Error();
       const callback = this.pending.get(frame.params.requestId)?.onText;
       if (callback) { try { callback(frame.params.delta); } catch { /* User callback errors never terminate RPC. */ } }
@@ -104,8 +114,8 @@ export class AgentPort {
       const pending = this.pending.get(frame.id);
       if (!pending) return;
       pending.active = false;
-      if (frame.error) pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error'));
-      else if (Object.hasOwn(frame, 'result')) pending.resolve(frame.result);
+      if (frame.error) void (pending.tools ? this.events : Promise.resolve()).then(() => pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error', frame.error.data ?? {})));
+      else if (Object.hasOwn(frame, 'result')) void (pending.tools ? this.events : Promise.resolve()).then(() => pending.resolve(frame.result));
       else throw new Error();
     } else throw new Error();
   }
@@ -137,8 +147,8 @@ export class AgentPort {
     try { this.send(response); } catch { /* Closing cancels outstanding callbacks. */ }
   }
   private async request(method: string, params: JsonObject = {}, options: ConversationOptions = {}, initialize = true, runTools?: Map<string, Tool>): Promise<any> {
-    const approval = method === 'run' || method === 'callTool' ? this.approval : undefined;
-    if (options.timeoutMs !== undefined) options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]) : AbortSignal.timeout(options.timeoutMs) };
+    const approval = method === 'run' || method === 'resumeRun' || method === 'callTool' ? this.approval : undefined;
+    if (options.timeoutMs !== undefined && !['chat', 'run', 'resumeRun'].includes(method)) options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]) : AbortSignal.timeout(options.timeoutMs) };
     options.signal?.throwIfAborted();
     if (initialize) {
       // Caller cancellation must not cancel shared initialization for other callers.
@@ -200,16 +210,30 @@ export class AgentPort {
     return this;
   }
   chat(text: string, options: ConversationOptions = {}): Promise<string> { return this.conversation('chat', text, options); }
-  run(text: string, options: ConversationOptions = {}): Promise<string> { return this.conversation('run', text, options); }
-  private conversation(method: string, text: string, options: ConversationOptions): Promise<string> {
+  run(text: string, options: RunOptions = {}): Promise<string> { return this.conversation('run', text, options); }
+  private conversation(method: string, text: string, options: RunOptions): Promise<string> {
     const params: JsonObject = { text };
     if (options.memoryKeys !== undefined) params.memoryKeys = [...options.memoryKeys];
     if (options.model !== undefined) params.model = options.model;
     if (options.instructions !== undefined) params.instructions = options.instructions;
     if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
+    for (const key of ['maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'persist', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const runTools = method === 'run' ? new Map(this.tools) : undefined;
     if (runTools) params.tools = [...runTools.values()].map(tool => tool.schema);
     return this.request(method, params, options, true, runTools);
+  }
+  pause(runId: string): Promise<Json> { return this.request('pauseRun', { runId }); }
+  cancel(runId: string): Promise<Json> { return this.request('cancelRun', { runId }); }
+  getRun(runId: string): Promise<Json> { return this.request('getRun', { runId }); }
+  listRuns(): Promise<Json[]> { return this.request('listRuns'); }
+  deleteRun(runId: string): Promise<Json> { return this.request('deleteRun', { runId }); }
+  resolveRun(runId: string, callId: string, result: Json): Promise<Json> { return this.request('resolveRun', { runId, callId, result }); }
+  resume(runId: string, options: ResumeOptions = {}): Promise<string> {
+    const params: JsonObject = { runId };
+    for (const key of ['maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
+    const snapshot = new Map(this.tools);
+    params.tools = [...snapshot.values()].map(tool => tool.schema);
+    return this.request('resumeRun', params, options, true, snapshot);
   }
   close(): Promise<void> {
     return this.closePromise ??= (async () => {
