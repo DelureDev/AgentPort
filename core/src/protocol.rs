@@ -70,7 +70,7 @@ impl Peer<'_> {
         (self.send)(json!({"jsonrpc":"2.0","method":"event","params":fields}))
             .map_err(|_| Error::new("closed"))
     }
-    fn control(&self, msg: &Value) -> Result<Value> {
+    pub(crate) fn control(&self, msg: &Value) -> Result<Value> {
         let mut p = self.progress.borrow_mut();
         if !p.view.is_object()
             || msg["params"]["runId"] != p.view["runId"]

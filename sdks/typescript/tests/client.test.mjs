@@ -119,3 +119,24 @@ test('agent progress drains on error, preserves recovery, lifecycle methods', as
     assert.deepEqual((await client.resolveRun('r1', 'c1', { receipt: 1 })).result, { receipt: 1 });
   } finally { await client.close(); }
 });
+
+test('an event callback can await another agent request without waiting on itself', { timeout: 5000 }, async t => {
+  const client = new AgentPort('Test');
+  t.after(() => client.close());
+  const order = [];
+  let nested = false;
+  client.onEvent(async event => {
+    order.push(event.requestId);
+    if (!nested && event.seq === 3) {
+      nested = true;
+      await assert.rejects(client.resume('r1'), { code: 'paused' });
+      order.push('settled');
+    }
+  });
+  try {
+    await assert.rejects(client.run('agent-test'), { code: 'paused' });
+    assert.equal(order.length, 7);
+    assert.equal(order.at(-1), 'settled');
+    assert.notEqual(order[0], order[3]);
+  } finally { await client.close(); }
+});

@@ -284,7 +284,24 @@ async fn pause_after_approval_requires_fresh_consent_and_identical_registration(
     let pause = async {
         loop {
             if approvals.get() == 1 {
-                client.progress.borrow_mut().pause = true;
+                let id = client.progress.borrow().view["runId"].clone();
+                assert!(
+                    client
+                        .control(&json!({"method":"cancelRun","params":{"runId":"other"}}))
+                        .is_err()
+                );
+                assert_eq!(
+                    client
+                        .control(&json!({"method":"getRun","params":{"runId":id}}))
+                        .unwrap()["calls"][0]["state"],
+                    "awaiting_approval"
+                );
+                assert_eq!(
+                    client
+                        .control(&json!({"method":"pauseRun","params":{"runId":id}}))
+                        .unwrap()["status"],
+                    "pausing"
+                );
                 return;
             }
             tokio::task::yield_now().await;
@@ -684,6 +701,61 @@ mod transport {
             json!({"type":"function_call","name":registry::alias("srv.commit"),"call_id":id,"arguments":r#"{"nonce":"op-private"}"#}),
         ])
     }
+    #[tokio::test]
+    async fn twenty_mcp_rounds_replay_after_provider_interruption() {
+        let (cfg, writes, _, task) = server().await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = disk(dir.path());
+        let client = peer(&|_| Ok(()));
+        engine.configure(cfg.clone(), &client).await.unwrap();
+        let mut f = scripted(
+            (0..20)
+                .map(|id| {
+                    turn(vec![json!({
+                        "type":"function_call","name":registry::alias("srv.receipt"),
+                        "call_id":format!("check-{id}"),"arguments":r#"{"nonce":"op-private"}"#
+                    })])
+                })
+                .collect(),
+        );
+        let err = engine
+            .turn(
+                true,
+                json!({"text":"test","persist":true,"maxToolRounds":20,"maxToolCalls":64}),
+                &mut f,
+                &client,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "temporary");
+        assert_eq!(f.sent.len(), 21);
+        let id = err.details.unwrap()["runId"].clone();
+        drop(engine);
+        let mut engine = disk(dir.path());
+        engine.configure(cfg, &client).await.unwrap();
+        let state = engine.manage("getRun", json!({"runId":id})).unwrap();
+        assert_eq!(state["budget"]["totalCalls"], 20);
+        assert!(
+            state["calls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|e| e["state"] == "completed")
+        );
+        let mut next = scripted(vec![reply("verified")]);
+        assert_eq!(
+            engine
+                .resume_run(json!({"runId":id}), &mut next, &client)
+                .await
+                .unwrap(),
+            "verified"
+        );
+        assert_eq!(next.sent.len(), 1);
+        assert_eq!(next.sent[0], f.sent[20]);
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
+        task.abort()
+    }
+
     #[tokio::test]
     async fn committed_write_lost_reply_status_and_no_replay() {
         let (cfg, writes, _, task) = server().await;

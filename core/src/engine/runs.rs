@@ -956,3 +956,46 @@ fn resume_error(code: &'static str, r: &Run) -> Error {
     e.details = Some(Box::new(details));
     e
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn retention_never_discards_unreconciled_actions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = Engine {
+            files: Some(crate::auth::RunFiles::fixture(dir.path().to_owned())),
+            ..Default::default()
+        };
+        let opts: Turn = serde_json::from_value(json!({"text":"test"})).unwrap();
+        let mut r = Run::new(
+            Limits::new(&opts, true).unwrap(),
+            true,
+            vec![],
+            String::new(),
+            None,
+            None,
+            Value::Null,
+        );
+        r.updated = 0;
+        r.status = "completed".into();
+        engine.save(&r).unwrap();
+        assert!(engine.inventory(true).unwrap().is_empty());
+        assert!(engine.disk().unwrap().ids().unwrap().is_empty());
+        let call = Call {
+            id: "one".into(),
+            name: "write".into(),
+            args: json!({}),
+        };
+        let mut entry = Entry::new(&call, "local.write".into(), json!({}), None, true);
+        entry.state = State::Sent;
+        r.calls.push(entry);
+        r.status = "running".into();
+        engine.save(&r).unwrap();
+        assert_eq!(
+            engine.inventory(true).unwrap()[0]["recovery"],
+            "verify_operation"
+        );
+        assert_eq!(engine.disk().unwrap().ids().unwrap(), [r.id]);
+    }
+}

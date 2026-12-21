@@ -18,7 +18,7 @@ export interface RunEvent extends JsonObject { requestId: number; runId: string;
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
 type Tool = { schema: JsonObject; handler: ToolHandler };
-type Pending = { active: boolean; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
+type Pending = { active: boolean; events?: Promise<void>; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
 export class AgentPortError extends Error {
   constructor(public readonly code: string, public readonly data: JsonObject = {}) { super(code); this.name = 'AgentPortError'; }
 }
@@ -40,7 +40,6 @@ export class AgentPort {
   private readonly tools = new Map<string, Tool>();
   private approval?: ApprovalHandler;
   private eventHandler?: EventHandler;
-  private events: Promise<void> = Promise.resolve();
   onEvent(handler: EventHandler): this { this.eventHandler = handler; return this; }
   onApproval(handler: ApprovalHandler): this { this.approval = handler; return this; }
   private nextId = 0;
@@ -102,7 +101,11 @@ export class AgentPort {
     if (frame.method === 'event') {
       const entry = this.pending.get(frame.params?.requestId);
       const handler = entry?.active && entry.tools ? this.eventHandler : undefined;
-      if (handler) this.events = this.events.then(async () => { try { await handler(frame.params); } catch { } });
+      // Each request drains its own callbacks. A callback can await another
+      // request, including a resume authorized from a terminal event.
+      if (entry && handler) entry.events = (entry.events ?? Promise.resolve()).then(async () => {
+        try { await handler(frame.params); } catch { /* isolate user callbacks */ }
+      });
     } else if (frame.method === 'text') {
       if (!Number.isSafeInteger(frame.params?.requestId) || typeof frame.params?.delta !== 'string') throw new Error();
       const callback = this.pending.get(frame.params.requestId)?.onText;
@@ -115,8 +118,8 @@ export class AgentPort {
       const pending = this.pending.get(frame.id);
       if (!pending) return;
       pending.active = false;
-      if (frame.error) void (pending.tools ? this.events : Promise.resolve()).then(() => pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error', frame.error.data ?? {})));
-      else if (Object.hasOwn(frame, 'result')) void (pending.tools ? this.events : Promise.resolve()).then(() => pending.resolve(frame.result));
+      if (frame.error) void (pending.events ?? Promise.resolve()).then(() => pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error', frame.error.data ?? {})));
+      else if (Object.hasOwn(frame, 'result')) void (pending.events ?? Promise.resolve()).then(() => pending.resolve(frame.result));
       else throw new Error();
     } else throw new Error();
   }
