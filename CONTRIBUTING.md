@@ -1,6 +1,6 @@
 # Contributing to AgentPort
 
-For the Public Beta, start with the [local build](docs/LOCAL-BUILD.md). Report bugs with synthetic inputs. For a suspected vulnerability, follow the [private reporting instructions](SECURITY.md#report-a-security-issue).
+Start with the [local build](docs/LOCAL-BUILD.md). Report bugs with synthetic inputs. For a suspected vulnerability, follow the [private reporting instructions](SECURITY.md#report-a-security-issue).
 
 Use a pull request against `main`. Check the SDK and reference jobs, plus `native-check`. The native workflow runs the four-platform matrix for changes to core sources or native build configuration. A maintainer may need to approve CI for an external contribution. No contribution requires access to a ChatGPT account or signing key.
 

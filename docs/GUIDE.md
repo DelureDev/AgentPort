@@ -8,7 +8,7 @@
 
 Prebuilt packages support Windows x64, macOS ARM64 and Linux glibc 2.35+ x64 or ARM64. You need Python 3.10+, Node.js 22+ or .NET 8+, depending on your app. Check the platform table below before downloading. Browser-only apps need a supported local desktop component.
 
-The [GitHub prerelease](https://github.com/DelureDev/AgentPort/releases/tag/v0.3.1) includes the native runtime. The project has no PyPI, npm or NuGet registry release. Avoid CI artifacts and third-party mirrors.
+The [GitHub release](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0) includes the native runtime. The project has no PyPI, npm or NuGet registry release. Avoid CI artifacts and third-party mirrors.
 
 Use two neighboring folders, a trusted checkout named `AgentPort` and your app named `MyApp`. In the commands below, `cd ../MyApp` means leave the checkout and enter your app. If your folders differ, adjust the paths. Start each SDK walkthrough in `AgentPort`. If you extracted the [project ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip), rename its inner `AgentPort-main` folder to `AgentPort` for these commands. Keep your app in its own folder.
 
@@ -48,14 +48,14 @@ On Windows, run from `MyApp`.
 
 ```powershell
 py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.3.1
+.\.venv\Scripts\python.exe -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.4.0
 ```
 
 On macOS or Linux, run from `MyApp`.
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.3.1
+.venv/bin/python -m pip install --no-index --no-deps --only-binary=:all: --find-links ../AgentPort/out/packages agentport==0.4.0
 ```
 
 Run your app with the same environment's Python. When the folders are elsewhere, replace `../AgentPort/out/packages` with the full path in quotes.
@@ -69,7 +69,7 @@ The following commands assume `MyApp` already has a `package.json`. If starting 
 ```sh
 node scripts/get_sdk.mjs node
 cd ../MyApp
-npm install --ignore-scripts --offline --no-audit --no-fund ../AgentPort/out/packages/agentport-connector-0.3.1-win-x64.tgz
+npm install --ignore-scripts --offline --no-audit --no-fund ../AgentPort/out/packages/agentport-connector-0.4.0-win-x64.tgz
 ```
 
 The offline command requires the other dependencies your app needs to be available locally. npm records the archive path in your project. Keep the verified archive available at that path for future installs.
@@ -85,7 +85,7 @@ This example assumes the `.csproj` file is in `MyApp`. For a new empty folder ru
 ```sh
 node scripts/get_sdk.mjs dotnet
 cd ../MyApp
-dotnet add package AgentPort.win-x64 --version 0.3.1 --source ../AgentPort/out/packages
+dotnet add package AgentPort.win-x64 --version 0.4.0 --source ../AgentPort/out/packages
 ```
 
 If your project file is in a subfolder, run the last command beside that file and adjust the relative package path. For a future restore on a fresh machine, supply the verified folder as a package source alongside any other sources your project requires.
@@ -128,7 +128,7 @@ Follow the [MCP and memory guide](MCP.md) for a runnable example, permission def
 
 ## Upgrade from 0.3.1
 
-The [agent APIs](AGENT-RUNS.md) are in source only. Build and install the matching native and language packages together in an isolated environment. The local build retains the 0.3.1 package version. Avoid substituting cached public artifacts or mixing this build with the signed release. A raw protocol client can detect `capabilities.agentRuns` and opt into notifications with `agentEvents: true`.
+Install the [signed 0.4.0 SDK](SIGNING.md) to use the [agent APIs](AGENT-RUNS.md). Each archive contains the matching core. Start with an empty download directory to keep the previous version and its proofs separate. A raw protocol client can detect `capabilities.agentRuns` and opt into notifications with `agentEvents: true`.
 
 Existing `run` calls still return text, start a separate task, default to 3 tool rounds and 16 calls, and do not write checkpoints unless requested. `on_text`, current approval policies and `resumeAfterLimit` remain supported. Old callers that check `budget` can additionally inspect `reason`. A long run from the experimental Python patch can keep its three keyword arguments. Discard the patch when building this source. Existing chat and note records need no conversion. A prior uncheckpointed task cannot be recovered.
 

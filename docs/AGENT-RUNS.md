@@ -1,6 +1,6 @@
 # Running and recovering a multi-step task
 
-**Requires AgentPort 0.4.0.** Use the [matching SDK and core](LOCAL-BUILD.md). [Interactive example](../examples/README.md#long-running-agent-cli) · [Wire format](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031) · [Проверка с 1C-MCP](AGENT-1C.ru.md)
+**Requires AgentPort 0.4.0.** Use the [signed SDK with its bundled core](SIGNING.md). [Interactive example](../examples/README.md#long-running-agent-cli) · [Wire format](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031) · [Проверка с 1C-MCP](AGENT-1C.ru.md)
 
 A run starts with a fresh task and leaves chat history alone. Give the user a choice about sending context and spending their provider allowance. For changes, show the destination, exact arguments and consequences at every approval. Never let a model approve its own request.
 

@@ -34,7 +34,7 @@ Approval gives the **local application** useful authority. It can ask OpenAI to 
 
 ## I have ChatGPT Plus. What should I expect?
 
-The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used an earlier 0.3.1 build with the same runtime sources. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
+The maintainer used a personal Plus account on Windows with the Python SDK and confirmed a streamed conversation and a local tool call. That test used a 0.3.1 build. The release report records the 0.4.0 check separately. [See the test scope](VERIFICATION.md#results) and [the plan table](../README.md#will-my-plan-work). Your workspace and region can affect approval.
 
 The app requests identity, email, ongoing access and permission to use your plan. Only proceed if the app and data preview match what you expect. Requests consume allowance and can spend [extra credits](https://chatgpt.com/settings/usage) if enabled. An app can stay connected after you close it.
 
@@ -80,11 +80,11 @@ After sign-in, call `listModels` or the corresponding method in your language. O
 
 ## Can this cost money?
 
-Requests use the connected user's allowance. Extra credits may be consumed if enabled. A tool task allows up to four model calls by default. In the [local agent build](AGENT-RUNS.md), each explicitly authorized segment can use up to 21, including the final response. Check [usage settings](https://chatgpt.com/settings/usage) before authorizing a test. Cancellation cannot reverse usage already incurred.
+Requests use the connected user's allowance. Extra credits may be consumed if enabled. A tool task allows up to four model calls by default. In [agent runs](AGENT-RUNS.md), each explicitly authorized segment can use up to 21, including the final response. Check [usage settings](https://chatgpt.com/settings/usage) before authorizing a test. Cancellation cannot reverse usage already incurred.
 
 ## Does the app remember conversations?
 
-A client keeps completed chat turns in process memory until you clear them, sign out, switch sessions or close it. A tool task has separate context. The local build keeps a bounded in-memory run history. [Opt-in encrypted checkpoints](AGENT-RUNS.md#context-storage-and-cleanup) survive restart and sign-out. Use run deletion to remove them. AgentPort requests `store: false`. Host logging, browser history and OpenAI's own retention rules are separate. No claim of zero retention is implied.
+A client keeps completed chat turns in process memory until you clear them, sign out, switch sessions or close it. A tool task has separate context. AgentPort keeps a bounded in-memory run history. [Opt-in encrypted checkpoints](AGENT-RUNS.md#context-storage-and-cleanup) survive restart and sign-out. Use run deletion to remove them. AgentPort requests `store: false`. Host logging, browser history and OpenAI's own retention rules are separate. No claim of zero retention is implied.
 
 An app can also opt into [encrypted notes](MCP.md#save-a-note-and-choose-when-to-use-it). It explicitly saves each item and chooses what to include with a request. Notes survive closing the client. `clear` affects chat history, `forget` removes one note and sign-out clears the profile's notes.
 
