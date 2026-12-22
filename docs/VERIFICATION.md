@@ -1,10 +1,58 @@
-# AgentPort 0.5.0 verification
+# AgentPort 0.6.0 verification
+
+December 22, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0) · [Signature instructions](SIGNING.md) · [Ultra](PROTOCOL.md#ultra) · [Run budgets](AGENT-RUNS.md#longer-tasks)
+
+The [package source](https://github.com/DelureDev/AgentPort/commit/7aeaba029a0b74651e2680144929f97f24d19db8) is `7aeaba029a0b74651e2680144929f97f24d19db8`. The tag also includes installation pins, walkthrough updates and this report. The runtime, SDKs, native and packaging workflows and license match the package source. The signed manifest SHA-256 is `2f190c4c3f816e6c0bafb8439b1954fca87ae908b920967a73567bd089b25505`. The SHA-256 of `SHA256SUMS` is `a88152325caf684320bfece65663c07942e446fc57991a74b2ac3a3607143316`.
+
+## Results
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| [Native](https://github.com/DelureDev/AgentPort/actions/runs/50927206955) | Passed | Base and full builds on Windows x64, macOS ARM64, Linux x64 and Linux ARM64. Each target ran locked tests, protocol checks, stdio MCP and a native vault reopen. |
+| [SDKs and reference](https://github.com/DelureDev/AgentPort/actions/runs/50927197587) | Passed | Python 22, Node 17, .NET harness, 47 packaging checks, nine CLI tests and three signature verifier tests. The reference passed 73 tests on Windows and Linux plus Windows Electron and synthetic browser checks. |
+| [Packages](https://github.com/DelureDev/AgentPort/actions/runs/50928070529) | Passed | Twelve SDK archives. Four fresh runners installed the packages, checked the core and SDKs, exercised examples and offline MCP, and rehearsed npm installation. |
+| Windows development build | Passed | Full, base, MCP-only and memory-only suites passed with 67, 55, 66 and 56 Rust unit tests respectively plus three protocol tests per build. Rustfmt, Clippy with warnings denied in base and full builds and a separate vault reopen passed. Local Python, JavaScript, TypeScript and C# consumers and 12 example tests passed. |
+| Limits and recovery | Passed | The checked-in test ran 70 changing rounds. A separate copy of the test against the same implementation completed all 512 rounds and calls plus a final answer. Fixtures distinguished segment and model timeouts, paused before a fourth identical dispatch and required explicit resume. The tests used synthetic inputs. |
+| Ultra | Passed on the pre-final local candidate | Windows x64 and Python 3.13 with owner consent. Plan grant, session reopen, effort catalog, two levels on the same prompt, streaming, follow-up, tool dispatch, two concurrent delegated tasks and synthesis passed. Local sign-out succeeded. The combined probe exited 1 because the separate Persistent experiment failed. |
+| Persistent reasoning | Deferred | The provider rejected the experimental request with `invalid`. The owner excluded this feature. The final core omits it from the catalog and rejects explicit requests. SDKs also reject it without sending a generation request. Local encrypted checkpoints remain available. |
+| Final candidate account check | Skipped | The two follow-up sessions reached signed-out startup and exited before sign-in. No final-candidate live generation or signed-out restart is claimed. Final package checks used offline fixtures. |
+| Protocol 1 | Passed | Tests covered delegation isolation, event order, shared budgets, missing specialist results, explicit resume, catalog filtering and old checkpoints. The signed Windows 0.5.0 and 0.6.0 Python SDKs and cores also passed a signed-out check in both directions. The new SDK prevented unsupported options from reaching the old core. |
+| MCP interoperability | Passed | The Windows release core negotiated with the official JS SDK over stdio and loopback Streamable HTTP. A refused echo made no call and the approved echo executed once on each transport. |
+| Integrity | Passed | Node and OpenSSL verified the project signature. The signed manifest covers all twelve original CI archives, checksums, notices and four native digests. Each platform's three packages contained its exact Native output. |
+| Independent packaging | Passed for runtime comparison | Packaging the trusted cores again on Windows reproduced the wheel and npm contents. NuGet XML matched after normalizing line endings and generated identifiers. DLL bytes differed, including the embedded debug paths. All four native digests and the signatures and IL bodies of 105 .NET methods matched. The signed files are the original CI outputs. |
+| Dependencies and source | Passed with warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
+| [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0) | Passed | GitHub published an immutable release at [36e50c4](https://github.com/DelureDev/AgentPort/commit/36e50c4b12814de5fb5f41d6f78b8ff9479a4a40). All 16 files matched the approved names, sizes and SHA-256 digests in the draft and over anonymous public downloads. Both clean checkouts passed both signature verifiers, Windows installed SDK checks, example and offline MCP checks and nine release-helper tests. |
+| Public source ZIP | Passed | The tagged ZIP matched the public checkout for installation pins, helper, verifier, key and examples. All three SDKs installed on Windows x64. Python, JavaScript, TypeScript and C# declined redirected consent. All 12 example tests and the offline checks passed. |
+| Other checks | Not run | Live 1C data, other accounts, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. |
+
+## Build sizes
+
+Decimal MB. The base variant excludes MCP and memory.
+
+| Target | Base | Full | Wheel | npm | NuGet |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| win-x64 | 7.65 | 7.87 | 3.20 | 3.29 | 3.21 |
+| osx-arm64 | 7.88 | 8.10 | 3.34 | 3.46 | 3.36 |
+| linux-x64 | 8.90 | 9.09 | 3.72 | 3.82 | 3.73 |
+| linux-arm64 | 8.13 | 8.30 | 3.45 | 3.60 | 3.46 |
+
+## Release handoff
+
+The [tag commit verification](https://github.com/DelureDev/AgentPort/actions/runs/50929527348) passed. The [public installation workflow](https://github.com/DelureDev/AgentPort/actions/runs/50929837035) records the per-platform results using v0.6.0 and its public download URLs. The independent reviewer also verified the signed download pins, public instructions and unchanged package inputs.
+
+The [implementation PR](https://github.com/DelureDev/AgentPort/pull/17) passed all 13 checks. The [push build](https://github.com/DelureDev/AgentPort/actions/runs/50927197547) and manual Native run used the same merge commit. The temporary public artifact approval was removed after Packages accepted the Native input. Use a fresh download directory for 0.6.0.
+
+The SDK implementation used `routing_worker` with `gpt-6.1-sol` at medium effort in a separate worktree. It preserved existing .NET signatures and added old-core guards. The read-only `routing_architect` with `gpt-6-astra` at low effort reviewed transport constraints and identified the need for local delegation. The read-only `routing_reviewer` with `gpt-6.1-sol` at high effort checked recovery, cancellation, budgets and compatibility. Review caught a test that expected the reserved-name error for chat despite chat rejecting all supplied tools first. The corrected test passed and follow-up review confirmed the fix. These role settings were requested and accepted without independent model attestation. No fallback.
+
+The [release badge](assets/badges.svg) uses the existing IBM Plex Mono outlines and palette with a 0.6.0 label for the [English](../README.md) and [Russian](../README.ru.md) READMEs. SVG SHA-256 `d9fc60369a9ce2c9d00db0b6f58269c58615ec4280483e233eb3e38be1d4afd6`. Rendered and reviewed at 487 × 31. No Figma mapping.
+
+## Historical 0.5.0 results
 
 December 21, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0) · [Signature instructions](SIGNING.md) · [Reasoning effort](PROTOCOL.md#reasoning-effort)
 
 The [package source](https://github.com/DelureDev/AgentPort/commit/894e3276fbffd69a57dbc12151b0e9eb5987daef) is `894e3276fbffd69a57dbc12151b0e9eb5987daef`. The tag also includes the installation pins, walkthrough updates and this report. The runtime, SDKs, native and packaging workflows and license match the package source. The signed manifest SHA-256 is `9042f0b1ebb09f434b8fb8e8c4abe6696007a7cb473bd016238049f873d473f0`. The SHA-256 of `SHA256SUMS` is `45b5ddcaec844030d3a8aafdea3e82eace47da8bf17d67795a95d5f9143f5348`.
 
-## Results
+### Checks for 0.5.0
 
 | Check | Status | Evidence |
 | --- | --- | --- |
@@ -22,7 +70,7 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/894e3276fbffd
 | Public source ZIP | Passed | On Windows x64, the tagged ZIP matched the public checkout for installation pins, helper, verifier and key. The three SDKs installed from the public release. Python, JavaScript, TypeScript and C# declined redirected consent. All eleven example tests and offline checks passed. |
 | Other checks | Not run | Live 1C data, other accounts, remote revocation, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. The live test used a local build. The distributed archives were tested offline. |
 
-## Build sizes
+### Build sizes for 0.5.0
 
 Decimal MB. Full release binaries are compared to the base variant without MCP or memory.
 
@@ -33,7 +81,7 @@ Decimal MB. Full release binaries are compared to the base variant without MCP o
 | linux-x64 | 8.84 | 9.01 | 3.68 | 3.78 | 3.70 |
 | linux-arm64 | 8.07 | 8.23 | 3.42 | 3.56 | 3.43 |
 
-## Release handoff
+### Release handoff for 0.5.0
 
 The [tag commit verification](https://github.com/DelureDev/AgentPort/actions/runs/50871821979) passed. The [tagged public installation workflow](https://github.com/DelureDev/AgentPort/actions/runs/50872220283) records the four platform results using the public release URLs and the pins in this checkout. The package job retained the same artifact when GitHub retried the macOS installation job after a runner capacity timeout.
 

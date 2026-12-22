@@ -2,7 +2,7 @@
 
 ![AgentPort — ChatGPT для настольных приложений](docs/assets/banner.svg)
 
-[![AgentPort 0.5.0 · MIT · Windows, macOS и Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0)
+[![AgentPort 0.6.0 · MIT · Windows, macOS и Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0)
 
 **Добавьте ChatGPT в своё настольное приложение.** С библиотекой AgentPort пользователи входят в ChatGPT через браузер и видят ответ модели прямо в приложении по мере его генерации. Каждый подключает свой аккаунт и решает, разрешить ли приложению использовать лимиты своего тарифа. API-ключ разработчика не нужен.
 
@@ -37,7 +37,7 @@ https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
 Проверь мою ОС и архитектуру процессора. Скачай SDK из релиза,
 проверь подпись и контрольную сумму до локальной установки.
 Если проверка не пройдёт, остановись.
-https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0
+https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0
 
 Покажи таблицу с тремя вымышленными именами файлов и предложенными
 для них папками. Используй invoice-24.pdf, invoice-25.pdf и beach.jpg
@@ -88,7 +88,7 @@ SDK из релиза до установки в окружение моего �
 https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
 https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
 https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
-https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0
+https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0
 
 Запускай AgentPort локально. Добавь вход через браузер по кнопке
 «Continue with ChatGPT». Покажи точный текст запроса к OpenAI.
@@ -151,13 +151,13 @@ python3 -m venv .tmp/first-chat-venv
 
 [Python](examples/first-chat.md#python) · [JavaScript](examples/first-chat.md#javascript) · [TypeScript](examples/first-chat.md#typescript) · [C#](examples/first-chat.md#c)
 
-Загружайте пакеты из [релиза с подписью проекта](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0). Мы пока не публикуем пакеты в PyPI, npm или NuGet. [Проверка загрузок](docs/SIGNING.md) · [Сборка из исходников](docs/LOCAL-BUILD.md)
+Загружайте пакеты из [релиза с подписью проекта](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0). Мы пока не публикуем пакеты в PyPI, npm или NuGet. [Проверка загрузок](docs/SIGNING.md) · [Сборка из исходников](docs/LOCAL-BUILD.md)
 
 ## Подойдёт ли мой тариф
 
 | Аккаунт | Что удалось проверить |
 | --- | --- |
-| Личный Plus | [Проверено на Windows x64](docs/VERIFICATION.md#historical-031-results) с Python SDK 0.3.1. См. также [проверку входа в 0.5.0](docs/VERIFICATION.md#results). |
+| Личный Plus | [Проверено на Windows x64](docs/VERIFICATION.md#historical-031-results) с Python SDK 0.3.1. См. также [проверку входа в 0.6.0](docs/VERIFICATION.md#results). |
 | Личный Free | В одном тесте не удалось разрешить использование тарифа. Доступность может меняться. |
 | Рабочая область организации | В одном тесте подключение заблокировала политика организации. Администратору может потребоваться разрешить интеграцию. |
 | Личный Pro и другие тарифы | У проекта пока нет подтверждённых результатов. |
@@ -185,11 +185,15 @@ python3 -m venv .tmp/first-chat-venv
 
 Метод `listModels` показывает доступные уровни для каждой модели в подключённом профиле. Укажите модель и один из её уровней для одного хода `chat` или задачи `run`. Выбор сохраняется при вызове инструментов и возобновлении задачи. Если пропустить уровень, его выберет провайдер. [Примеры для SDK и CLI](docs/GUIDE.md#choose-a-reasoning-level) · [Протокол](docs/PROTOCOL.md#reasoning-effort)
 
+Если модель поддерживает [Ultra](docs/PROTOCOL.md#ultra), она может поручать независимые подзадачи двум помощникам одновременно. Координатор и помощники работают на уровне `max`. У помощников нет доступа к инструментам. Каждая подзадача занимает один вызов и дополнительно расходует лимит плана.
+
 ## Длительные задачи
 
-За один `run` агент может выполнить до 20 раундов и 64 вызовов инструментов. Для ответа предусмотрен отдельный раунд. По умолчанию остаются 3 раунда и 16 вызовов. Приложение получает события, может приостановить или отменить задачу. Для восстановления после перезапуска включите зашифрованные контрольные точки через `persist=True`. Если ответ на запись потерян, продолжение заблокировано до проверки результата.
+Для `run` и каждого явного возобновления можно задать до 24 часов, 512 раундов и 512 вызовов инструментов. Для ответа предусмотрен отдельный раунд. По умолчанию остаются 120 секунд, 3 раунда и 16 вызовов. Время одного запроса к модели можно ограничить отдельно. Если три раунда подряд совпали и действия, и результаты, AgentPort поставит задачу на паузу перед следующим повтором.
 
-[Запустить демо](examples/README.md#long-running-agent-cli) · [Настройки и восстановление](docs/AGENT-RUNS.md) · [Проверка с 1C-MCP](docs/AGENT-1C.ru.md). Методы управления задачами доступны во всех SDK версии 0.5.0.
+Приложение получает события, может приостановить или отменить задачу. Для восстановления после перезапуска включите зашифрованные контрольные точки через `persist=True`. Если ответ на запись потерян, продолжение заблокировано до проверки результата.
+
+[Запустить демо](examples/README.md#long-running-agent-cli) · [Настройки и восстановление](docs/AGENT-RUNS.md) · [Проверка с 1C-MCP](docs/AGENT-1C.ru.md). Методы управления задачами доступны во всех SDK версии 0.6.0.
 
 ## Аккаунт и данные
 

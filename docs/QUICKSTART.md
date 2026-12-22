@@ -62,7 +62,7 @@ python3 -m venv .tmp/first-chat-venv
 .tmp/first-chat-venv/bin/python examples/try_offline.py
 ```
 
-Look for `Successfully installed agentport-0.5.0` and then `Signed out. No ChatGPT requests.`
+Look for `Successfully installed agentport-0.6.0` and then `Signed out. No ChatGPT requests.`
 
 1. Type `pencil` and press Enter. Type `n` when asked. You should see `Declined. The tool did not run.`
 2. Type `pencil` again. This time type `y` and press Enter. Expect `In stock: 12 pencils.`
