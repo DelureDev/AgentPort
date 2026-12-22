@@ -1,4 +1,4 @@
-"""Check a verified release wheel. Only interactive confirmation can start OAuth or inference."""
+"""Check a verified release wheel offline by default; account checks are explicit opt-ins."""
 import argparse
 import asyncio
 import hashlib
@@ -11,19 +11,19 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "AgentPort release check"
+PROFILE = "release-check"
 
 
-def confirm(word, description):
+def consent(description):
+    """Only a person at an interactive terminal can authorize account actions."""
     print(description, flush=True)
     if not sys.stdin.isatty():
+        print("SKIP: an interactive terminal is required.")
         return False
-    while True:
-        reply = input(f"Type {word} (any case) to proceed, or press Enter to skip: ").strip()
-        if not reply:
-            return False
-        if reply.isascii() and reply.upper() == word:
-            return True
-        print("Unrecognized input. Try again or press Enter to skip.", flush=True)
+    try:
+        return input("Proceed? [y/N]: ").strip().lower() in {"y", "yes"}
+    except EOFError:
+        return False
 
 
 async def check_ultra(client, models, calls):
@@ -50,23 +50,22 @@ async def check_ultra(client, models, calls):
     print("PASS ultra tool round and synthesis.")
 
 
-async def exercise(offline, ultra=False):
+async def exercise(offline=True, ultra=False, *, connect=False, inference=False, disconnect=False):
     from agentport import AgentPort, AgentPortError
-    profile = "manual-" + uuid.uuid4().hex
+    profile = "manual-" + uuid.uuid4().hex if offline else PROFILE
     client = AgentPort(APP, profile=profile)
-    connected = False
     try:
-        if (await client.get_session())["state"] != "signed-out":
-            raise RuntimeError("fresh_profile")
-        try:
-            await client.list_models()
-        except AgentPortError as error:
-            if error.code != "reauth_required":
-                raise
-        else:
-            raise RuntimeError("unexpected_access")
-        print("PASS signed-out startup and model access check.")
         if offline:
+            if (await client.get_session())["state"] != "signed-out":
+                raise RuntimeError("fresh_profile")
+            try:
+                await client.list_models()
+            except AgentPortError as error:
+                if error.code != "reauth_required":
+                    raise
+            else:
+                raise RuntimeError("unexpected_access")
+            print("PASS signed-out startup and model access check.")
             async def denied(awaitable, expected):
                 try:
                     await awaitable
@@ -110,29 +109,43 @@ async def exercise(offline, ultra=False):
                 raise RuntimeError("mcp_cleanup")
             print("PASS memory opt-in, MCP discovery, refusal, argument validation, approval, stock of 12 and disconnect.")
             return
-        if not confirm("CONNECT", "Continue with ChatGPT in your browser at https://auth.openai.com.\n"
-                       "Check the name 'AgentPort release check'. This local test requests identity, email,\n"
-                       "ongoing access and permission to use your ChatGPT plan. It stores a protected local\n"
-                       "session when available and signs out at the end. Never paste passwords or links here.\n"
-                       "Read SECURITY.md and review usage settings at https://chatgpt.com/settings/usage."):
-            print("SKIP sign-in and inference.")
+        if disconnect:
+            state = await client.sign_out()
+            if state["state"] != "signed-out":
+                raise RuntimeError("sign_out")
+            print("PASS dedicated test profile disconnected.")
             return
-        connected = True
-        session = await client.sign_in()
+        session = await client.get_session()
         if session["state"] != "connected":
-            raise RuntimeError("plan_required")
-        print("PASS delegated plan permission.")
+            if not connect:
+                print("SKIP account unavailable. Run with --connect at an interactive terminal.")
+                return
+            if not consent("Connect the dedicated AgentPort release check profile in your browser at "
+                           "https://auth.openai.com. Requests identity, email, ongoing access and "
+                           "permission to use your ChatGPT plan. The core vault protects the session. "
+                           "Never paste credentials here. This does not authorize inference."):
+                return
+            session = await client.sign_in()
+            if session["state"] != "connected":
+                raise RuntimeError("plan_required")
         if session.get("warning"):
-            print("WARNING", session["warning"])
-            print("SKIP persistence check.")
-        else:
-            await client.close()
-            client = AgentPort(APP, profile=profile)
-            if (await client.get_session())["state"] != "connected":
-                raise RuntimeError("session_reopen")
-            print("PASS reopened session in another core process.")
+            # A memory-only fallback cannot satisfy the protected persistent profile contract.
+            await client.sign_out()
+            raise RuntimeError("protected_session_required")
+        await client.close()
+        client = AgentPort(APP, profile=profile)
+        reopened = await client.get_session()
+        if reopened["state"] != "connected":
+            raise RuntimeError("session_reopen")
+        if reopened.get("warning"):
+            await client.sign_out()
+            raise RuntimeError("protected_session_required")
+        print("PASS protected dedicated session reopened in another core process.")
         models = await client.list_models()
         print("PASS model catalog. Visible models:", len(models))
+        if not inference:
+            print("PASS account check; no generation requested.")
+            return
         # Keep the basic consent bound even if a future catalog lists Ultra first.
         for candidate in models:
             levels = [v for v in candidate.get("reasoningEfforts", []) if v != "ultra"]
@@ -146,7 +159,7 @@ async def exercise(offline, ultra=False):
         if ultra:
             print("Also exercise two parallel Ultra specialists on synthetic tasks.\n"
                   "Ultra can consume substantially more allowance. Up to 11 total model requests.")
-        if not confirm("TEST", "Send the same synthetic arithmetic prompt at two advertised reasoning levels,\n"
+        if not consent("Send the same synthetic arithmetic prompt at two advertised reasoning levels,\n"
                        "one follow-up at provider defaults and a read-only sample tool exercise to OpenAI.\n"
                        "The basic check uses up to seven generation requests. Both checks can consume\n"
                        "your plan and extra credits if enabled. No personal files or application data are used."):
@@ -188,24 +201,7 @@ async def exercise(offline, ultra=False):
         if ultra:
             await check_ultra(client, models, calls)
     finally:
-        try:
-            if connected:
-                try:
-                    state = await client.sign_out()
-                    if state.get("warning"):
-                        print("WARNING", state["warning"])
-                    if state["state"] != "signed-out":
-                        raise RuntimeError("sign_out")
-                    print("PASS local sign-out.")
-                except BaseException:
-                    print("Sign-out could not be confirmed. Disconnect AgentPort release check in ChatGPT settings.")
-                    raise
-        finally:
-            await client.close()
-    async with AgentPort(APP, profile=profile) as fresh:
-        if (await fresh.get_session())["state"] != "signed-out":
-            raise RuntimeError("persisted_sign_out")
-        print("PASS signed-out state after restart.")
+        await client.close()
 
 
 def main():
@@ -213,18 +209,29 @@ def main():
     parser.add_argument("--packages", type=Path, default=ROOT / "out/packages")
     parser.add_argument("--offline", "--simulate", action="store_true")
     parser.add_argument("--installed", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--ultra", action="store_true", help="Also test Ultra after consent")
+    parser.add_argument("--ultra", action="store_true", help="Also test Ultra; requires --inference and interactive consent")
+    parser.add_argument("--account-check", action="store_true", help="Check the dedicated protected session and model catalog; no generation")
+    parser.add_argument("--connect", action="store_true", help="Allow interactive browser sign-in if account access is unavailable")
+    parser.add_argument("--inference", action="store_true", help="Offer interactive consent for synthetic checks that consume plan allowance/credits")
+    parser.add_argument("--disconnect", action="store_true", help="Sign out the dedicated test profile")
     args = parser.parse_args()
+    live = args.account_check or args.connect or args.inference or args.disconnect
+    if args.offline and live:
+        parser.error("--offline cannot be combined with account options")
+    if args.ultra and not args.inference:
+        parser.error("--ultra requires --inference")
+    if args.disconnect and (args.connect or args.inference or args.account_check):
+        parser.error("--disconnect must be used alone")
     if args.installed:
         from agentport import AgentPortError
         try:
-            asyncio.run(exercise(args.offline, args.ultra))
+            asyncio.run(exercise(not live, args.ultra, connect=args.connect, inference=args.inference, disconnect=args.disconnect))
         except AgentPortError as error:
             print("STOP", error.code, "See docs/FAQ.md.")
             return 1
         except RuntimeError as error:
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
-                              "ultra_behavior", "ultra_unavailable", "effort_catalog", "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
+                              "protected_session_required", "ultra_behavior", "ultra_unavailable", "effort_catalog", "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
                               "mcp_discovery", "mcp_result", "unexpected_note", "mcp_cleanup"}:
                 print("CHECK", str(error))
             else:
@@ -258,7 +265,9 @@ def main():
         python = root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         subprocess.run([python, "-I", "-m", "pip", "--isolated", "install", "--no-index",
                         "--no-deps", "--disable-pip-version-check", wheel], cwd=root, check=True)
-        flags = ["--offline"] if args.offline else (["--ultra"] if args.ultra else [])
+        flags = [flag for flag in ("offline", "account_check", "connect", "inference", "disconnect", "ultra")
+                 if getattr(args, flag)]
+        flags = ["--" + flag.replace("_", "-") for flag in flags]
         return subprocess.call([python, "-I", Path(__file__).resolve(), "--installed", *flags], cwd=root)
 
 

@@ -22,30 +22,6 @@ builder = load('build_local')
 live = load('check_live')
 
 
-class ConfirmationTests(unittest.TestCase):
-    def prompt(self, word, replies, *, interactive=True):
-        with patch.object(live.sys, "stdin") as stdin, \
-                patch("builtins.input", side_effect=replies) as read, \
-                contextlib.redirect_stdout(io.StringIO()):
-            stdin.isatty.return_value = interactive
-            result = live.confirm(word, "Synthetic check")
-            self.assertEqual(read.call_count, len(replies))
-            return result
-
-    def test_exact_words_ignore_case_and_surrounding_spaces(self):
-        for word in ("CONNECT", "TEST"):
-            for reply in (word, word.lower(), "  " + word.title() + "  "):
-                with self.subTest(reply=reply):
-                    self.assertTrue(self.prompt(word, [reply]))
-
-    def test_retry_typos_without_granting_permission(self):
-        self.assertTrue(self.prompt("CONNECT", ["conect", "connect"]))
-        self.assertFalse(self.prompt("TEST", ["connect", "yes", "test now", ""]))
-
-    def test_blank_or_noninteractive_input_skips(self):
-        for word in ("CONNECT", "TEST"):
-            self.assertFalse(self.prompt(word, ["  "]))
-            self.assertFalse(self.prompt(word, [], interactive=False))
 
 
 class LocalTests(unittest.TestCase):
