@@ -2,11 +2,14 @@ import json, sys
 for line in sys.stdin:
     f = json.loads(line)
     method = f.get('method')
-    if method == 'initialize': result = {'protocol': 1, 'version': '0.6.0', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'longRuns': f['params'].get('profile') != 'effort-only', 'ultra': f['params'].get('profile') != 'effort-only', 'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
+    if method == 'initialize': result = {'protocol': 1, 'version': '0.7.0', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'tokenUsage': True, 'chatStorage': True, 'longRuns': f['params'].get('profile') != 'effort-only', 'ultra': f['params'].get('profile') != 'effort-only', 'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
     elif method in ('chat', 'run') and f['params']['text'] == 'effort-echo': result = json.dumps(f['params'])
     elif method in ('getSession', 'signOut', 'signIn'): result = {'state': 'signed-out'}
     elif method == 'listModels': result = [{'slug': 'fake', 'display_name': 'Fake', 'reasoningEfforts': ['low', 'high'], 'defaultReasoningEffort': 'low'}, {'slug': 'plain', 'display_name': 'Plain'}]
     elif method == 'configure': result = {'provider': f['params'].get('provider', 'chatgpt'), 'tools': []}
+    elif method == 'getUsage': result = None
+    elif method in ('saveChat', 'restoreChat', 'deleteChat'): result = None
+    elif method == 'listChats': result = [{'chatId': 'saved', 'updatedAtMs': 123, 'turns': 2}]
     elif method == 'listTools': result = []
     elif method == 'remember': result = None
     elif method == 'recall': result = 'stored'

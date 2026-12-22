@@ -67,6 +67,20 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.calls[0][1], dict(model="fake", persist=True,
             max_tool_rounds=20, max_tool_calls=64, timeout_ms=600000))
 
+    async def test_usage_and_budget_options(self):
+        for action in ("run", "resume"):
+            client = Fake()
+            config = args(action)
+            config.max_tokens, config.context_window_tokens, config.auto_compact = 4000, 1000, True
+            output = []
+            view = demo.Demo(client, output=output.append)
+            self.assertEqual(await view.execute(config, no_lines()), 0)
+            options = client.calls[-1][1]
+            self.assertEqual((options["max_tokens"], options["context_window_tokens"], options["auto_compact"]),
+                             (4000, 1000, True))
+            view.event({"type":"usage.updated","usage":{"maxTokens":4000},"internal":"hidden"})
+            self.assertEqual(output[-1], {"type":"usage.updated","usage":{"maxTokens":4000}})
+
     async def test_explicit_effort_and_visible_model_event(self):
         client = Fake()
         config = args()

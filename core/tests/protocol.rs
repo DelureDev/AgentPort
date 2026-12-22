@@ -89,9 +89,21 @@ fn agent_progress_is_negotiated_and_profiles_are_exclusive() {
     let init = p.call("initialize", args.clone());
     assert_eq!(init["result"]["capabilities"]["agentRuns"], true);
     assert_eq!(init["result"]["capabilities"]["reasoningEffort"], true);
-    for cap in ["longRuns", "ultra"] {
+    for cap in ["longRuns", "ultra", "tokenUsage", "chatStorage"] {
         assert_eq!(init["result"]["capabilities"][cap], true);
     }
+    assert_eq!(
+        p.call("getUsage", json!({})).get("result"),
+        Some(&Value::Null)
+    );
+    assert_eq!(
+        p.call("listChats", json!({}))["error"]["data"]["code"],
+        "chat_storage_unavailable"
+    );
+    assert_eq!(
+        p.call("saveChat", json!({"chatId":"../bad"}))["error"]["data"]["code"],
+        "invalid_params"
+    );
     for method in ["run", "chat"] {
         assert_eq!(
             p.call(method, json!({"text":"test","reasoningEffort":"high"}))["error"]["data"]["code"],

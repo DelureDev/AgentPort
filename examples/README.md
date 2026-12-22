@@ -2,7 +2,7 @@
 
 ## Long-running agent CLI
 
-Install the AgentPort 0.6.0 Python wheel for your platform. This demo
+Install the AgentPort 0.7.0 Python wheel for your platform. This demo
 uses your own eligible, separately authenticated ChatGPT session. It never signs
 in automatically. Running or resuming sends task context to the provider and
 consumes plan allowance or credits if enabled. MCP servers run with your host
@@ -16,6 +16,8 @@ It lists model slugs, available reasoning levels and any reported default for th
 python examples/agent_run.py --profile agent-demo connect
 python examples/agent_run.py --profile agent-demo run --sample --model YOUR_MODEL
 ```
+
+Add `--max-tokens 50000 --context-window-tokens 32000 --auto-compact` to `run` or `resume` to try the [token controls](../docs/USAGE.md). The demo displays reported input and output, cached input, estimated context fill and warning codes. A generation already in progress may cross the local threshold. Use `--no-auto-compact` to turn compaction off on resume.
 
 The bundled server checks fixed synthetic pencil and pen stock. The default task
 compares both quantities and verifies the lower-stock item. It performs no real
@@ -49,7 +51,7 @@ python examples/agent_run.py --profile agent-demo sign-out
 Do not open two active clients with the same profile. Use the live terminal
 commands during a run; separate-process controls apply after that client exits.
 `--rounds` (default 20), `--calls` (64), and `--timeout-ms` (600000) control each
-run/resume budget. In 0.6.0 the ceilings are 512 rounds, 512 calls and 24 hours.
+run/resume budget. In 0.7.0 the ceilings are 512 rounds, 512 calls and 24 hours.
 Use `--model-timeout-ms` for each model response. `--max-stagnant-rounds`
 defaults to 3 and accepts 0 to disable the repeated-action check. With
 `--reasoning-effort ultra` on a supported model, each specialist uses a call
@@ -181,7 +183,7 @@ For C#, create a .NET 8 console project, copy `Inventory.cs` to `Program.cs`, ad
 the matching `AgentPort.RID` package from your local artifact directory, then run:
 
 ```powershell
-dotnet add package AgentPort.win-x64 --version 0.6.0 --source ABSOLUTE_PACKAGES_PATH
+dotnet add package AgentPort.win-x64 --version 0.7.0 --source ABSOLUTE_PACKAGES_PATH
 dotnet run -- ABSOLUTE_CONFIG_PATH
 ```
 

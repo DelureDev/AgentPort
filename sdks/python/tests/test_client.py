@@ -6,6 +6,29 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
+    async def test_usage_options(self):
+        self.assertIsNone(await self.client.get_usage())
+        for method in (self.client.save_chat, self.client.restore_chat, self.client.delete_chat): self.assertIsNone(await method('saved'))
+        self.assertEqual(await self.client.list_chats(), [{'chatId': 'saved', 'updatedAtMs': 123, 'turns': 2}])
+        import json
+        for method in (self.client.chat, self.client.run):
+            value = json.loads(await method('effort-echo', max_tokens=1000000000, context_window_tokens=256, auto_compact=False))
+            self.assertEqual(value['maxTokens'], 1000000000)
+            self.assertIs(value['autoCompact'], False)
+            for opts in ({'max_tokens': True}, {'max_tokens': 0}, {'max_tokens': 1000000001}, {'context_window_tokens': 255}, {'context_window_tokens': 100000001}, {'auto_compact': 1}):
+                with self.assertRaisesRegex(AgentPortError, '^invalid_params$'): await method('effort-echo', **opts)
+        with self.assertRaisesRegex(AgentPortError, '^invalid_params$'): await self.client.save_chat('bad/id')
+        legacy = AgentPort('Test', profile='legacy', _command=self.client._command)
+        try:
+            for method in (legacy.chat, legacy.run):
+                with self.assertRaisesRegex(AgentPortError, '^unsupported_token_usage$'): await method('effort-echo', auto_compact=False)
+            with self.assertRaisesRegex(AgentPortError, '^unsupported_token_usage$'): await legacy.resume('r1', max_tokens=1)
+            with self.assertRaisesRegex(AgentPortError, '^unsupported_token_usage$'): await legacy.get_usage()
+            for method in (legacy.save_chat, legacy.restore_chat, legacy.delete_chat):
+                with self.assertRaisesRegex(AgentPortError, '^unsupported_chat_storage$'): await method('valid-id')
+            with self.assertRaisesRegex(AgentPortError, '^unsupported_chat_storage$'): await legacy.list_chats()
+        finally: await legacy.close()
+
     async def test_long_runs(self):
         import json
         for effort in ('ultra',):

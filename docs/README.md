@@ -17,6 +17,10 @@
 | Review account access | [What leaves the computer](FAQ.md#what-leaves-my-computer), [security model](../SECURITY.md) and [host responsibilities](INTEGRATION.md) |
 | Connect an MCP server or keep private notes | [Tool permissions, configuration and memory](MCP.md) |
 
+## Usage and conversations
+
+[Read token counts, limit consumption, compact context and reopen an encrypted chat](USAGE.md)
+
 ## Long-running tasks
 
 [Agent runs and recovery](AGENT-RUNS.md) · [Protocol extension](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031)

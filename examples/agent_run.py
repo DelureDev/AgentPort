@@ -1,4 +1,4 @@
-"""Interactive agent tech demo. Requires the AgentPort 0.6.0 SDK and its bundled core."""
+"""Interactive agent tech demo. Requires the AgentPort 0.7.0 SDK and its bundled core."""
 import argparse
 import asyncio
 import json
@@ -20,6 +20,17 @@ def show(value):
         kind = value.get("type", "")
         if kind == "model.text_delta":
             return  # the authoritative final answer is printed once
+        if kind == "usage.updated":
+            report = value["usage"]
+            totals, context = report["totals"], report["context"]
+            pct = context["percent"]
+            fill = f"~{pct:.1f}%" if pct is not None else "unknown window"
+            print(f"  Tokens reported {totals['totalTokens']}  "
+                  f"(in {totals['inputTokens']}, out {totals['outputTokens']}, "
+                  f"cached {totals['cachedInputTokens'] if totals['cachedInputTokens'] is not None else '?'})  "
+                  f"context {fill}  remaining {report['remainingTokens'] if report['remainingTokens'] is not None else '?'}  "
+                  f"{json.dumps(report['warnings'])}", flush=True)
+            return
         mark = {"tool.started": ">", "tool.completed": "+", "tool.failed": "!",
                 "tool.denied": "-", "tool.approval_required": "?"}.get(kind, " ")
         budget = value.get("budget", {})
@@ -75,7 +86,7 @@ class Demo:
         # Render only observed progress, never model reasoning or tool payloads.
         self.output({k: event[k] for k in (
             "runId", "seq", "type", "round", "callId", "server", "name",
-            "description", "timestampMs", "durationMs", "status", "budget", "error", "model", "reasoningEffort"
+            "description", "timestampMs", "durationMs", "status", "budget", "error", "model", "reasoningEffort", "usage"
         ) if k in event})
 
     async def approve(self, request):
@@ -126,7 +137,7 @@ class Demo:
         self.client.on_event(self.event).on_approval(self.approve)
         options = dict(max_tool_rounds=args.rounds, max_tool_calls=args.calls,
                        timeout_ms=args.timeout_ms)
-        for key in ("model_timeout_ms", "max_stagnant_rounds"):
+        for key in ("model_timeout_ms", "max_stagnant_rounds", "max_tokens", "context_window_tokens", "auto_compact"):
             value = getattr(args, key, None)
             if value is not None:
                 options[key] = value
@@ -167,6 +178,10 @@ def parser():
         config = command.add_mutually_exclusive_group(required=True)
         config.add_argument("--sample", action="store_true", help="Bundled synthetic read-only inventory")
         config.add_argument("--config", help="Reviewed, trusted MCP JSON config (executes its servers)")
+        command.add_argument("--max-tokens", type=int, help="Local input + output threshold for this segment")
+        command.add_argument("--context-window-tokens", type=int, help="Set a context window or lower the catalog window")
+        command.add_argument("--auto-compact", action=argparse.BooleanOptionalAction, default=None,
+                             help="Compact old history locally near the context limit")
         command.add_argument("--rounds", type=int, default=20, metavar="1..512")
         command.add_argument("--calls", type=int, default=64, metavar="1..512")
         command.add_argument("--timeout-ms", type=int, default=600000)
@@ -191,7 +206,8 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
     args = cli.parse_args(argv)
     if args.action in ("run", "resume"):
         for key, low, high in (("rounds", 1, 512), ("calls", 1, 512), ("timeout_ms", 1, 86400000),
-                               ("model_timeout_ms", 1, 86400000), ("max_stagnant_rounds", 0, 512)):
+                               ("model_timeout_ms", 1, 86400000), ("max_stagnant_rounds", 0, 512),
+                               ("max_tokens", 1, 1000000000), ("context_window_tokens", 256, 100000000)):
             value = getattr(args, key)
             if value is not None and not low <= value <= high:
                 cli.error(f"--{key.replace('_', '-')} must be between {low} and {high}")
@@ -210,7 +226,7 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
                 if state["state"] != "connected":
                     show({"session": state["state"]})
                     return 2
-                show({"models": [{k: m[k] for k in ("slug", "reasoningEfforts", "defaultReasoningEffort") if k in m}
+                show({"models": [{k: m[k] for k in ("slug", "reasoningEfforts", "defaultReasoningEffort", "contextWindowTokens") if k in m}
                                  for m in await client.list_models()]})
                 return 0
             if args.action == "sign-out":

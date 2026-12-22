@@ -112,7 +112,7 @@ jobs:
           - os: windows-latest
             rid: win-x64
             suffix: .exe
-          - os: macos-15
+          - os: macos-26
             rid: osx-arm64
           - os: ubuntu-22.04
             rid: linux-x64

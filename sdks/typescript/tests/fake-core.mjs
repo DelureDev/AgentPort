@@ -13,10 +13,12 @@ lines.on('line', line => {
   }
   switch (frame.method) {
     case 'pauseRun': case 'cancelRun': case 'getRun': case 'deleteRun': case 'resolveRun': result = frame.params; break;
+    case 'getUsage': case 'saveChat': case 'restoreChat': case 'deleteChat': result = null; break;
+    case 'listChats': result = [{chatId: 'saved', updatedAtMs: 123, turns: 2}]; break;
     case 'listRuns': result = []; break;
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: '0.6.0', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { longRuns: true, ultra: true, reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
+      result = { protocol: 1, version: '0.7.0', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { tokenUsage: true, chatStorage: true, longRuns: true, ultra: true, reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
     case 'listModels': result = [{ slug: 'fake', display_name: 'Fake', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' }, { slug: 'plain', display_name: 'Plain' }]; break;
     case 'cancel': return;

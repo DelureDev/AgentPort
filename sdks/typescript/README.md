@@ -1,11 +1,11 @@
 # AgentPort TypeScript and JavaScript SDK
 
 For Node.js 22+ with ESM and TypeScript declarations. The
-`@agentport/connector` 0.6.0 local tarball includes one native core. Choose your
+`@agentport/connector` 0.7.0 local tarball includes one native core. Choose your
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
-For AgentPort 0.6.0, use a local build
+For AgentPort 0.7.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -194,7 +194,7 @@ await client.chat('Continue'); // automatic model and provider effort
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
 
-### Ultra and longer runs in 0.6.0
+### Ultra and longer runs in 0.7.0
 
 Choose an explicit model that lists `ultra` and set `reasoningEffort: "ultra"`.
 The coordinator can delegate independent tasks to two specialists at a time.
@@ -212,3 +212,11 @@ Ultra and extended limits require matching core capabilities. The SDK rejects
 unsupported requests locally. Persistent reasoning is deferred. Checkpoint
 storage remains available with `persist` and a stable `toolIdentity` for
 inline tools. Resume retains the original model and effort.
+
+### Token usage and saved chats (0.7.0)
+
+Chat, run and resume accept `maxTokens`, `contextWindowTokens` and `autoCompact`. Use `getUsage()` to inspect consumption. Manage snapshots with `saveChat(chatId)`, `restoreChat(chatId)`, `deleteChat(chatId)`, `listChats()`. Token budgets cover total input + output per segment (1..1,000,000,000), reset on resume, and block the next request boundary. An in-flight response can exceed the threshold. They do not set provider `max_output_tokens`. Context overrides accept 256..100,000,000 tokens. Automatic compaction is opt-in (default off) and deterministic, without extra inference.
+
+Usage returns the last turn or segment report, or null. Report fields include model/runId, totals, coordinator, optional specialists, segment, maxTokens/remainingTokens, context estimate/window/percent/source, compactions and warning codes. Counts include requests/reportedRequests, input/output/totalTokens and nullable cachedInputTokens (already included in input). Unreported requests are excluded from token figures. Run totals accumulate across resumes. The getRun and listRuns methods expose optional usage, and runs emit `usage.updated`. getUsage additionally includes optional byModel process/session totals. Context percent is approximate. Unknown windows produce null.
+
+Saved chat IDs contain 1..64 ASCII letters, digits, underscores or hyphens. Explicit saves are encrypted and private to the account/profile. Saving overwrites, restoring replaces active chat, and clear only clears memory. Save/restore/delete return null. Listing returns `{chatId, updatedAtMs, turns}` entries. Older cores reject token features locally with `unsupported_token_usage` and saved chats with `unsupported_chat_storage`. Protocol 1 and existing text returns are unchanged.

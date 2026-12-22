@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 · Usage, context and saved chats
+
+- Read reported input, output and cached input by task, model and Ultra specialist. Unreported attempts stay visible, including interruptions recovered from disk.
+- Set an optional segment token threshold, inspect estimated context fill, receive warnings and enable local compaction. A running response can exceed the threshold. No extra model call is made for compaction.
+- Save, list, restore and delete named conversations in encrypted profile storage. Ordinary chat remains in memory by default.
+- All three SDKs retain protocol 1 and existing text returns. See [the usage guide](docs/USAGE.md), [upgrade instructions](docs/GUIDE.md#upgrade-from-060) and [agent demo](examples/README.md#long-running-agent-cli).
+- The release workflow checks all four platforms and separates optional account tests from signing and publication.
+
 ## 0.6.0 · Ultra and longer agent runs
 
 - Choose [Ultra](docs/PROTOCOL.md#ultra) for a supported model in Python, Node.js or .NET. AgentPort coordinates up to two concurrent specialists. They use the same model at `max` and have no tools. Each uses one call and additional plan allowance.

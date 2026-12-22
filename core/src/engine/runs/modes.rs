@@ -157,7 +157,9 @@ impl Engine {
             }
             requests.push(body);
         }
+        r.check_specialists(&requests)?;
         for (i, _) in group {
+            r.start_model(Some(*i));
             let entry = &mut r.calls[*i];
             entry.state = State::Sent;
             entry.started_at_ms = Some(timestamp());
@@ -170,10 +172,13 @@ impl Engine {
             peer.event("agent.started", r.calls[*i].fields())?;
         }
         let deadline = r.model_end(end);
-        let answers = provider
-            .delegate(requests, peer, deadline)
-            .await
-            .map_err(|e| model_error(e, deadline, end))?;
+        let answers = provider.delegate(requests, peer, deadline).await;
+        for (index, (i, _)) in group.iter().enumerate() {
+            let item = answers.as_ref().ok().and_then(|a| a.get(index));
+            r.record_model(Some(*i), item.unwrap_or(&Err(Error::new("interrupted"))));
+        }
+        r.emit_usage(peer)?;
+        let answers = answers.map_err(|e| model_error(e, deadline, end))?;
         if answers.len() != group.len() {
             return Err(Error::new("interrupted"));
         }

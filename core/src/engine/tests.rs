@@ -42,12 +42,14 @@ fn params() -> Value {
 }
 fn turn(calls: Vec<Value>) -> Output {
     Output {
+        usage: None,
         text: String::new(),
         items: calls,
     }
 }
 fn reply(s: &str) -> Output {
     Output {
+        usage: None,
         text: s.into(),
         items: vec![],
     }
@@ -476,3 +478,4 @@ async fn opted_in_long_run() {
 mod agent;
 mod effort;
 mod modes;
+mod usage;

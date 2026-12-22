@@ -8,7 +8,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.6.0","capabilities":{"agentRuns":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.7.0","capabilities":{"agentRuns":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
 ```
 
 ## SDK map
@@ -37,6 +37,20 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 No tool, token or URL appears in the session object. `state` is `signed-out`, `connected`, `signed-in-no-plan` or `reauth-required`. Optional `email` is private. Display any `warning`. An existing grant can be refreshed on use.
 
 Use object parameters. Commands without options accept `{}`. Both turn methods take nonempty `text` and optional `model`, `instructions` and `timeoutMs` (1–86400000, default 120000). Both also accept `modelTimeoutMs` to cap one model response within that deadline. Python uses `timeout_ms` and `model_timeout_ms`. Of the two turn methods, only `run` accepts `tools`. Resume also receives the current tool snapshot. Without a model, the first visible model is selected. There is one active request. Other commands return `busy` except for [active run controls](#agent-runs) and a queued sign-out, which also cancels the active operation. Never reuse IDs.
+
+## Usage and saved chats
+
+Protocol 1 adds `tokenUsage` and `chatStorage` in 0.7.0. The [wire fields, ranges, warnings and retention rules](USAGE.md) apply to all SDKs. Send the optional `maxTokens`, `contextWindowTokens` and `autoCompact` directly on `chat`, `run` or `resumeRun`. Do not send null. Omit an option on resume to inherit its prior value.
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `getUsage` | `{}` | Last report with `byModel` or null |
+| `saveChat` | `{"chatId":"design-1"}` | null |
+| `restoreChat` | `{"chatId":"design-1"}` | null |
+| `deleteChat` | `{"chatId":"design-1"}` | null |
+| `listChats` | `{}` | Array of `{chatId,updatedAtMs,turns}` |
+
+A completed turn still returns a string. `model.started` includes estimated context. The `usage.updated` run event contains a `usage` report without the per-specialist array. `getRun` includes a full `usage` report and `listRuns` includes summaries. The data contains no prompts, outputs or pricing.
 
 ## Reasoning effort
 

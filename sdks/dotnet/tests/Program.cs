@@ -22,8 +22,10 @@ if (args.Contains("--fake"))
 
         {
             case "pauseRun": case "cancelRun": case "getRun": case "deleteRun": case "resolveRun": result = f["params"]!.DeepClone(); break;
+            case "getUsage": case "saveChat": case "restoreChat": case "deleteChat": result = null; break;
+            case "listChats": result = new JsonArray(new JsonObject { ["chatId"] = "saved", ["updatedAtMs"] = 123, ["turns"] = 2 }); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.6.0", ["capabilities"] = new JsonObject { ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.7.0", ["capabilities"] = new JsonObject { ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -191,5 +193,35 @@ await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
     await client.CancelAsync("r1"); await client.GetRunAsync("r1"); await client.DeleteRunAsync("r1");
     Check((await client.ListRunsAsync())!.AsArray().Count == 0);
     Check((await client.ResolveRunAsync("r1", "c1", JsonValue.Create("receipt")))!["result"]!.GetValue<string>() == "receipt");
+}
+await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
+{
+    Check(await client.GetUsageAsync() == null);
+    Check(await client.SaveChatAsync("saved") == null);
+    Check(await client.RestoreChatAsync("saved") == null);
+    Check(await client.DeleteChatAsync("saved") == null);
+    Check((await client.ListChatsAsync())![0]!["turns"]!.GetValue<int>() == 2);
+    var p = JsonNode.Parse(await client.ChatAsync("effort-echo", maxTokens: 1000000000, contextWindowTokens: 256, autoCompact: false))!;
+    Check(p["maxTokens"]!.GetValue<int>() == 1000000000 && !p["autoCompact"]!.GetValue<bool>());
+    p = JsonNode.Parse(await client.RunAsync("effort-echo", maxTokens: 123, autoCompact: true))!;
+    Check(p["maxTokens"]!.GetValue<int>() == 123 && p["autoCompact"]!.GetValue<bool>());
+    foreach (var value in new[] { 0, 1000000001 })
+        try { await client.ChatAsync("effort-echo", maxTokens: value); throw new Exception("Expected invalid_params"); } catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+    foreach (var value in new[] { 255, 100000001 })
+        try { await client.ResumeAsync("r1", contextWindowTokens: value); throw new Exception("Expected invalid_params"); } catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+    try { await client.SaveChatAsync("bad/id"); throw new Exception("Expected invalid_params"); } catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+}
+await using (var client = new AgentPortClient("Test", profile: "legacy", processStartInfo: Fake()))
+{
+    foreach (var call in new Func<Task>[] {
+        async () => { await client.ChatAsync("x", autoCompact: false); },
+        async () => { await client.RunAsync("x", maxTokens: 1); },
+        async () => { await client.ResumeAsync("r1", contextWindowTokens: 256); },
+        async () => { await client.GetUsageAsync(); } })
+        try { await call(); throw new Exception("Expected unsupported_token_usage"); } catch (AgentPortException e) { Check(e.Code == "unsupported_token_usage"); }
+    foreach (var call in new Func<Task>[] {
+        async () => { await client.SaveChatAsync("valid-id"); }, async () => { await client.RestoreChatAsync("valid-id"); },
+        async () => { await client.DeleteChatAsync("valid-id"); }, async () => { await client.ListChatsAsync(); } })
+        try { await call(); throw new Exception("Expected unsupported_chat_storage"); } catch (AgentPortException e) { Check(e.Code == "unsupported_chat_storage"); }
 }
 Console.WriteLine("All synthetic SDK checks passed.");

@@ -31,6 +31,10 @@ The core owns OAuth credentials. SDK methods never return a verifier, callback U
 
 See the [authentication implementation notes](docs/AUTH.md) and [host responsibilities](docs/INTEGRATION.md).
 
+## Saved conversations
+
+[Named chat snapshots](docs/USAGE.md#saved-chats) can contain private text, delegated results and encrypted reasoning items needed for replay. The application must obtain consent before saving them. They use a separate authenticated namespace under the profile’s OS-protected key. No plaintext fallback is available. Delete unwanted snapshots before disconnecting. Clearing the active chat or signing out does not delete saved copies. Restoring is local, and a later message may send restored context to the provider.
+
 ## Agent checkpoints
 
 Persistent runs require explicit opt-in and an available profile key. The core authenticates each snapshot with AES-256-GCM and binds it to the installation, account and task ID. Data lives below `AgentPort/oauth/<profile digest>/runs/`. The process holds the profile lock during all operations. Snapshots can contain prompts, instructions, tool arguments, opaque provider state, results, approvals, operation IDs and answers. Treat every export, approval and recovery screen as sensitive. Progress excludes raw tool payloads, though public model text may repeat them.
