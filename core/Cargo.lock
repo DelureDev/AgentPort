@@ -49,7 +49,7 @@ dependencies = [
  "jsonwebtoken",
  "keyring",
  "libdbus-sys",
- "rand 0.8.8",
+ "rand 0.10.5",
  "regex",
  "reqwest",
  "rsa",
