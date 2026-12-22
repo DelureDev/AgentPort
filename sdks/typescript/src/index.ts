@@ -6,16 +6,18 @@ const LIMIT = 8 * 1024 * 1024;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
 export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-plan' | 'reauth-required'; email?: string; warning?: string }
-export interface Model { slug: string; display_name: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string }
+export interface Model { slug: string; display_name: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string; contextWindowTokens?: number }
 export interface Approval { requestId: number; server: string; name: string; arguments: JsonObject; provider: string }
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
-export interface ConversationOptions { memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number; modelTimeoutMs?: number }
+export interface ConversationOptions { maxTokens?: number; contextWindowTokens?: number; autoCompact?: boolean; memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number; modelTimeoutMs?: number }
 export interface RunOptions extends ConversationOptions { maxStagnantRounds?: number; maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
 export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist'>;
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
+export interface UsageCounts { requests: number; reportedRequests: number; inputTokens: number; outputTokens: number; cachedInputTokens: number | null; totalTokens: number }
+export interface UsageReport { byModel?: (UsageCounts & {model: string})[]; model: string | null; runId: string | null; totals: UsageCounts; coordinator: UsageCounts; specialists?: (UsageCounts & {callId: string})[]; segment: UsageCounts; maxTokens: number | null; remainingTokens: number | null; context: {estimatedInputTokens: number; windowTokens: number | null; percent: number | null; source: 'catalog' | 'override' | 'unknown'}; compactions: number; warnings: string[] }
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
 type Tool = { schema: JsonObject; handler: ToolHandler };
 type Pending = { active: boolean; events?: Promise<void>; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
@@ -168,11 +170,20 @@ export class AgentPort {
       if (!this.reasoningEffortSupported || params.reasoningEffort === 'persistent' || params.reasoningEffort === 'ultra' && this.capabilities.ultra !== true) throw new AgentPortError('unsupported_reasoning_effort');
     }
     if (['chat', 'run', 'resumeRun'].includes(method)) {
-      for (const [key, low, high] of [['timeoutMs', 1, 86400000], ['modelTimeoutMs', 1, 86400000], ['maxToolRounds', 1, 512], ['maxToolCalls', 1, 512], ['maxStagnantRounds', 0, 512]] as const) {
+      for (const [key, low, high] of [['maxTokens', 1, 1000000000], ['contextWindowTokens', 256, 100000000], ['timeoutMs', 1, 86400000], ['modelTimeoutMs', 1, 86400000], ['maxToolRounds', 1, 512], ['maxToolCalls', 1, 512], ['maxStagnantRounds', 0, 512]] as const) {
         const value = params[key];
         if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < low || value > high)) throw new AgentPortError('invalid_params');
       }
       if (this.capabilities.longRuns !== true && (params.modelTimeoutMs !== undefined || params.maxStagnantRounds !== undefined || Number(params.timeoutMs ?? 0) > 600000 || Number(params.maxToolRounds ?? 0) > 20 || Number(params.maxToolCalls ?? 0) > 64)) throw new AgentPortError('unsupported');
+    }
+    if (['chat', 'run', 'resumeRun'].includes(method)) {
+      if (params.autoCompact !== undefined && typeof params.autoCompact !== 'boolean') throw new AgentPortError('invalid_params');
+      if (['maxTokens', 'contextWindowTokens', 'autoCompact'].some(k => params[k] !== undefined) && this.capabilities.tokenUsage !== true) throw new AgentPortError('unsupported_token_usage');
+    }
+    if (method === 'getUsage' && this.capabilities.tokenUsage !== true) throw new AgentPortError('unsupported_token_usage');
+    if (['saveChat', 'restoreChat', 'deleteChat', 'listChats'].includes(method)) {
+      if (method !== 'listChats' && (typeof params.chatId !== 'string' || !/^[A-Za-z0-9_-]{1,64}(?![\s\S])/.test(params.chatId))) throw new AgentPortError('invalid_params');
+      if (this.capabilities.chatStorage !== true) throw new AgentPortError('unsupported_chat_storage');
     }
     const id = ++this.nextId;
     let abort: (() => void) | undefined;
@@ -221,6 +232,11 @@ export class AgentPort {
   signIn(options: { signal?: AbortSignal } = {}): Promise<Session> { return this.request('signIn', {}, options); }
   signOut(): Promise<Session> { return this.request('signOut'); }
   listModels(): Promise<Model[]> { return this.request('listModels'); }
+  getUsage(): Promise<UsageReport | null> { return this.request('getUsage'); }
+  saveChat(chatId: string): Promise<null> { return this.request('saveChat', { chatId }); }
+  restoreChat(chatId: string): Promise<null> { return this.request('restoreChat', { chatId }); }
+  deleteChat(chatId: string): Promise<null> { return this.request('deleteChat', { chatId }); }
+  listChats(): Promise<{chatId: string; updatedAtMs: number; turns: number}[]> { return this.request('listChats'); }
   async clear(): Promise<void> { await this.request('clear'); }
   async resumeAfterLimit(): Promise<void> { await this.request('resumeAfterLimit'); }
   registerTool(name: string, description: string, parameters: JsonObject, handler: ToolHandler): this {
@@ -237,7 +253,7 @@ export class AgentPort {
     if (options.model !== undefined) params.model = options.model;
     if (options.instructions !== undefined) params.instructions = options.instructions;
     if (options.timeoutMs !== undefined) params.timeoutMs = options.timeoutMs;
-    for (const key of ['modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'persist', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
+    for (const key of ['maxTokens', 'contextWindowTokens', 'autoCompact', 'modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'persist', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const runTools = method === 'run' ? new Map(this.tools) : undefined;
     if (runTools) params.tools = [...runTools.values()].map(tool => tool.schema);
     return this.request(method, params, options, true, runTools);
@@ -251,7 +267,7 @@ export class AgentPort {
   resume(runId: string, options: ResumeOptions = {}): Promise<string> {
     if ('model' in options || 'reasoningEffort' in options) return Promise.reject(new AgentPortError('invalid_params'));
     const params: JsonObject = { runId };
-    for (const key of ['modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
+    for (const key of ['maxTokens', 'contextWindowTokens', 'autoCompact', 'modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const snapshot = new Map(this.tools);
     params.tools = [...snapshot.values()].map(tool => tool.schema);
     return this.request('resumeRun', params, options, true, snapshot);

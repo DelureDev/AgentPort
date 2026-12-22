@@ -1,11 +1,12 @@
-"""AgentPort 0.6.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.7.0: local, asynchronous desktop AI client."""
+import re
 import asyncio
 import inspect
 from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.6.0'
+__version__ = '0.7.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
@@ -92,11 +93,18 @@ class AgentPort:
             if not self._reasoning_effort_supported or params['reasoningEffort'] == 'persistent' or params['reasoningEffort'] == 'ultra' and self._capabilities.get('ultra') is not True:
                 raise AgentPortError('unsupported_reasoning_effort')
         if method in ('chat', 'run', 'resumeRun'):
-            for key, low, high in [('timeoutMs', 1, 86400000), ('modelTimeoutMs', 1, 86400000), ('maxToolRounds', 1, 512), ('maxToolCalls', 1, 512), ('maxStagnantRounds', 0, 512)]:
+            for key, low, high in [('maxTokens', 1, 1000000000), ('contextWindowTokens', 256, 100000000), ('timeoutMs', 1, 86400000), ('modelTimeoutMs', 1, 86400000), ('maxToolRounds', 1, 512), ('maxToolCalls', 1, 512), ('maxStagnantRounds', 0, 512)]:
                 if key in params and (type(params[key]) is not int or not low <= params[key] <= high):
                     raise AgentPortError('invalid_params')
             if self._capabilities.get('longRuns') is not True and (any(k in params for k in ('modelTimeoutMs', 'maxStagnantRounds')) or params.get('timeoutMs', 0) > 600000 or params.get('maxToolRounds', 0) > 20 or params.get('maxToolCalls', 0) > 64):
                 raise AgentPortError('unsupported')
+        if method in ('chat', 'run', 'resumeRun'):
+            if 'autoCompact' in params and type(params['autoCompact']) is not bool: raise AgentPortError('invalid_params')
+            if any(k in params for k in ('maxTokens', 'contextWindowTokens', 'autoCompact')) and self._capabilities.get('tokenUsage') is not True: raise AgentPortError('unsupported_token_usage')
+        if method == 'getUsage' and self._capabilities.get('tokenUsage') is not True: raise AgentPortError('unsupported_token_usage')
+        if method in ('saveChat', 'restoreChat', 'deleteChat', 'listChats'):
+            if method != 'listChats' and (not isinstance(params.get('chatId'), str) or re.fullmatch(r'[A-Za-z0-9_-]{1,64}', params['chatId']) is None): raise AgentPortError('invalid_params')
+            if self._capabilities.get('chatStorage') is not True: raise AgentPortError('unsupported_chat_storage')
         self._next_id += 1
         request_id = self._next_id
         future = asyncio.get_running_loop().create_future()
@@ -282,14 +290,23 @@ class AgentPort:
     async def get_session(self): return await self._request('getSession')
     async def sign_out(self): return await self._request('signOut')
     async def list_models(self): return await self._request('listModels')
+    @staticmethod
+    def _token_options(max_tokens, context_window_tokens, auto_compact):
+        return {k: v for k, v in [('maxTokens', max_tokens), ('contextWindowTokens', context_window_tokens), ('autoCompact', auto_compact)] if v is not None}
+    async def get_usage(self): return await self._request('getUsage')
+    async def save_chat(self, chat_id): return await self._request('saveChat', {'chatId': chat_id})
+    async def restore_chat(self, chat_id): return await self._request('restoreChat', {'chatId': chat_id})
+    async def delete_chat(self, chat_id): return await self._request('deleteChat', {'chatId': chat_id})
+    async def list_chats(self): return await self._request('listChats')
     async def clear(self): return await self._request('clear')
     async def resume_after_limit(self): return await self._request('resumeAfterLimit')
-    async def chat(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None, model_timeout_ms=None):
-        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys, reasoning_effort=reasoning_effort, model_timeout_ms=model_timeout_ms)
+    async def chat(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None, model_timeout_ms=None, max_tokens=None, context_window_tokens=None, auto_compact=None):
+        return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys, self._token_options(max_tokens, context_window_tokens, auto_compact), reasoning_effort=reasoning_effort, model_timeout_ms=model_timeout_ms)
     async def run(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None,
                   max_tool_rounds=None, max_tool_calls=None, max_context_bytes=None,
-                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None):
+                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None, max_tokens=None, context_window_tokens=None, auto_compact=None):
         options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, None if compact is False else compact, tool_identity)
+        options.update(self._token_options(max_tokens, context_window_tokens, auto_compact))
         if max_stagnant_rounds is not None: options['maxStagnantRounds'] = max_stagnant_rounds
         if persist is not False: options['persist'] = persist
         return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options, reasoning_effort, model_timeout_ms)
@@ -307,8 +324,9 @@ class AgentPort:
         return await self._request('resolveRun', {'runId': run_id, 'callId': call_id, 'result': result})
     async def resume(self, run_id, *, max_tool_rounds=None, max_tool_calls=None,
                      max_context_bytes=None, max_tool_result_bytes=None, timeout_ms=None,
-                     compact=None, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None):
+                     compact=None, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None, max_tokens=None, context_window_tokens=None, auto_compact=None):
         params = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, compact, tool_identity)
+        params.update(self._token_options(max_tokens, context_window_tokens, auto_compact))
         if model_timeout_ms is not None: params['modelTimeoutMs'] = model_timeout_ms
         if max_stagnant_rounds is not None: params['maxStagnantRounds'] = max_stagnant_rounds
         params['runId'] = run_id
