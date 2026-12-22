@@ -1,35 +1,46 @@
-# Optional live checks
+# Optional account tests
 
-Release verification is offline and noninteractive by default:
-
-```console
-python scripts/check_live.py --packages out/local
-```
-
-`--offline` (alias `--simulate`) explicitly selects the same isolated synthetic checks. These use a fresh temporary profile and never open a browser or generate model responses. Wheels and SHA256SUMS are verified before installation in a temporary environment.
-
-Account checks are optional and independent of release acceptance:
+[Release checks](RELEASE.md) use the offline path. They work with no profile, browser, model requests or prompts. Use a [verified wheel](SIGNING.md) in `out/packages`. For a trusted local build, add `--packages out/local` to any example.
 
 ```console
-python scripts/check_live.py --packages out/local --account-check
-python scripts/check_live.py --packages out/local --connect
+python scripts/check_live.py
 ```
 
-The first command checks an existing session and model catalog without generation or browser sign-in. If access is missing, it reports a skip. The second explicitly permits browser sign-in after interactive y/N consent. No magic words are required. Check the app name **AgentPort release check** in the OpenAI authorization page. The stable profile `release-check` is dedicated to these checks. Credentials are managed only by the AgentPort core vault, never by this script. A memory-only storage warning fails the protected-session check and signs out. Successful checks close the core process and retain the protected session for subsequent runs; expired or revoked access requires another explicit `--connect` invocation. Never paste passwords, tokens or authorization links into this CLI.
+The default, `--offline` and `--simulate` all run the same synthetic tests in a fresh temporary profile. The script compares the wheel with `SHA256SUMS` and installs it in an isolated environment. Verify the project signature separately for public downloads.
 
-Generation is a separate user-operated option:
+## Connect once
 
 ```console
-python scripts/check_live.py --packages out/local --inference
-python scripts/check_live.py --packages out/local --inference --ultra
+python scripts/check_live.py --connect
 ```
 
-These reuse the dedicated session. Add `--connect` if sign-in is also needed. Generation always requires informed interactive y/N consent, even with an existing session. The basic synthetic arithmetic, conversation and read-only tool checks use up to seven generation requests. Ultra adds parallel synthetic delegation and can use substantially more allowance, up to eleven total requests. Requests can consume your ChatGPT plan and extra credits if enabled. Review https://chatgpt.com/settings/usage first. Redirected stdin cannot authorize sign-in or generation. Declining skips the action. `--ultra` alone is rejected.
+If a session is missing, confirm the prompt at an interactive terminal and sign in through the browser. Check the name **AgentPort release check** on the OpenAI authorization page. Never paste credentials or authorization links into a terminal.
 
-Disconnect the dedicated profile explicitly:
+The core retains the dedicated `release-check` profile in its [protected store](AUTH.md) and checks that another process can reopen it. The script closes the client after each test. A memory-only storage warning causes sign-out and a failed storage check. A revoked or expired grant may require another explicit `--connect`.
+
+## Check the connection
 
 ```console
-python scripts/check_live.py --packages out/local --disconnect
+python scripts/check_live.py --account-check
 ```
 
-You can also revoke AgentPort release check in ChatGPT settings. No private account values are printed. Account or generation skips are not evidence of a successful live check. The hidden `--installed` option is reserved for the verified-wheel subprocess.
+This reads the current catalog without generation or a browser login. It reports a skip when no session is available. A skip does not establish a successful account check.
+
+## Test inference separately
+
+```console
+python scripts/check_live.py --inference
+python scripts/check_live.py --inference --ultra
+```
+
+Choose one command. Both reuse the protected session and ask permission before generation. Add `--connect` to allow sign-in if needed. Redirected stdin cannot authorize login or inference. Review [usage settings](https://chatgpt.com/settings/usage) before authorizing a test.
+
+The basic synthetic test uses up to seven generation requests for arithmetic, conversation and a read-only tool. The Ultra option also checks two concurrent specialists and their final answer, with up to eleven requests in total. Both can consume plan allowance and extra credits. The script omits model output and account details from the report.
+
+## Disconnect
+
+```console
+python scripts/check_live.py --disconnect
+```
+
+This signs out the dedicated test profile. You can also revoke **AgentPort release check** in ChatGPT settings. For an automated [offline walkthrough](../examples/README.md#automated-check), no sign-in or disconnection is necessary.

@@ -74,7 +74,7 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
                 for _ in range(2):
                     for callback in self.event_callbacks:
                         callback({'type': 'model.started', 'model': 'synthetic', 'reasoningEffort': 'low'})
-                return '173' 
+                return '173'
         module = types.SimpleNamespace(AgentPort=Client, AgentPortError=RuntimeError)
         with patch.dict(sys.modules, {'agentport': module}), contextlib.redirect_stdout(io.StringIO()):
             await live.exercise(False, **options)

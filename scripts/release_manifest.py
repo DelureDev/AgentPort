@@ -27,7 +27,7 @@ def manifest(source):
     release.require(git("rev-parse", "--verify", source + "^{commit}") == source, "Unknown source")
     release.require(not git("status", "--porcelain", "--untracked-files=no"), "Clean tracked checkout required")
     release.require(not git("diff", "--name-only", source, "HEAD", "--", "core", "sdks", "examples",
-                            ".github/workflows/native.yml", ".github/workflows/packages.yml", "LICENSE"),
+                            ".github/workflows", "scripts", ".cargo", "rust-toolchain*", "LICENSE"),
                     "Checkout differs from package inputs")
     with (ROOT / "core/Cargo.toml").open("rb") as f:
         release.require(tomllib.load(f)["package"]["version"] == release.VER, "Core version mismatch")

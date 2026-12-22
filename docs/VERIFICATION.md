@@ -23,7 +23,7 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/7aeaba029a0b7
 | Dependencies and source | Passed with warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
 | [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0) | Passed | GitHub published an immutable release at [36e50c4](https://github.com/DelureDev/AgentPort/commit/36e50c4b12814de5fb5f41d6f78b8ff9479a4a40). All 16 files matched the approved names, sizes and SHA-256 digests in the draft and over anonymous public downloads. Both clean checkouts passed both signature verifiers, Windows installed SDK checks, example and offline MCP checks and nine release-helper tests. |
 | Public source ZIP | Passed | The tagged ZIP matched the public checkout for installation pins, helper, verifier, key and examples. All three SDKs installed on Windows x64. Python, JavaScript, TypeScript and C# declined redirected consent. All 12 example tests and the offline checks passed. |
-| Other checks | Not run | Live 1C data, other accounts, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. |
+| Other checks | Not run | Other accounts, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. |
 
 ## Build sizes
 
@@ -68,7 +68,7 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/894e3276fbffd
 | Dependencies and source review | Passed with maintenance warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
 | [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.5.0) | Passed | GitHub published an immutable release at [dc9b735](https://github.com/DelureDev/AgentPort/commit/dc9b735398b4e13a4dfff995022aafb0e24f636c). All 16 files matched the approved names, sizes and SHA-256 digests in the draft and over anonymous public downloads. Each clean checkout passed both signature verifiers, Windows installed SDK, example and offline MCP checks and nine release-helper tests. |
 | Public source ZIP | Passed | On Windows x64, the tagged ZIP matched the public checkout for installation pins, helper, verifier and key. The three SDKs installed from the public release. Python, JavaScript, TypeScript and C# declined redirected consent. All eleven example tests and offline checks passed. |
-| Other checks | Not run | Live 1C data, other accounts, remote revocation, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. The live test used a local build. The distributed archives were tested offline. |
+| Other checks | Not run | Other accounts, remote revocation, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. The live test used a local build. The distributed archives were tested offline. |
 
 ### Build sizes for 0.5.0
 
@@ -111,7 +111,7 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/77b0db15949aa
 | Independent rebuild | Passed for runtime equality | Repackaging the four original cores on Windows reproduced the wheel and npm contents. NuGet metadata and DLL bytes differed across builds, including debug paths. All four native digests and the .NET signatures and bodies of 99 methods matched. The signed files are the original CI outputs. |
 | Dependencies and source review | Passed with maintenance warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
 | [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.4.0) | Passed | GitHub published `v0.4.0` as an immutable release at [90bebaf](https://github.com/DelureDev/AgentPort/commit/90bebaf94ce06ecfd92c15ed31167c15300b107e). All 16 assets matched the signed set by name, length and SHA-256 both in the draft and over anonymous public downloads. Each clean checkout passed Node and OpenSSL verification, Windows installed SDK, example and offline MCP checks and nine release-helper tests. |
-| Other checks | Not run | Live 1C data, third-party accounts, remote revocation, every catalog model, operating system publisher signatures, Apple notarization and registry publication. The live check used a local build. The distributed archives were tested offline. |
+| Other checks | Not run | Third-party accounts, remote revocation, every catalog model, operating system publisher signatures, Apple notarization and registry publication. The live check used a local build. The distributed archives were tested offline. |
 
 ### Build sizes for 0.4.0
 
@@ -177,6 +177,20 @@ Installed consumers use Python 3.13, Node 24 with JavaScript and compiled TypeSc
 
 The SHA-256 digest of `SHA256SUMS` is `8604a2986a65b1c2e417a373466bcd1d10996be9e2457265de6d85bf1593263c`. Use a trusted copy of this record. The inventory covers 244 normal dependency packages and uses [pinned supplements](../sdks/license-supplements/README.md) for missing upstream archive notices. Review and scanning cannot guarantee the absence of vulnerabilities.
 
+## Release automation handoff after 0.6.0
+
+December 22, 2026. [Release procedure](RELEASE.md) · [Optional account tests](LIVE-CHECKS.md). The published 0.6.0 assets and tag are unchanged. The new workflow is for subsequent releases.
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Release orchestration | Passed locally | Actionlint 1.7.12 validated all workflows. The approval and completion shell conditions accepted the expected builds and rejected twelve invalid cases. The Python suite passed 73 tests including 16 release flow tests and 13 profile and consent tests. Simulations covered owner and source checks, stale or modified artifacts, exact pins, missing consent, retry after a tag push and retry after publication. |
+| Offline tests | Passed | A Windows checkout ran default and explicit offline checks without a browser or model. The first example run used the source Python path without a native executable. A clean environment with the verified Windows wheel passed all 12 examples, including the actual inventory call. The native vault reopened a temporary synthetic record. |
+| Packaging rehearsal | Passed locally | The four authenticated 0.6.0 cores were packaged again in an isolated checkout. All twelve archives, the full and native-only artifact layouts, npm staging, Windows installed consumers, and offline MCP passed. OpenSSL and Node independently verified the original signed manifest. The nine release helper tests passed with signed fixtures. The new anonymous download path checked all 16 published assets. The public installation reuse check accepted the verified tag tree and rejected a different tree. |
+| Regression | Passed locally | Full, base, MCP-only and memory-only suites passed with 67, 55, 66 and 56 Rust unit tests plus three protocol tests per build. Rustfmt, Clippy on base and full builds, Python SDK 22 tests, TypeScript SDK 17 tests, .NET harness, TypeScript npm audit and relative documentation links passed. |
+| Live and hosted checks | Not run | No real account connection, model inference, new key, signature, tag, artifact upload, release or workflow dispatch. The first approved release from the updated main branch must establish hosted timing and four-platform results. Queue times are external. |
+
+The `routing_worker` role requested `gpt-6.1-sol` at medium effort for the isolated protected-profile implementation. The `routing_architect` role requested `gpt-6-astra` at low effort to review the signing boundary and artifact reuse. The `routing_reviewer` role requested `gpt-6.1-sol` at high effort for independent review. It found an interruption after tag creation could block retry. The coordinator now verifies the existing tag and release state, resumes the public workflow using its recorded run and checks for an existing PR. Follow-up review passed. These were accepted role settings without independent runtime model attestation. No fallback.
+
 ## Reproduce the checks
 
 Use Rust 1.100.1 with rustfmt and Clippy, Python 3.13 with venv, Node.js 24 and .NET SDK 8. Run from the repository root. See [the workflow](../.github/workflows/native.yml) for Linux vault setup.
@@ -193,6 +207,7 @@ node --test scripts/verify_release.test.mjs scripts/get_sdk.test.mjs
 npm --prefix sdks/typescript audit --audit-level=moderate
 python -m unittest discover -s sdks/python/tests
 python -m unittest discover -s sdks/tests
+python scripts/release.py plan
 dotnet run --project sdks/dotnet/tests/Tests.csproj
 ```
 

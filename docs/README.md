@@ -19,12 +19,12 @@
 
 ## Long-running tasks
 
-[Agent runs and recovery](AGENT-RUNS.md) · [Protocol extension](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031) · [1C-MCP по-русски](AGENT-1C.ru.md)
+[Agent runs and recovery](AGENT-RUNS.md) · [Protocol extension](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031)
 
 ## Internals and maintenance
 
 - [Protocol and SDK map](PROTOCOL.md) · [Authentication and storage](AUTH.md) · [MCP transport support](MCP-TRANSPORT.md)
-- [Checks and platform coverage](VERIFICATION.md) · [Release procedure](RELEASE.md) · [Package managers](PACKAGING.md)
+- [Checks and platform coverage](VERIFICATION.md) · [Release procedure](RELEASE.md) · [Optional account tests](LIVE-CHECKS.md) · [Package managers](PACKAGING.md)
 - [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Brand assets](BRAND.md)
 
 The [0.1 reference](../reference/README.md) is a frozen TypeScript regression fixture. Only the Rust core and current SDKs are packaged.

@@ -60,10 +60,15 @@ export function check(data, out, args) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
-    const out = join(root, 'out');
+    const args = process.argv.slice(2);
+    let out = join(root, 'out');
+    if (args[0] === '--out') {
+      requireValid(args.length >= 2 && args[1].length > 0, 'Expected a release directory');
+      out = args[1];
+      args.splice(0, 2);
+    }
     const data = authenticate(ordinary(join(out, 'proofs/agentport-release.json')),
       ordinary(join(out, 'proofs/agentport-release.sig')), ordinary(join(root, 'keys/agentport-v1.pub')));
-    const args = process.argv.slice(2);
     check(data, out, args);
     console.log(`PASS AgentPort ${version} signed manifest, source ${data.source}, ${args[0] || 'packages and cores'} verified`);
   } catch (error) {

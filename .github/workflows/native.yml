@@ -4,7 +4,11 @@ on:
     branches: [main]
     paths: ['core/**', '.github/workflows/native.yml', '.cargo/**', 'rust-toolchain*']
   pull_request:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      upload:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -103,7 +107,8 @@ jobs:
         if: >-
           github.ref == 'refs/heads/main' &&
           github.event_name == 'workflow_dispatch' &&
-          (github.event.repository.private == true || vars.AGENTPORT_PUBLIC_CI_BINARIES == 'approved')
+          inputs.upload && github.actor == github.repository_owner &&
+          github.workflow_ref == format('{0}/.github/workflows/release.yml@refs/heads/main', github.repository)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.rid }}

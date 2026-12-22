@@ -1,4 +1,4 @@
-"""Check a verified release wheel offline by default; account checks are explicit opt-ins."""
+"""Check a release wheel offline by default. Account checks require explicit options."""
 import argparse
 import asyncio
 import hashlib
@@ -18,7 +18,7 @@ def consent(description):
     """Only a person at an interactive terminal can authorize account actions."""
     print(description, flush=True)
     if not sys.stdin.isatty():
-        print("SKIP: an interactive terminal is required.")
+        print("SKIP An interactive terminal is required.")
         return False
     try:
         return input("Proceed? [y/N]: ").strip().lower() in {"y", "yes"}
@@ -144,7 +144,7 @@ async def exercise(offline=True, ultra=False, *, connect=False, inference=False,
         models = await client.list_models()
         print("PASS model catalog. Visible models:", len(models))
         if not inference:
-            print("PASS account check; no generation requested.")
+            print("PASS account check without generation.")
             return
         # Keep the basic consent bound even if a future catalog lists Ultra first.
         for candidate in models:
@@ -209,8 +209,8 @@ def main():
     parser.add_argument("--packages", type=Path, default=ROOT / "out/packages")
     parser.add_argument("--offline", "--simulate", action="store_true")
     parser.add_argument("--installed", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--ultra", action="store_true", help="Also test Ultra; requires --inference and interactive consent")
-    parser.add_argument("--account-check", action="store_true", help="Check the dedicated protected session and model catalog; no generation")
+    parser.add_argument("--ultra", action="store_true", help="Also test Ultra with --inference and interactive consent")
+    parser.add_argument("--account-check", action="store_true", help="Check the dedicated session and catalog without generation")
     parser.add_argument("--connect", action="store_true", help="Allow interactive browser sign-in if account access is unavailable")
     parser.add_argument("--inference", action="store_true", help="Offer interactive consent for synthetic checks that consume plan allowance/credits")
     parser.add_argument("--disconnect", action="store_true", help="Sign out the dedicated test profile")
@@ -231,7 +231,8 @@ def main():
             return 1
         except RuntimeError as error:
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
-                              "protected_session_required", "ultra_behavior", "ultra_unavailable", "effort_catalog", "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out", "persisted_sign_out",
+                              "protected_session_required", "ultra_behavior", "ultra_unavailable", "effort_catalog",
+                              "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out",
                               "mcp_discovery", "mcp_result", "unexpected_note", "mcp_cleanup"}:
                 print("CHECK", str(error))
             else:

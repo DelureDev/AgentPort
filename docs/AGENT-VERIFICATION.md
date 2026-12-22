@@ -2,13 +2,13 @@
 
 > Historical engineering results. See the [0.4.0 release checks](VERIFICATION.md#historical-040-results) for signed packages and platform testing.
 
-Windows x64, December 21, 2026. Base `03593dc`. Runtime and tests through `0be026f`. [How to run](AGENT-RUNS.md) · [Integration instructions in Russian](AGENT-1C.ru.md) · [Public build history](VERIFICATION.md)
+Windows x64, December 21, 2026. Base `03593dc`. Runtime and tests through `0be026f`. [How to run](AGENT-RUNS.md) · [Public build history](VERIFICATION.md)
 
 ## Audit and implementation decisions
 
-The original core serialized a single provider loop with one reverse-response slot. It allowed three tool batches and 16 calls, checked 1 MiB cumulative output and reconstructed the entire request on every turn. A fourth response could only finish. The 1C-MCP experiment used the same base. Its patch preserved defaults and whole-batch checks and added a useful 20-round regression. It only exposed budgets to Python, discarded task state on error and returned one undifferentiated budget code. The recorded 20 MCP calls shared one request ID. Preview and apply shared an operation key per change. The two actual changes had distinct keys.
+The original core serialized a single provider loop with one reverse-response slot. It allowed three tool batches and 16 calls, checked 1 MiB cumulative output and reconstructed the entire request on every turn. A fourth response could only finish.
 
-1. **Budgets.** Adapted the patch and its test to shared Rust validation and all SDKs. Admission, tool counts, serialized bytes and provider limits have distinct recovery information. Only explicit resume authorizes another segment.
+1. **Budgets.** Extended budget validation in Rust and exposed it in all SDKs. Admission, tool counts, serialized bytes and provider limits have distinct recovery information. Only explicit resume authorizes another segment.
 2. **Progress.** Negotiated events keep legacy readers working. Correlation uses run, segment request, round and call IDs. A reverse-response map supports two authorized independent reads. The ordinary path remains serial.
 3. **Checkpoints.** In-memory by default. Opt-in encrypted atomic snapshots use the existing protected profile key, installation/account binding and exclusive profile lock. The journal indexes the original transcript. Crash recovery treats sent calls without saved receipts as unknown.
 4. **Recovery.** Whole batches are validated before dispatch. Current authorization, notes and tool identity must match. A lost operation blocks new model requests until a host verifies and supplies the result. Unresolved actions are exempt from expiry.
@@ -27,8 +27,7 @@ The original core serialized a single provider loop with one reverse-response sl
 | SDK suites | Passed | Python 19, TypeScript build and 14 tests, .NET 8 synthetic harness. Nested asynchronous Node callback regression included. |
 | Packaging and consumers | Passed | 47 SDK/package tests, 9 release helper tests with signed local fixtures, 10 example tests using the installed wheel. Local build with 244 package notices and no missing items. Installed Python, JS, strict TypeScript and C# checks, MCP smoke, consent and inventory examples. Offline live-check script passed. |
 | Reference and dependency checks | Passed | Frozen v0.1 typecheck, build, 73 tests and packed consumer. Current TypeScript npm audit reported zero vulnerabilities. |
-| 1C-MCP compatibility | Passed offline | Stored trace verifier, seven regression cases and installed Python signature binding with the exact script options 20/64/600000. No execution of the write scenario. |
-| External and other platform checks | Not run | Paid model, live 1C data, production, macOS/Linux builds, Electron/browser workflows, publishing and signing |
+| External and other platform checks | Not run | Paid model, production, macOS/Linux builds, Electron/browser workflows, publishing and signing |
 
 The test harness uses a synthetic provider, synthetic encryption keys for journal fault injection, real loopback MCP transport, separate native processes and a separate temporary OS vault test. It does not establish live model compatibility, recovery of arbitrary remote sessions or exactly-once effects.
 
@@ -66,5 +65,3 @@ The local wheel, npm and NuGet archives are unsigned and retain the existing pac
 | `routing_worker` | `gpt-6.1-sol` medium | SDKs and demo in separate worktree. SDK tests and synthetic demo passed. Missing installed core for the earlier inventory check was resolved by integration against the locally built wheel. |
 
 The runtime accepted both named roles. Model and effort pairs above are requested role settings, without separate runtime attestation. No fallback. The lead integrated, corrected and retested the changes.
-
-The next external step is an owner-operated test on an isolated, restored 1C fixture following the [integration instructions](AGENT-1C.ru.md). The existing write script has its own reservation files and single-request checks. To exercise cross-process recovery, adapt its host to preserve paths and check receipts across segment request IDs. Do not replay the original write on the occupied database. The 0.4.0 release process excludes live 1C testing.

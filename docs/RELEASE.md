@@ -1,88 +1,73 @@
 # Release procedure
 
-AgentPort 0.6.0 includes [signed SDK downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0). A source tag, a signed binary release and package registry uploads are separate decisions. The following steps prepare an unpublished candidate. Keep older tags and drafts intact. Do not publish without explicit owner approval.
+[Release workflow](../.github/workflows/release.yml) · [Local coordinator](../scripts/release.py) · [Verify the signature](SIGNING.md) · [Previous results](VERIFICATION.md)
+
+Release checks run without a ChatGPT account, browser or inference. The two owner decisions are whether to distribute build artifacts and whether to publish a specific verified draft. The default command makes no changes.
+
+```powershell
+py -3.13 scripts/release.py plan
+```
+
+To verify existing signed files under `out/cores`, `out/packages` and `out/proofs`, run `py -3.13 scripts/release.py verify-local` with the tools below. It checks signatures, installed SDKs, download pins and the offline walkthrough. It does not sign, dispatch a workflow or publish anything.
+
+## Before publishing binaries
+
+1. Merge the reviewed source through the protected `main` branch. Update runtime and SDK versions, changelog, notices, documentation and any version-specific fixtures in that source PR. Keep the download helper, its tests, Python requirements and the .NET example pinned to the previous public release until signing. The public walkthrough resolves its npm filename from the helper. It exercises the installed version even during this transition.
+2. Review [host obligations](INTEGRATION.md), [security](../SECURITY.md), [license supplements](THIRD_PARTY_NOTICES.md) including the objc2 declaration, and [platform signing](SIGNING.md). Keep the detached project signature distinct from Windows Authenticode, Apple Developer ID and notarization. Authenticate the public key fingerprint independently.
+3. Check source history, remote refs, authors, dependencies and CI logs. Confirm private vulnerability reporting, secret scanning, push protection, external contributor workflow approval and protection against force updates and deletion of main and version tags. Keep required PR checks for `sdk`, both reference jobs and `native-check`. Review audit warnings and all findings before distribution.
+4. Use a fresh, **dedicated** Windows checkout of the exact approved main commit with no `out` directory. Keep notes outside it. Use the owner's GitHub CLI login and existing Windows signing identity. Required tools include PowerShell 7.4+, Python 3.13, Node.js 24, .NET 8, Rust 1.100.1, Git, GitHub CLI with dispatch URLs, Cargo Audit, Gitleaks and OpenSSL. Install the TypeScript dev dependencies with `npm --prefix sdks/typescript ci --ignore-scripts` for standalone local verification. Draft preparation installs them automatically.
 
 ## Control access to build artifacts
 
-GitHub Actions artifacts in a public repository can be downloaded by signed-in readers. Treat uploading one as distributing the binary. Pull request checks still build and test each target. Public pushes and pull requests do not upload executables.
+Public repository artifacts are downloadable by signed-in readers before publication. Obtain explicit owner permission for that distribution. For private work, keep builds local or in a separately authorized private environment. Pull requests and ordinary pushes never upload native executables. No global upload variable needs to be set or cleared.
 
-For an unpublished build, use a private build repository under the maintainer's control. Verify that it contains the exact reviewed sources, workflows and lockfile. Only use its trusted `main` branch. Keep private artifacts and drafts out of public workflows.
-
-For a **public** artifact build, complete the [binary distribution checklist](#before-publishing-binaries) first. After explicit owner approval, set the repository variable `AGENTPORT_PUBLIC_CI_BINARIES` to `approved`, manually dispatch Native and then Packages on `main`, and remove the variable immediately afterwards. Both runs produce downloadable files before any GitHub Release. Removing the variable does not retract existing uploads. Never rerun private-era workflows in public. The original event can retain its previous visibility. Start a fresh run of the reviewed workflow.
+The coordinator passes the approved 40-character main commit to the [Release workflow](../.github/workflows/release.yml). It checks the ref, exact revision, repository owner and triggering actor. It uses read-only repository permissions and pinned actions. Only this approved dispatch can request uploads from the reusable native workflow. Never run untrusted source on the signing machine.
 
 ## Build the native runtimes
 
-1. Review the [changes](../CHANGELOG.md), [host checklist](INTEGRATION.md), [security model](../SECURITY.md), [licensing](THIRD_PARTY_NOTICES.md) and [verification matrix](VERIFICATION.md).
-2. Run [Native](https://github.com/DelureDev/AgentPort/actions/workflows/native.yml) on `main`. The workflow pins Rust 1.100.1, builds with `--locked --release` on each supported OS and architecture, runs the Rust and stdio tests, and reopens a temporary credential in the native vault. Save the successful run ID.
-3. Start [Packages](https://github.com/DelureDev/AgentPort/actions/workflows/packages.yml) on `main` with that ID as `native_run`. It checks the source repository, workflow path, event, successful conclusion and Git object IDs of both the core tree and native workflow. It accepts a prior successful run only when both objects match.
-4. The build job assembles four Python wheels, four platform-specific npm tarballs and four RID-specific NuGet packages. It checks architecture headers, executable identity across SDKs, the license inventory, package metadata and SHA-256. Four fresh runners install the resulting packages and run Python, JavaScript, compiled TypeScript and C# consumers. They also [rehearse the npm entry package](PACKAGING.md) without a registry. Each job checks MCP discovery, refusal, approved execution, agent events and recovery controls, and the offline inventory example. Confirm all jobs and [Verify](https://github.com/DelureDev/AgentPort/actions/workflows/verify.yml) passed.
-5. Download the `packages` artifact into an empty `out/packages` directory. Keep the exact downloaded bytes. NuGet and tar metadata can differ across independent builds.
+Run this once from the dedicated checkout after approval. The command uploads downloadable CI artifacts, signs locally, pushes the pins branch and creates a GitHub **draft**.
 
-```sh
-gh run download NATIVE_RUN_ID --dir out/cores
-gh run download PACKAGE_RUN_ID --name packages --dir out/packages
-npm --prefix sdks/typescript ci --ignore-scripts
-python sdks/package_release.py --verify-only
-python sdks/verify_install.py --agent out/packages
-python scripts/check_live.py --offline
+```powershell
+py -3.13 scripts/release.py draft --approve-artifacts --notes ..\release-notes.md
 ```
 
-For a base-only build use `cargo build --manifest-path core/Cargo.toml --release --locked --no-default-features`. Select individual modules with `--features mcp` or `--features memory` in addition to that flag. Release packages always contain the full runtime. Native CI reports byte counts for both variants and compares each full executable to 0.3.0. Size notices are advisory. Review growth and compressed package sizes without blocking a release solely on size.
+- Native and SDK/reference verification run in parallel. The four targets are Windows x64, macOS ARM64, Linux x64 and Linux ARM64. Native checks cover base and full builds, locked tests, protocol, stdio and native vault reopen. Review the size summaries in Actions.
+- A single packaging job produces four wheels, four npm archives and four NuGet packages from those cores. The `candidate` artifact contains the four executables, fourteen package files and `build.json` with source and run identifiers. Four fresh runners install the exact package bytes, run the examples, rehearse npm staging and exercise offline MCP. An uploaded artifact alone cannot qualify for signing.
+- The coordinator waits for the entire Release run, checks repository, workflow, branch, owner, event, SHA and result, and validates the artifact ID, SHA-256, expiry and exact archive layout. It scans the checkout, checks Cargo advisories and scans logs and downloaded files with redaction.
+- After signing, the coordinator creates `release/VERSION-downloads`, updates and tests the installation pins, pushes that branch, dispatches Verify and verifies the draft downloads while Verify runs. It records the verification run and pin commit in `out/draft.json`. Keep this checkout and its evidence through publication. Review the draft, logs, notes, all sixteen file digests and the difference between the package commit and pin commit.
 
-For an independent build, download the trusted native artifacts before they expire, preserving the four RID directories. Use Python 3.13, Node 24, .NET SDK 8 and Cargo 1.100.1.
+### Reuse and recovery
+
+- For an SDK-only change, append `--reuse-run RUN_ID` to the draft command. The donor must be a successful, unexpired owner-dispatched Release on main. The runner compares the ancestor's core, Cargo configuration, Rust toolchain files, native and release workflows and provenance helper with the current tree. Any change requires a fresh native build. Packages and all four installation tests run again. Older standalone Native and Packages run IDs are ineligible.
+- If the exact source already has a successful Release run, append `--run RUN_ID` in a clean checkout to consume its verified candidate directly. This also works after rerunning only a failed job in Actions. Keep failed attempts for inspection. Never combine unrelated artifacts or replace an existing tag.
+- If the signing, branch push or draft upload was interrupted, first inspect the printed Actions URL, local output, remote branch, draft and tag. Do not start a second publication or overwrite a partial draft. A verified draft and its local receipts can continue at publication. The coordinator stops on a conflicting source, existing version tag during preparation or mismatched assets.
+- If publication stops after the tag push, rerun the same publication command with the approved pin commit. The coordinator only reuses an annotated tag pointing at that exact revision. An already published immutable release is rechecked without editing it. The public workflow receipt and existing PR are reused. Inspect any failed job before rerunning it.
+
+## Sign the approved build
+
+The local coordinator invokes `scripts/sign_release.ps1` only on Windows. The existing `AgentPort.Release.v1` key is non-exportable and signing-only in the owner's Windows profile. No key material goes to Actions. Other software running with the same account privileges could use the key. Protect the signing computer. Never initialize a key as part of a release. A lost or compromised identity requires a reviewed replacement, a new key version, separate fingerprint distribution and a notice about affected releases.
+
+The signer compares core bytes in all SDKs with the original native outputs and signs a manifest covering the archives, notices, checksums and four core digests. Both Node and OpenSSL check the signature. For an independent packaging comparison with the same cores, run the following in a fresh output directory.
 
 ```sh
 python sdks/package_release.py --cores out/cores --output out/independent
 python sdks/package_release.py --verify-only --output out/independent
 ```
 
-Compare the four reported native digests with the approved candidate. Do not mix cores from different source revisions. Repeat the affected jobs for any runtime, packaging, lockfile or SDK change.
-
-## Sign the approved build
-
-Use a clean checkout at the exact Packages commit with the original artifacts from the approved runs. A later documentation commit can change the examples directory and cause the signer to reject the checkout. Check each GitHub run's repository, event, branch, conclusion, commit and input run ID. Record the **full Packages commit**. Compare the native and packaging inputs to that commit and review any difference. The signing tool checks local trees and bytes. It relies on the operator to establish which workflows produced them.
-
-The owner uses PowerShell 7.4+ on Windows, Python 3.13 and Node 22+. With an empty or absent `out/proofs`, run the following, substituting the approved SHA.
-
-```powershell
-./scripts/sign_release.ps1 -SourceCommit FULL_PACKAGES_COMMIT
-node scripts/verify_release.mjs
-```
-
-The signer checks the committed public key, package inventory, checksums and byte equality of each core across all three SDKs and its Native output. It writes `agentport-release.json` and `agentport-release.sig` and verifies them with Node. [Verify independently](SIGNING.md) before uploading. Keep the approved artifacts unchanged.
-
-After signing, update the download helper, its tests, the four Python hashes, the .NET example and the First conversation workflow together. Test the pins with the signed files. If the tag includes these pins, record both the package commit and the tag. Confirm that the core, SDKs, native and packaging workflows and license are unchanged. Run the public download matrix after publication.
-
-The v1 signing identity is a non-exportable, signing-only Windows CNG key in the owner's user profile. The private key never enters the repository or CI. Other software running with the same account privileges could still use it. Protect the signing computer. The one-time `-InitializeKey` operation refuses an existing identity. A lost or compromised key requires a reviewed replacement, a new key name and version, independent fingerprint distribution and a notice about affected releases. Preserve prior verification material.
-
-## Owner-operated check
-
-The live check is optional for offline engineering. See the [verification report](VERIFICATION.md#results) for the tested release and scope. Use an eligible account you control. Review [usage and credit settings](https://chatgpt.com/settings/usage) before and after the test. The script installs only the matching verified wheel in a temporary environment. It uses a fresh app profile and never asks for account secrets.
-
-From a trusted checkout with the [verified candidate files](SIGNING.md), run the following in a terminal.
-
-```powershell
-py -3.13 scripts/check_live.py
-```
-
-On macOS or Linux, substitute `python3`. Type `CONNECT` only if you wish to open the browser. Confirm `auth.openai.com`, the app name **AgentPort release check**, the personal account and intended workspace. The script verifies the plan grant, reopens a persistent session when available and fetches the visible catalog.
-
-Type `TEST` to authorize the same short prompt at two advertised effort levels, a follow-up at provider defaults and a read-only sample lookup with explicit effort across rounds. A maximum of seven inference calls can consume plan allowance and extra credits. The model may decline a tool or phrase its answer differently. Review the reported stage before repeating a failed test. Press Enter to skip either step. The script attempts sign-out on exit from the live path. If it reports uncertainty, disconnect manually in ChatGPT settings.
-
-For the additional Ultra check, run `py -3.13 scripts/check_live.py --ultra` instead. With the same explicit confirmations it also checks two concurrent specialists, ordered answers, events and final synthesis. This uses up to eleven generation requests in total. The selected profile must offer Ultra.
-
-Record only the version, platform, date, pass/fail stage and safe error code. Do not attach account identifiers, model output, browser history, requests or credentials.
+Compare native digests and package contents. NuGet metadata, debug paths and archive timestamps can vary. Always distribute the approved original outputs.
 
 ## Prepare a draft
 
-1. Verify the origin and visibility. Compare the candidate runtime and SDK trees to the successful builds. Inspect all remote refs, author metadata, Actions logs and assets. Scan a fresh clone using `gitleaks git --redact --log-opts=--all .` and check the lockfile with `cargo audit --file core/Cargo.lock`. Review all findings.
-2. Create a **draft** targeting the reviewed source commit. If an approved version tag exists, confirm its peeled commit first. Preserve existing published bytes. Attach exactly sixteen files, the twelve SDK archives, generated notices, `SHA256SUMS` and two signature files. Never upload local backups, profile data, caches or developer toolchains.
-3. Compare every uploaded digest with its approved local file. Download the sixteen assets again into clean package and proof directories, [verify signatures and checksums](SIGNING.md), and rerun the installation checks. Confirm the release is still a draft with no publication date. A public source repository does not make draft assets public.
+A complete draft contains exactly 16 assets. These are twelve SDK archives, `THIRD_PARTY_NOTICES.md`, `SHA256SUMS`, `agentport-release.json` and `agentport-release.sig`. No workflow logs, raw cores, profiles or local receipts are attached. The coordinator downloads the draft into a new temporary directory and compares every name, size and digest. It verifies the signature and installed consumers again.
 
-## Before publishing binaries
+After explicit approval to publish, run the following in the same checkout with the full reviewed pin commit printed by the draft step.
 
-- Obtain the owner's explicit approval. Review the [live check results](VERIFICATION.md), [OpenAI integration requirements](https://developers.openai.com/siwc/token-sharing-open-source), [host obligations](INTEGRATION.md) and [dependency notices](THIRD_PARTY_NOTICES.md), including the objc2 declaration. Repeat the account check if relevant runtime behavior changed.
-- Review platform signing requirements and Apple notarization. This release has a detached project signature only. Authenticate the public key fingerprint over a channel independent of the download. Document the exact approved package source and the release tag. Preserve the distinction if later commits only change documentation.
-- Confirm private reporting, secret scanning and push protection. Keep [confidential reporting instructions](../SECURITY.md#report-a-security-issue) available. Require approval for external contributor workflows. Maintain least-privilege tokens and actions pinned to full revisions.
-- Protect `main` and version tags from forced updates and deletion. Require the SDK, both reference jobs and `native-check` on pull requests. The latter runs the full matrix for changes to native inputs. Only approved main builds supply release artifacts.
-- Once an approved release is published, test all downloads and signatures anonymously from a clean checkout. Use a second account only with its owner's permission. Verify every operating system and architecture in the CI matrix before any separate registry decision.
+```powershell
+py -3.13 scripts/release.py publish --approve-publication FULL_PIN_COMMIT
+```
+
+This creates the annotated tag, checks its remote target, publishes a stable release, dispatches the public installation matrix and checks all 16 downloads anonymously. The coordinator opens a pins PR after those checks pass. Merge it under the normal branch protections. The PR can reuse the public installation result only when the successful tagged run and immutable release point at the same head and the PR merge tree is identical. Otherwise it runs all platforms again. No package registry uploads are performed.
+
+## Owner-operated check
+
+[Account and inference checks](LIVE-CHECKS.md) are optional and separate from the release. They never block building, signing or publishing. Record skips honestly. Keep account identifiers, model outputs, browser history, requests and credentials out of release logs.

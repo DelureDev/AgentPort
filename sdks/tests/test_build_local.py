@@ -22,8 +22,6 @@ builder = load('build_local')
 live = load('check_live')
 
 
-
-
 class LocalTests(unittest.TestCase):
     def setUp(self):
         rid = patch.object(builder, 'host_rid', return_value='win-x64')
