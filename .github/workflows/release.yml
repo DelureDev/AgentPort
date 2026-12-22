@@ -1,0 +1,166 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      approved_commit:
+        description: Full reviewed main SHA. Authorize public CI artifacts for this commit.
+        required: true
+        type: string
+      reuse_run:
+        description: Optional successful Release run with unchanged native inputs
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require owner approval for this exact main revision
+        env:
+          APPROVED: ${{ inputs.approved_commit }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TRIGGER: ${{ github.triggering_actor }}
+          REUSE: ${{ inputs.reuse_run }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_SHA" == "$APPROVED" ]]
+          [[ "$ACTOR" == "$OWNER" && "$TRIGGER" == "$OWNER" ]]
+          [[ -z "$REUSE" || "$REUSE" =~ ^[1-9][0-9]*$ ]]
+
+  checks:
+    needs: plan
+    uses: ./.github/workflows/verify.yml
+
+  native:
+    needs: plan
+    if: inputs.reuse_run == ''
+    uses: ./.github/workflows/native.yml
+    with:
+      upload: true
+
+  package:
+    needs: [plan, native]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      ((inputs.reuse_run == '' && needs.native.result == 'success') ||
+       (inputs.reuse_run != '' && needs.native.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm --prefix sdks/typescript ci --ignore-scripts
+      - name: Collect native outputs from this run
+        if: inputs.reuse_run == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-*'
+          path: out/cores
+      - name: Verify native inputs and record their origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ inputs.reuse_run }}
+        run: python scripts/release_ci.py prepare
+      - run: python sdks/package_release.py
+      - run: python sdks/package_release.py --verify-only
+      - name: Record compressed package sizes
+        run: |
+          echo '### Release assets in bytes' >> "$GITHUB_STEP_SUMMARY"
+          wc -c out/packages/* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: |
+            out/cores/
+            out/packages/
+            out/build.json
+          if-no-files-found: error
+          retention-days: 7
+
+  installed:
+    needs: package
+    if: >-
+      !cancelled() && needs.package.result == 'success'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            suffix: .exe
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-22.04
+            rid: linux-x64
+          - os: ubuntu-22.04-arm
+            rid: linux-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm --prefix sdks/typescript ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: out
+      - run: python sdks/package_release.py --verify-only
+      - run: python sdks/verify_install.py --agent out/packages
+      - run: python sdks/stage_npm.py out/packages out/npm-registry --smoke
+      - run: python scripts/check_live.py --offline
+
+  ready:
+    if: always()
+    needs: [plan, checks, native, package, installed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require verification and every installation, including with reused cores
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CHECKS: ${{ needs.checks.result }}
+          NATIVE: ${{ needs.native.result }}
+          PACKAGE: ${{ needs.package.result }}
+          INSTALLED: ${{ needs.installed.result }}
+          REUSE: ${{ inputs.reuse_run }}
+        run: |
+          set -euo pipefail
+          [[ "$PLAN/$CHECKS/$PACKAGE/$INSTALLED" == success/success/success/success ]]
+          if [[ -n "$REUSE" ]]; then
+            [[ "$NATIVE" == skipped ]]
+          else
+            [[ "$NATIVE" == success ]]
+          fi
