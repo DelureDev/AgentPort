@@ -15,6 +15,8 @@ December 22, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/t
 
 ## Release preparation
 
+The initial source checks waited over ten minutes for GitHub to assign either macOS 15 job. The native, installation and public walkthrough matrices now use the macOS 26 ARM64 runner. The native deployment target remains 11.0. All four targets still run the full checks.
+
 The project signature covers the GitHub release assets as described in [SIGNING.md](SIGNING.md). Use the [release runs](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) and the published signed manifest to identify the exact build. Local package rehearsals are separate from the distributed bytes. No OS publisher signature, notarization or registry upload is included.
 
 Two `routing_worker` roles requested `gpt-6.1-sol` at medium effort for encrypted chat snapshots and SDK parity. Both changes were integrated and tested. An independent `routing_reviewer` requested `gpt-6.1-sol` at high effort found that a first request could ignore the smaller catalog window and a crash could hide an unreported attempt. Both were fixed and covered by regression tests. Follow-up review passed. These were accepted role settings, without independent runtime model attestation or fallback.
