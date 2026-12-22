@@ -4,7 +4,7 @@
 `AgentPort.linux-x64` or `AgentPort.linux-arm64` for the deployment target.
 Each package contains one native core. Linux requires glibc >= 2.35.
 
-For AgentPort 0.6.0, use a local build
+For AgentPort 0.7.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -175,7 +175,7 @@ await client.ChatAsync("Continue"); // automatic model and provider effort
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
 
-### Ultra and longer runs in 0.6.0
+### Ultra and longer runs in 0.7.0
 
 Choose an explicit model that lists `ultra` and set `reasoningEffort: "ultra"`.
 The coordinator can delegate independent tasks to two specialists at a time.
@@ -193,3 +193,12 @@ Ultra and extended limits require matching core capabilities. The SDK rejects
 unsupported requests locally. Persistent reasoning is deferred. Checkpoint
 storage remains available with `persist` and a stable `toolIdentity` for
 inline tools. Resume retains the original model and effort.
+
+
+### Token usage and saved chats (0.7.0)
+
+Chat, run and resume accept `maxTokens`, `contextWindowTokens`, `autoCompact`; `GetUsageAsync()`, `SaveChatAsync(chatId)`, `RestoreChatAsync(chatId)`, `DeleteChatAsync(chatId)`, `ListChatsAsync()`. Token budgets cover total input + output per segment (1..1,000,000,000), reset on resume, and block the next request boundary; an in-flight response can exceed the threshold. They do not set provider `max_output_tokens`. Context overrides accept 256..100,000,000 tokens. Automatic compaction is opt-in (default off) and deterministic, without extra inference.
+
+Usage returns the last turn/segment report or null: model/runId, totals, coordinator, optional specialists, segment, maxTokens/remainingTokens, context estimate/window/percent/source, compactions and warning codes. Counts include requests/reportedRequests, input/output/totalTokens and nullable cachedInputTokens (already included in input). Unreported requests are excluded from token figures. Run totals accumulate across resumes; getRun/listRuns expose optional usage, and runs emit `usage.updated`. getUsage additionally includes optional byModel process/session totals. Context percent is approximate; unknown windows produce null.
+
+Saved chat IDs contain 1..64 ASCII letters, digits, underscores or hyphens. Explicit saves are encrypted and private to the account/profile; saving overwrites, restoring replaces active chat, and clear only clears memory. Save/restore/delete return null; list returns `{chatId, updatedAtMs, turns}` entries. Older cores reject token features locally with `unsupported_token_usage` and saved chats with `unsupported_chat_storage`; protocol 1 and existing text returns are unchanged.

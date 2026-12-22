@@ -180,3 +180,22 @@ test('Persistent is deferred and rejected before dispatch', async () => {
     } finally { await client.close(); }
   }
 });
+
+ test('token options and legacy feature guards', async () => {
+  const client = new AgentPort('Test'); const legacy = new AgentPort('Test', {profile: 'legacy'});
+  try {
+    assert.equal(await client.getUsage(), null);
+    for (const method of ['saveChat', 'restoreChat', 'deleteChat']) assert.equal(await client[method]('saved'), null);
+    assert.deepEqual(await client.listChats(), [{chatId: 'saved', updatedAtMs: 123, turns: 2}]);
+    for (const method of ['chat', 'run']) {
+      const p = JSON.parse(await client[method]('effort-echo', {maxTokens: 1000000000, contextWindowTokens: 256, autoCompact: false}));
+      assert.equal(p.maxTokens, 1000000000); assert.equal(p.autoCompact, false);
+      for (const options of [{maxTokens: 0}, {maxTokens: 1000000001}, {maxTokens: true}, {contextWindowTokens: 255}, {contextWindowTokens: 100000001}, {autoCompact: 1}]) await assert.rejects(client[method]('effort-echo', options), {code: 'invalid_params'});
+      await assert.rejects(legacy[method]('x', {autoCompact: false}), {code: 'unsupported_token_usage'});
+    }
+    await assert.rejects(legacy.resume('r1', {maxTokens: 1}), {code: 'unsupported_token_usage'});
+    await assert.rejects(legacy.getUsage(), {code: 'unsupported_token_usage'});
+    for (const method of ['saveChat', 'restoreChat', 'deleteChat']) { await assert.rejects(client[method]('bad/id'), {code: 'invalid_params'}); await assert.rejects(client[method]('saved\n'), {code: 'invalid_params'}); await assert.rejects(legacy[method]('valid-id'), {code: 'unsupported_chat_storage'}); }
+    await assert.rejects(legacy.listChats(), {code: 'unsupported_chat_storage'});
+  } finally { await client.close(); await legacy.close(); }
+});
