@@ -13,6 +13,7 @@ use std::{
 };
 use tokio::time::Instant;
 
+mod chats;
 mod registry;
 mod runs;
 fn fingerprint(v: &Value) -> String {

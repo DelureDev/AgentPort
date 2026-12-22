@@ -130,6 +130,15 @@ fn storage() -> Error {
     Error::new("run_storage")
 }
 impl RunFiles {
+    // Independent namespace and authenticated context; never visible as runs.
+    pub(crate) fn chats(&self) -> Self {
+        Self {
+            key: self.key,
+            root: self.root.join("chats-v1"),
+            binding: format!("AgentPort chats v1:{}", self.binding),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn fixture(root: PathBuf) -> Self {
         Self {
@@ -404,5 +413,41 @@ mod journal_tests {
         }
         fs::copy(a.path(&id).unwrap(), a.path(&other).unwrap()).unwrap();
         assert!(a.read(&other).is_err());
+    }
+}
+
+#[cfg(test)]
+mod chat_storage_tests {
+    use super::*;
+    #[test]
+    fn chat_namespace_reopens_and_authenticates_context() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let other_id = uuid::Uuid::new_v4().to_string();
+        {
+            let vault = Vault::synthetic(dir.path());
+            let runs = vault.run_files("host", "alice").unwrap();
+            let chats = runs.chats();
+            chats.save(&id, b"private chat text").unwrap();
+            let bytes = fs::read(chats.path(&id).unwrap()).unwrap();
+            assert!(!String::from_utf8_lossy(&bytes).contains("private chat text"));
+            assert!(runs.ids().unwrap().is_empty());
+            fs::create_dir_all(&runs.root).unwrap();
+            fs::write(runs.path(&id).unwrap(), &bytes).unwrap();
+            assert!(runs.read(&id).is_err());
+            fs::write(chats.path(&other_id).unwrap(), &bytes).unwrap();
+            assert!(chats.read(&other_id).is_err());
+            let other = vault.run_files("host", "bob").unwrap().chats();
+            fs::create_dir_all(&other.root).unwrap();
+            fs::write(other.path(&id).unwrap(), &bytes).unwrap();
+            assert!(other.read(&id).is_err());
+        }
+        let vault = Vault::synthetic(dir.path());
+        let chats = vault.run_files("host", "alice").unwrap().chats();
+        assert_eq!(chats.read(&id).unwrap(), b"private chat text");
+        let mut bytes = fs::read(chats.path(&id).unwrap()).unwrap();
+        bytes[15] ^= 1;
+        fs::write(chats.path(&id).unwrap(), bytes).unwrap();
+        assert!(chats.read(&id).is_err());
     }
 }
