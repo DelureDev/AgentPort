@@ -30,6 +30,8 @@ pub struct Engine {
     pub selected_keys: Value,
     memory_runs: BTreeMap<String, runs::Run>,
     owner: Option<String>,
+    last_usage: Value,
+    model_usage: BTreeMap<String, runs::Counts>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -44,6 +46,9 @@ struct Turn {
     max_tool_rounds: Option<u32>,
     max_tool_calls: Option<usize>,
     max_tool_result_bytes: Option<usize>,
+    max_tokens: Option<u64>,
+    context_window_tokens: Option<u64>,
+    auto_compact: Option<bool>,
     max_context_bytes: Option<usize>,
     persist: Option<bool>,
     compact: Option<bool>,
@@ -284,6 +289,8 @@ impl Engine {
         if self.owner != owner {
             self.clear();
             self.memory_runs.clear();
+            self.model_usage.clear();
+            self.last_usage = Value::Null;
             self.owner = owner;
         }
     }
@@ -320,6 +327,8 @@ impl Engine {
         peer: &Peer<'_>,
         notes: Option<String>,
     ) -> Result<Value> {
+        self.last_usage = Value::Null;
+        runs::validate_usage_options(&params)?;
         if self.paused {
             return Err(Error::new("limit"));
         }

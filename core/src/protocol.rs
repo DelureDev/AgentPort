@@ -189,7 +189,7 @@ async fn dispatch(
             events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
     let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
@@ -218,6 +218,10 @@ async fn dispatch(
             }
             live.auth.memory(method, params)
         }
+        "saveChat" | "listChats" | "restoreChat" | "deleteChat" => {
+            engine.manage_chat(method, params)
+        }
+        "getUsage" => engine.get_usage(params),
         "resumeRun" => engine.resume_run(params, live, peer).await,
         "getRun" | "listRuns" | "resolveRun" | "deleteRun" | "cancelRun" | "pauseRun" => {
             engine.manage(method, params)

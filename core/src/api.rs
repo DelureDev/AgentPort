@@ -238,6 +238,12 @@ fn visible(value: &Value) -> Result<Value> {
                 {
                     model["defaultReasoningEffort"] = json!(default);
                 }
+                if let Some(window) = entry["context_window"]
+                    .as_u64()
+                    .filter(|n| (256..=100_000_000).contains(n))
+                {
+                    model["contextWindowTokens"] = json!(window);
+                }
                 items.push(model);
             }
         }
@@ -336,6 +342,18 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_exposes_only_valid_window_sizes() {
+        for (value, expected) in [
+            (json!(128000), json!(128000)),
+            (json!(-1), Value::Null),
+            (json!(1), Value::Null),
+            (json!("128000"), Value::Null),
+        ] {
+            let models=visible(&json!({"models":[{"visibility":"list","slug":"demo","display_name":"Demo","context_window":value}]})).unwrap();
+            assert_eq!(models[0]["contextWindowTokens"], expected);
+        }
+    }
     #[test]
     fn ordered_catalog() {
         let catalog = json!({"models":[{"visibility":"hide","slug":"b","display_name":"B"},{"visibility":"list","slug":"c","display_name":"C","extra":1},{"visibility":"list","slug":"a","display_name":"A"}]});

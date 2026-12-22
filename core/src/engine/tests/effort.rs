@@ -278,3 +278,22 @@ async fn cancellation_and_provider_refusal_never_retry() {
         assert_eq!(a.model.sent.len(), usize::from(!cancel));
     }
 }
+
+#[tokio::test]
+async fn context_catalog_is_effective_even_with_a_larger_override() {
+    let mut account = Account::new(&[]);
+    account.catalog[0]["contextWindowTokens"] = json!(256);
+    let mut e = Engine::default();
+    let p = peer(&|_| Ok(()));
+    for override_window in [None, Some(10000)] {
+        let mut q = json!({"model":"fixture","text":"z".repeat(900)});
+        if let Some(window) = override_window {
+            q["contextWindowTokens"] = json!(window);
+        }
+        let err = e.turn(true, q, &mut account, &p).await.unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "context_limit");
+        assert_eq!(e.last_usage["context"]["windowTokens"], 256);
+        assert_eq!(e.last_usage["context"]["source"], "catalog");
+    }
+    assert!(account.model.sent.is_empty());
+}

@@ -14,6 +14,8 @@ const fn default_stagnation() -> u32 {
     3
 }
 mod modes;
+mod usage;
+pub(super) use usage::{Counts, validate_usage_options};
 fn invalid() -> Error {
     Error::new("invalid_params")
 }
@@ -36,6 +38,12 @@ pub(super) struct Limits {
     model_millis: Option<u64>,
     #[serde(default = "default_stagnation")]
     stagnant: u32,
+    #[serde(default)]
+    max_tokens: Option<u64>,
+    #[serde(default)]
+    window: Option<u64>,
+    #[serde(default)]
+    auto_compact: bool,
     compact: bool,
 }
 impl Limits {
@@ -60,6 +68,9 @@ impl Limits {
             millis: o.timeout_ms.unwrap_or(120000),
             model_millis: o.model_timeout_ms,
             stagnant: o.max_stagnant_rounds.unwrap_or_else(default_stagnation),
+            max_tokens: o.max_tokens,
+            window: o.context_window_tokens,
+            auto_compact: o.auto_compact.unwrap_or(false),
             compact: o.compact.unwrap_or(false),
         }
         .validated()
@@ -73,6 +84,12 @@ impl Limits {
             || self
                 .model_millis
                 .is_some_and(|v| !(1..=MAX_MS).contains(&v))
+            || self
+                .max_tokens
+                .is_some_and(|n| !(1..=1_000_000_000).contains(&n))
+            || self
+                .window
+                .is_some_and(|n| !(256..=100_000_000).contains(&n))
             || self.stagnant > 512
         {
             return Err(invalid());
@@ -93,6 +110,9 @@ struct Resume {
     max_stagnant_rounds: Option<u32>,
     max_tool_rounds: Option<u32>,
     max_tool_calls: Option<usize>,
+    max_tokens: Option<u64>,
+    context_window_tokens: Option<u64>,
+    auto_compact: Option<bool>,
     max_context_bytes: Option<usize>,
     max_tool_result_bytes: Option<usize>,
     compact: Option<bool>,
@@ -129,6 +149,8 @@ pub(super) struct Entry {
     resolved: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     delegate: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    independent: bool,
 }
 impl Entry {
     pub fn new(c: &Call, name: String, hints: Value, key: Option<String>, ask: bool) -> Self {
@@ -147,6 +169,7 @@ impl Entry {
             error: None,
             resolved: false,
             delegate: false,
+            independent: false,
         }
     }
     fn fields(&self) -> Value {
@@ -185,7 +208,7 @@ impl Selection {
         provider: &mut impl Provider,
         peer: &Peer<'_>,
         end: Instant,
-    ) -> Result<()> {
+    ) -> Result<Option<u64>> {
         boundary(peer, end)?;
         let catalog = provider.catalog(peer, end).await.map_err(|e| {
             if e.code == "no_models" && self.model.is_some() {
@@ -223,7 +246,14 @@ impl Selection {
             inspect(slug)?;
             self.model = Some(slug.to_owned());
         }
-        Ok(())
+        Ok(catalog
+            .as_array()
+            .and_then(|list| {
+                list.iter()
+                    .find(|m| m["slug"].as_str() == self.model.as_deref())
+            })
+            .and_then(|m| m["contextWindowTokens"].as_u64())
+            .filter(|n| (256..=100_000_000).contains(n)))
     }
     fn annotate(&self, mut fields: Value) -> Value {
         fields["model"] = json!(self.model);
@@ -247,6 +277,8 @@ pub(super) struct Run {
     selection: Selection,
     #[serde(default)]
     progress: modes::RunProgress,
+    #[serde(default)]
+    usage: usage::Usage,
     #[serde(skip)]
     notes: Option<String>,
     keys: Value,
@@ -285,6 +317,7 @@ impl Run {
             instructions,
             selection,
             progress: Default::default(),
+            usage: Default::default(),
             notes_hash: fingerprint(&json!(notes)),
             notes,
             keys,
@@ -328,7 +361,9 @@ impl Run {
         match self.reason.as_deref() {
             Some("no_progress") => "review_progress",
             Some("limit") => "resume_after_limit",
-            Some("round_limit" | "call_limit") => "renew_budget",
+            Some("round_limit" | "call_limit" | "token_limit" | "usage_unavailable") => {
+                "renew_budget"
+            }
             Some("context_limit" | "result_limit") => "increase_budget_or_compact",
             Some("unauthorized" | "reauth_required") => "reauthenticate",
             Some("connection_lost" | "tool_unavailable") => "reconnect",
@@ -341,6 +376,7 @@ impl Run {
     fn view(&self, full: bool) -> Value {
         let l = self.limits;
         let mut v = self.selection.annotate(self.details());
+        v["usage"] = self.report(full);
         v["status"] = json!(self.status);
         v["round"] = json!(self.round);
         v["persist"] = json!(self.persist);
@@ -358,6 +394,7 @@ impl Run {
             for call in v["calls"].as_array_mut().unwrap() {
                 let obj = call.as_object_mut().unwrap();
                 obj.remove("inputIndex");
+                obj.remove("independent");
                 // Only an explicit recovery inspection needs the operation key.
                 if obj["state"] != "unknown" {
                     obj.remove("operationKey");
@@ -424,6 +461,8 @@ impl Run {
                     | "timeout"
                     | "model_timeout"
                     | "no_progress"
+                    | "token_limit"
+                    | "usage_unavailable"
                     | "round_limit"
                     | "call_limit"
                     | "result_limit"
@@ -457,13 +496,14 @@ impl Run {
             .push(json!({"type":"function_call_output","call_id":entry.call_id,"output":encoded}));
         Ok(())
     }
-    // Preserve the authoritative transcript. Only duplicate bytes in the model
-    // projection can be replaced, and only by a reference to a retained result.
+    // Only deduplicate current task results. Older Ultra chat turns are not
+    // charged to this result budget and can be dropped as complete pairs.
     fn request(&mut self, tools: &Value) -> Result<Value> {
         let mut input = self.input.clone();
         let mut size = self.result_bytes;
-        if self.limits.compact {
-            let mut first = BTreeMap::new();
+        let mut referenced = HashSet::new();
+        if !self.chat && (self.limits.compact || self.limits.auto_compact) {
+            let mut first: BTreeMap<String, Value> = BTreeMap::new();
             for item in &mut input {
                 if item["type"] != "function_call_output" {
                     continue;
@@ -474,6 +514,7 @@ impl Run {
                 if let Some(id) = first.get(output) {
                     let link = json!({"sameResultAsCallId":id}).to_string();
                     if link.len() < output.len() {
+                        referenced.insert(id.as_str().ok_or_else(invalid)?.to_string());
                         size -= output.len() - link.len();
                         item["output"] = json!(link)
                     }
@@ -490,10 +531,7 @@ impl Run {
         }
         let mut body = json!({"model":self.selection.model,"instructions":self.instructions,"input":input,"stream":true,"store":false,"include":["reasoning.encrypted_content"]});
         self.configure_request(&mut body, tools);
-        self.context_bytes = body.to_string().len();
-        if self.context_bytes > self.limits.context {
-            return Err(Error::new("context_limit"));
-        }
+        self.project(&mut body, &referenced)?;
         Ok(body)
     }
 }
@@ -502,7 +540,13 @@ fn failure(mut err: Error, r: &Run) -> Error {
     err.details = Some(Box::new(r.details()));
     if matches!(
         err.code,
-        "round_limit" | "call_limit" | "result_limit" | "context_limit" | "no_progress"
+        "token_limit"
+            | "usage_unavailable"
+            | "round_limit"
+            | "call_limit"
+            | "result_limit"
+            | "context_limit"
+            | "no_progress"
     ) {
         err.code = "budget"
     }
@@ -669,6 +713,8 @@ impl Engine {
         provider: &mut impl Provider,
         peer: &Peer<'_>,
     ) -> Result<Value> {
+        self.last_usage = Value::Null;
+        validate_usage_options(&params)?;
         let p: Resume = serde_json::from_value(params).map_err(|_| invalid())?;
         let mut r = self.load(&p.run_id)?;
         if r.expired() {
@@ -697,6 +743,9 @@ impl Engine {
             millis: p.timeout_ms.unwrap_or(l.millis),
             model_millis: p.model_timeout_ms.or(l.model_millis),
             stagnant: p.max_stagnant_rounds.unwrap_or(l.stagnant),
+            max_tokens: p.max_tokens.or(l.max_tokens),
+            window: p.context_window_tokens.or(l.window),
+            auto_compact: p.auto_compact.unwrap_or(l.auto_compact),
             compact: p.compact.unwrap_or(l.compact),
         }
         .validated()?;
@@ -770,13 +819,15 @@ impl Engine {
                 return Err(resume_error("memory_changed", &r));
             }
             // Reject a lost grant before changing the checkpoint or dispatching a pending tool.
-            r.selection
+            let window = r
+                .selection
                 .validate(provider, peer, end)
                 .await
                 .map_err(|e| resume_error(e.code, &r))?;
             within(peer, end, self.registry.recheck())
                 .await
                 .map_err(|e| resume_error(e.code, &r))?;
+            r.usage.reset(window);
             r.progress.reset_segment();
             r.used_calls = 0;
             r.used_rounds = 0;
@@ -804,10 +855,13 @@ impl Engine {
             let mut first_body = None;
             if mode != Mode::Resume {
                 boundary(peer, end)?;
-                if r.selection.model.is_some() {
+                if r.selection.model.is_some() && !r.limits.auto_compact {
                     first_body = Some(r.request(&defs)?);
                 }
-                r.selection.validate(provider, peer, end).await?;
+                r.usage.catalog = r.selection.validate(provider, peer, end).await?;
+                if r.usage.catalog.is_some() {
+                    first_body = None;
+                }
             }
             let mut seen: HashSet<_> = r.calls.iter().map(|c| c.call_id.clone()).collect();
             loop {
@@ -823,17 +877,21 @@ impl Engine {
                     Some(body) => body,
                     None => r.request(&defs)?,
                 };
+                r.admit_coordinator()?;
+                r.start_model(None);
                 r.round += 1;
                 if mode != Mode::Chat {
                     self.checkpoint(&mut r, peer)?
                 }
                 peer.event("round.started", json!({}))?;
-                peer.event("model.started", r.selection.annotate(json!({})))?;
+                let mut event = r.selection.annotate(json!({}));
+                event["context"] = r.report(false)["context"].clone();
+                peer.event("model.started", event)?;
                 let deadline = r.model_end(end);
-                let output = provider
-                    .respond(body, peer, deadline)
-                    .await
-                    .map_err(|e| modes::model_error(e, deadline, end))?;
+                let response = provider.respond(body, peer, deadline).await;
+                r.record_model(None, &response);
+                r.emit_usage(peer)?;
+                let output = response.map_err(|e| modes::model_error(e, deadline, end))?;
                 peer.check()?;
                 let calls = batch(&output.items, &schemas, &mut seen)?;
                 let text = answer(&output.items);
@@ -843,6 +901,7 @@ impl Engine {
                         return Err(Error::new("incomplete"));
                     }
                     if mode == Mode::Chat {
+                        r.input.drain(..r.usage.trimmed);
                         r.input.extend(output.items.into_iter().filter(replayable));
                         if !r.input.last().is_some_and(|v| v["role"] == "assistant") {
                             r.input.push(json!({"role":"assistant","content":reply}))
@@ -864,6 +923,7 @@ impl Engine {
                     if item["type"] == "function_call" {
                         let call = &calls[entries.len()];
                         let mut entry = r.describe(&self.registry, call)?;
+                        entry.independent = self.registry.independent(&entry);
                         entry.input_index = r.input.len() + items.len();
                         entry.round = r.round;
                         // Never accept another use of a bound operation key, even
@@ -896,6 +956,7 @@ impl Engine {
             }
         }
         .await;
+        self.collect_usage(&r);
         if mode == Mode::Chat {
             return result.map(Value::String).map_err(|e| {
                 if e.code == "context_limit" {
@@ -909,7 +970,11 @@ impl Engine {
             Ok(reply) => {
                 r.status = "completed".into();
                 r.answer = Some(reply.clone());
-                ("run.completed", json!({}), Ok(json!(reply)))
+                (
+                    "run.completed",
+                    json!({"usage":r.report(false)}),
+                    Ok(json!(reply)),
+                )
             }
             Err(mut e) => {
                 if peer.progress.borrow().disconnected {
@@ -923,6 +988,7 @@ impl Engine {
                 };
                 let err = failure(e, &r);
                 let mut info = r.details();
+                info["usage"] = r.report(false);
                 info["code"] = json!(err.code);
                 (kind, json!({"error":info}), Err(err))
             }
@@ -982,6 +1048,7 @@ impl Engine {
         let mut queue = pending.as_slice();
         while let Some((i, first)) = queue.first() {
             boundary(peer, end)?;
+            r.admit(0)?;
             if r.result_bytes > r.limits.results {
                 r.request(&json!([{"tools":[]}]))?;
             }

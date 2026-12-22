@@ -25,7 +25,7 @@ if (args.Contains("--fake"))
             case "getUsage": case "saveChat": case "restoreChat": case "deleteChat": result = null; break;
             case "listChats": result = new JsonArray(new JsonObject { ["chatId"] = "saved", ["updatedAtMs"] = 123, ["turns"] = 2 }); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.6.0", ["capabilities"] = new JsonObject { ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.7.0", ["capabilities"] = new JsonObject { ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":

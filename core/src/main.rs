@@ -17,6 +17,7 @@ type Result<T> = std::result::Result<T, Error>;
 struct Error {
     code: &'static str,
     status: Option<u16>,
+    usage: Option<stream::Tokens>,
     details: Option<Box<Value>>,
 }
 impl Error {
@@ -24,6 +25,7 @@ impl Error {
         Self {
             code,
             status: None,
+            usage: None,
             details: None,
         }
     }
@@ -31,6 +33,7 @@ impl Error {
         Self {
             code,
             status: Some(status),
+            usage: None,
             details: None,
         }
     }

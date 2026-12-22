@@ -1,10 +1,33 @@
-# AgentPort 0.6.0 verification
+# AgentPort 0.7.0 verification
+
+December 22, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/tag/v0.7.0) · [Usage and storage](USAGE.md) · [Signature instructions](SIGNING.md)
+
+## Local results
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Windows development build | Passed | Rust full 83, base 71, MCP-only 82 and memory-only 72 unit tests, three protocol tests per build, native stdio and a separate native credential reopen. Formatting and Clippy on base and full builds passed with warnings denied. |
+| SDKs | Passed | Python 23, TypeScript 18, .NET harness, tooling 73, agent CLI 10 and nine helper tests. Windows package installation exercised all three languages, saved-chat capability checks, token options, offline MCP and 13 examples. |
+| Synthetic provider and restart | Passed | Cached input, absent and inconsistent usage, total and segment accounting, joint Ultra admission, warning thresholds, effective catalog window, encrypted snapshots, interrupted calls and recovery. No provider credentials or real inference were needed. |
+| Reference | Passed | 73 tests, package checks, Electron and simulated browser. The first local Electron run lacked its separate dependencies. Installing its locked dependencies and rerunning passed. |
+| Audits | Passed with warnings | npm audits found no vulnerabilities. Cargo Audit reported three unmaintained versions of `zbus_names`, `zvariant` and `zvariant_derive`. Those versions were absent from normal runtime dependency trees on all four targets. Actionlint passed. |
+| Account | Not run | The default release does not request login or paid inference. Provider usage and catalog metadata are optional. No claim of live usage coverage. |
+
+## Release preparation
+
+The project signature covers the GitHub release assets as described in [SIGNING.md](SIGNING.md). Use the [release runs](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) and the published signed manifest to identify the exact build. Local package rehearsals are separate from the distributed bytes. No OS publisher signature, notarization or registry upload is included.
+
+Two `routing_worker` roles requested `gpt-6.1-sol` at medium effort for encrypted chat snapshots and SDK parity. Both changes were integrated and tested. An independent `routing_reviewer` requested `gpt-6.1-sol` at high effort found that a first request could ignore the smaller catalog window and a crash could hide an unreported attempt. Both were fixed and covered by regression tests. Follow-up review passed. These were accepted role settings, without independent runtime model attestation or fallback.
+
+The [release badge](assets/badges.svg) uses the existing IBM Plex Mono outlines, colors and size for 0.7.0. Rendered and reviewed at 487 × 31 for both READMEs. SHA-256 `b5f8bc4875ac359a3210bcf5eeb832dad10eabc10c17cf65f76925b6200c8901`. No Figma mapping.
+
+## Historical 0.6.0 results
 
 December 22, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0) · [Signature instructions](SIGNING.md) · [Ultra](PROTOCOL.md#ultra) · [Run budgets](AGENT-RUNS.md#longer-tasks)
 
 The [package source](https://github.com/DelureDev/AgentPort/commit/7aeaba029a0b74651e2680144929f97f24d19db8) is `7aeaba029a0b74651e2680144929f97f24d19db8`. The tag also includes installation pins, walkthrough updates and this report. The runtime, SDKs, native and packaging workflows and license match the package source. The signed manifest SHA-256 is `2f190c4c3f816e6c0bafb8439b1954fca87ae908b920967a73567bd089b25505`. The SHA-256 of `SHA256SUMS` is `a88152325caf684320bfece65663c07942e446fc57991a74b2ac3a3607143316`.
 
-## Results
+### Results
 
 | Check | Status | Evidence |
 | --- | --- | --- |
@@ -25,7 +48,7 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/7aeaba029a0b7
 | Public source ZIP | Passed | The tagged ZIP matched the public checkout for installation pins, helper, verifier, key and examples. All three SDKs installed on Windows x64. Python, JavaScript, TypeScript and C# declined redirected consent. All 12 example tests and the offline checks passed. |
 | Other checks | Not run | Other accounts, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. |
 
-## Build sizes
+### Build sizes
 
 Decimal MB. The base variant excludes MCP and memory.
 
@@ -36,7 +59,7 @@ Decimal MB. The base variant excludes MCP and memory.
 | linux-x64 | 8.90 | 9.09 | 3.72 | 3.82 | 3.73 |
 | linux-arm64 | 8.13 | 8.30 | 3.45 | 3.60 | 3.46 |
 
-## Release handoff
+### Release handoff
 
 The [tag commit verification](https://github.com/DelureDev/AgentPort/actions/runs/50929527348) passed. The [public installation workflow](https://github.com/DelureDev/AgentPort/actions/runs/50929837035) records the per-platform results using v0.6.0 and its public download URLs. The independent reviewer also verified the signed download pins, public instructions and unchanged package inputs.
 

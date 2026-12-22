@@ -1,10 +1,40 @@
 use crate::{Error, LIMIT, Result, api::refusal};
 use serde_json::Value;
 
+/// Provider counts are optional. Never infer actual charges from bytes or text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
+    pub cached: Option<u64>,
+}
+impl Tokens {
+    fn parse(usage: &Value) -> Option<Self> {
+        let input = usage["input_tokens"].as_u64()?;
+        let output = usage["output_tokens"].as_u64()?;
+        if input.checked_add(output)? > u32::MAX as u64
+            || usage
+                .get("total_tokens")
+                .is_some_and(|n| !n.is_null() && n.as_u64() != Some(input + output))
+        {
+            return None;
+        }
+        let cached = usage["input_tokens_details"]["cached_tokens"]
+            .as_u64()
+            .filter(|n| *n <= input);
+        Some(Self {
+            input,
+            output,
+            cached,
+        })
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct Output {
     pub text: String,
     pub items: Vec<Value>,
+    pub usage: Option<Tokens>,
 }
 
 #[derive(Default)]
@@ -72,8 +102,15 @@ impl Parser {
                 self.text.push_str(delta);
                 emit(delta)?;
             }
-            "response.cancelled" | "response.incomplete" => return Err(Error::new("incomplete")),
-            "error" | "response.failed" => return Err(refusal(200, r.get("error").unwrap_or(&v))),
+            "response.cancelled" | "response.incomplete" | "error" | "response.failed" => {
+                let mut err = if matches!(v["type"].as_str(), Some("error" | "response.failed")) {
+                    refusal(200, r.get("error").unwrap_or(&v))
+                } else {
+                    Error::new("incomplete")
+                };
+                err.usage = Tokens::parse(&r["usage"]);
+                return Err(err);
+            }
             "response.completed" => {
                 if !r.is_object() || r.get("status").is_some_and(|s| s != "completed") {
                     return Err(Error::new("incomplete"));
@@ -91,6 +128,7 @@ impl Parser {
                 return Ok(Some(Output {
                     text: std::mem::take(&mut self.text),
                     items,
+                    usage: Tokens::parse(&r["usage"]),
                 }));
             }
             _ => {} // Only the terminal response can authorize a registered tool.

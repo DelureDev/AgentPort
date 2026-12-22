@@ -34,7 +34,13 @@ impl Provider for Modes {
                 if i == 1 && self.fail_child {
                     Err(Error::new("temporary"))
                 } else {
-                    Ok(reply("private specialist text"))
+                    let mut out = reply("private specialist text");
+                    out.usage = Some(crate::stream::Tokens {
+                        input: 40,
+                        output: 12,
+                        cached: Some(8),
+                    });
+                    Ok(out)
                 }
             })
             .collect())
@@ -87,6 +93,12 @@ async fn ultra_scopes_and_joins_specialists_without_streaming_their_text() {
                 .unwrap(),
             "final"
         );
+        let usage = engine.get_usage(json!({})).unwrap();
+        assert_eq!(usage["totals"]["totalTokens"], 104);
+        assert_eq!(usage["totals"]["requests"], 4);
+        assert_eq!(usage["specialists"][0]["callId"], "a");
+        assert_eq!(usage["specialists"][1]["totalTokens"], 52);
+        assert_eq!(usage["coordinator"]["requests"], 2);
         assert_eq!(f.requests.len(), 2);
         for b in &f.requests {
             assert_eq!(b["reasoning"], json!({"effort":"max"}));
@@ -245,4 +257,79 @@ async fn unavailable_modes_and_ultra_name_collisions_fail_before_generation() {
     }
     assert!(f.requests.is_empty());
     assert!(f.children.is_empty());
+}
+
+#[tokio::test]
+async fn crash_during_dispatch_preserves_missing_counts_for_both_roles() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Engine {
+        files: Some(crate::auth::RunFiles::fixture(dir.path().to_owned())),
+        ..Default::default()
+    };
+    let seen = Cell::new(0);
+    let send = |v: Value| {
+        if let Some(kind @ ("model.started" | "agent.started")) = v["params"]["type"].as_str() {
+            let mut reopened = open();
+            let saved = reopened
+                .manage("getRun", json!({"runId":v["params"]["runId"]}))
+                .unwrap();
+            assert_eq!(saved["reason"], "connection_lost");
+            let meter = &saved["usage"];
+            assert!(
+                meter["warnings"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("usage_unavailable"))
+            );
+            let count = seen.get();
+            if count == 0 {
+                assert_eq!(kind, "model.started");
+                assert_eq!(meter["coordinator"]["requests"], 1);
+                assert_eq!(meter["coordinator"]["reportedRequests"], 0);
+            } else if kind == "agent.started" {
+                assert_eq!(meter["specialists"].as_array().unwrap().len(), 2);
+                assert_eq!(meter["totals"]["requests"], 3);
+                assert_eq!(meter["totals"]["reportedRequests"], 1);
+            }
+            seen.set(count + 1);
+        }
+        Ok(())
+    };
+    let mut p = peer(&send);
+    p.events = true;
+    let mut f = Modes::default();
+    let mut first = turn(vec![delegate("a"), delegate("b")]);
+    first.usage = Some(crate::stream::Tokens {
+        input: 100,
+        output: 50,
+        cached: None,
+    });
+    f.out.extend([first, reply("final")]);
+    let mut q = request("ultra");
+    q["persist"] = json!(true);
+    let mut engine = open();
+    engine.turn(true, q, &mut f, &p).await.unwrap();
+    assert_eq!(seen.get(), 4);
+    assert_eq!(engine.last_usage["totals"]["requests"], 4);
+    assert_eq!(engine.last_usage["totals"]["reportedRequests"], 3);
+}
+
+#[tokio::test]
+async fn specialist_pair_must_fit_together_before_either_is_sent() {
+    let mut f = Modes::default();
+    let mut first = turn(vec![delegate("a"), delegate("b")]);
+    first.usage = Some(crate::stream::Tokens {
+        input: 890,
+        output: 10,
+        cached: None,
+    });
+    f.out.push_back(first);
+    let mut q = request("ultra");
+    q["maxTokens"] = json!(1050);
+    let p = peer(&|_| Ok(()));
+    let mut engine = Engine::default();
+    let err = engine.turn(true, q, &mut f, &p).await.unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], "token_limit");
+    assert!(f.children.is_empty());
+    assert_eq!(engine.last_usage["segment"]["requests"], 1);
 }
