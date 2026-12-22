@@ -17,7 +17,7 @@ base64 = "0.22"
 dirs = "6"
 fs2 = "0.4"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
-jsonschema = { version = "0.33", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 rand = "0.8"
 regex = "1"
