@@ -11,6 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="FirstChat.cs" />
-    <PackageReference Include="AgentPort.$(NETCoreSdkRuntimeIdentifier)" Version="[0.6.0]" />
+    <PackageReference Include="AgentPort.$(NETCoreSdkRuntimeIdentifier)" Version="[0.7.0]" />
   </ItemGroup>
 </Project>
