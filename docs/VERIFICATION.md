@@ -21,6 +21,8 @@ The [package source](https://github.com/DelureDev/AgentPort/commit/7aeaba029a0b7
 | Integrity | Passed | Node and OpenSSL verified the project signature. The signed manifest covers all twelve original CI archives, checksums, notices and four native digests. Each platform's three packages contained its exact Native output. |
 | Independent packaging | Passed for runtime comparison | Packaging the trusted cores again on Windows reproduced the wheel and npm contents. NuGet XML matched after normalizing line endings and generated identifiers. DLL bytes differed, including the embedded debug paths. All four native digests and the signatures and IL bodies of 105 .NET methods matched. The signed files are the original CI outputs. |
 | Dependencies and source | Passed with warnings | No npm audit vulnerabilities or open Dependabot alerts. Cargo Audit found no vulnerabilities. Three unmaintained packages, `zbus_names`, `zvariant` and `zvariant_derive`, were absent from the normal runtime dependency trees on all four targets. Gitleaks scanned a fresh clone, release logs and artifacts. |
+| [Published downloads](https://github.com/DelureDev/AgentPort/releases/tag/v0.6.0) | Passed | GitHub published an immutable release at [36e50c4](https://github.com/DelureDev/AgentPort/commit/36e50c4b12814de5fb5f41d6f78b8ff9479a4a40). All 16 files matched the approved names, sizes and SHA-256 digests in the draft and over anonymous public downloads. Both clean checkouts passed both signature verifiers, Windows installed SDK checks, example and offline MCP checks and nine release-helper tests. |
+| Public source ZIP | Passed | The tagged ZIP matched the public checkout for installation pins, helper, verifier, key and examples. All three SDKs installed on Windows x64. Python, JavaScript, TypeScript and C# declined redirected consent. All 12 example tests and the offline checks passed. |
 | Other checks | Not run | Live 1C data, other accounts, every catalog combination, operating system publisher signatures, Apple notarization and registry publication. |
 
 ## Build sizes
@@ -35,6 +37,8 @@ Decimal MB. The base variant excludes MCP and memory.
 | linux-arm64 | 8.13 | 8.30 | 3.45 | 3.60 | 3.46 |
 
 ## Release handoff
+
+The [tag commit verification](https://github.com/DelureDev/AgentPort/actions/runs/50929527348) passed. The [public installation workflow](https://github.com/DelureDev/AgentPort/actions/runs/50929837035) records the per-platform results using v0.6.0 and its public download URLs. The independent reviewer also verified the signed download pins, public instructions and unchanged package inputs.
 
 The [implementation PR](https://github.com/DelureDev/AgentPort/pull/17) passed all 13 checks. The [push build](https://github.com/DelureDev/AgentPort/actions/runs/50927197547) and manual Native run used the same merge commit. The temporary public artifact approval was removed after Packages accepted the Native input. Use a fresh download directory for 0.6.0.
 
