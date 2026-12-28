@@ -8,7 +8,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.7.0","capabilities":{"agentRuns":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.8.0","capabilities":{"agentRuns":true,"agentTeams":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
 ```
 
 ## SDK map
@@ -85,6 +85,18 @@ Explicit Ultra uses `max` on the selected model and makes `local.agentport_deleg
 The model decides whether to delegate. Each specialist costs one additional generation request and one call from the same budget. At most two specialists run concurrently. Their results go back to the coordinator. The core streams coordinator text only. In addition to tool events, watch for `agent.started`, `agent.completed` and `agent.failed`. Explicit resume can retry a missing specialist answer and charge again. It cannot replay an unresolved host action.
 
 The core checks the current profile catalog before inference and again on resume. It returns stable errors in `error.data.code` and never retries a refused generation at a different effort. A failure to fetch the catalog is reported as a provider or connection error. `model.started`, `getRun` and `listRuns` include `reasoningEffort` only for explicit choices. They expose no private reasoning. An older checkpoint has no selected effort. If access changes while paused, restore access before resuming or start a new task. Resume rejects overrides of both fields and cannot execute pending tools after a failed access check.
+
+## Agent teams
+
+Protocol 1 adds `capabilities.agentTeams` in 0.8.0. When a host requests `team` without this capability, the SDK rejects the request locally with `unsupported_agent_teams`. The [schema, examples and validation rules](TEAMS.md) apply to all SDKs. Send the object on `run` only. Explicit null, unknown fields, a team on `chat` or `resumeRun`, and an Ultra coordinator with a team are invalid.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"run","params":{"text":"Compare both plans","team":{"stages":[[{"name":"cost","instructions":"Compare costs."},{"name":"risk","instructions":"List risks."}],[{"name":"review","instructions":"Check both analyses."}]]}}}
+```
+
+The core validates all pending model selections against one profile catalog before any member runs. A stage admits its outstanding requests together. Stage numbers start at 1. Before coordinator round 1, each attempt emits `agent.started` and an `agent.completed` or `agent.failed` outcome when observed. These events carry `name`, `stage`, `callId`, `state`, `model`, an optional `reasoningEffort` and an optional safe error. IDs are stable within the run across retries. The core reserves these IDs against coordinator tool collisions. Member text never appears in a delta or event field. The coordinator can quote it.
+
+`getRun.team.stages` mirrors the declared order with that metadata and nullable `output`. Member state progresses from `planned` to `sent` to `completed`. A missing output can return to `planned` with an error. Check the overall run status and `resumable` before attempting recovery. `listRuns` omits member outputs. `usage.specialists` carries a per-member count, including retries. The coordinator still returns a single string.
 
 ## Streaming and cancellation
 

@@ -21,6 +21,10 @@
 
 [Read token counts, limit consumption, compact context and reopen an encrypted chat](USAGE.md)
 
+## Custom agent teams
+
+[Compare independent proposals and review them in stages](TEAMS.md) · [Roadmap to 1.0](../ROADMAP.md)
+
 ## Long-running tasks
 
 [Agent runs and recovery](AGENT-RUNS.md) · [Protocol extension](PROTOCOL.md#agent-runs) · [Migration](GUIDE.md#upgrade-from-031)

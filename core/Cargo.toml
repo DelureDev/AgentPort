@@ -1,6 +1,6 @@
 [package]
 name = "agentport-core"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -18,7 +18,6 @@ dirs = "6"
 fs2 = "0.4"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 jsonschema = { version = "0.33", default-features = false }
-keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "stream", "system-proxy"] }
@@ -44,8 +43,18 @@ opt-level = "s"
 [profile.dev]
 debug = 0
 
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
+# Use only the synchronous encrypted Secret Service backend. The old
+# cross-platform feature also resolved an unused async stack into Cargo.lock.
+keyring-core = "1"
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust"] }
 libdbus-sys = { version = "0.2", features = ["vendored"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+dbus-secret-service = { version = "4.2", features = ["crypto-rust"] }
 
 [dev-dependencies]
 rsa = "0.10"

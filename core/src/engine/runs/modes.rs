@@ -223,6 +223,7 @@ impl Engine {
                 r.calls[*i].fields(),
             )?;
         }
+        peer.check()?;
         if let Some(e) = failure {
             return Err(e);
         }

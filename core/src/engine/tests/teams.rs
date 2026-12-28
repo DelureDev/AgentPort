@@ -1,6 +1,7 @@
 use super::*;
 
 struct TeamProvider {
+    cancel_on_delegate: bool,
     catalog: Value,
     requests: Vec<Value>,
     batches: Vec<Vec<Value>>,
@@ -10,6 +11,7 @@ struct TeamProvider {
 impl Default for TeamProvider {
     fn default() -> Self {
         Self {
+            cancel_on_delegate: false,
             catalog: json!([
                 {"slug":"fixture","reasoningEfforts":["low","high","max","ultra"]},
                 {"slug":"worker","reasoningEfforts":["low","high"],"contextWindowTokens":100000}
@@ -32,10 +34,13 @@ impl Provider for TeamProvider {
     async fn delegate(
         &mut self,
         bodies: Vec<Value>,
-        _: &Peer<'_>,
+        peer: &Peer<'_>,
         _: Instant,
     ) -> Result<Vec<Result<Output>>> {
         self.batches.push(bodies);
+        if self.cancel_on_delegate {
+            peer.token.cancel();
+        }
         self.children.pop_front().ok_or(Error::new("temporary"))
     }
 }
@@ -552,4 +557,97 @@ async fn coordinator_can_use_one_host_tool_round_after_children_without_spending
     assert_eq!(f.requests.len(), 2);
     assert_eq!(f.batches.len(), 1);
     assert!(f.requests[1].to_string().contains("coordinator-action"));
+}
+
+#[tokio::test]
+async fn team_cancellation_wins_over_concurrent_errors_and_preserves_known_work() {
+    for results in [
+        vec![Err(Error::new("limit")), Err(Error::new("cancelled"))],
+        vec![Err(Error::new("cancelled")), Err(Error::new("limit"))],
+        vec![Ok(measured("retained")), Err(Error::new("cancelled"))],
+    ] {
+        let retained = results[0].is_ok();
+        let mut provider = TeamProvider {
+            cancel_on_delegate: true,
+            ..Default::default()
+        };
+        provider.children.push_back(results);
+        let mut engine = Engine::default();
+        let events = RefCell::new(Vec::new());
+        let send = |v: Value| {
+            events.borrow_mut().push(v["params"]["type"].clone());
+            Ok(())
+        };
+        let mut p = peer(&send);
+        p.events = true;
+        let err = engine
+            .turn(true, pair(), &mut provider, &p)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "cancelled");
+        let saved = view(&mut engine);
+        assert_eq!(saved["status"], "cancelled");
+        assert_eq!(saved["resumable"], false);
+        assert_eq!(events.borrow().last(), Some(&json!("run.cancelled")));
+        assert!(provider.requests.is_empty());
+        if retained {
+            assert_eq!(saved["team"]["stages"][0][0]["output"], "retained");
+            assert_eq!(saved["usage"]["totals"]["totalTokens"], 52);
+        }
+    }
+}
+
+#[tokio::test]
+async fn stage_rechecks_pending_access_without_erasing_previous_progress() {
+    let mut f = TeamProvider::default();
+    let mut q = pair();
+    q["team"]["stages"][0][1]["model"] = json!("worker");
+    f.children
+        .push_back(vec![Ok(measured("done")), Err(Error::new("temporary"))]);
+    let p = peer(&|_| Ok(()));
+    let mut e = Engine::default();
+    e.turn(true, q, &mut f, &p).await.unwrap_err();
+    let original = view(&mut e);
+    let params = json!({"runId":original["runId"]});
+    let worker = f.catalog.as_array_mut().unwrap().pop().unwrap();
+    let err = e.resume_run(params.clone(), &mut f, &p).await.unwrap_err();
+    assert_eq!(err.code, "model_unavailable");
+    assert_eq!(view(&mut e), original);
+    assert_eq!(f.batches.len(), 1);
+    f.catalog.as_array_mut().unwrap().push(worker);
+    f.children.push_back(successes(&["recovered"]));
+    e.resume_run(params, &mut f, &p).await.unwrap();
+    let report = e.get_usage(json!({})).unwrap();
+    assert_eq!(report["totals"]["requests"], 4);
+    assert_eq!(report["segment"]["requests"], 2);
+    assert_eq!(report["byModel"][0]["requests"], 2);
+    assert_eq!(report["byModel"][1]["requests"], 2);
+}
+
+#[tokio::test]
+async fn teams_reject_supplied_results_null_options_and_credentials() {
+    for (field, value, code) in [
+        ("output", json!("unearned"), "invalid_params"),
+        ("model", Value::Null, "invalid_params"),
+        ("reasoningEffort", Value::Null, "invalid_params"),
+        (
+            "instructions",
+            json!("access_token=synthetic"),
+            "sensitive_input",
+        ),
+        ("tools", json!([]), "invalid_params"),
+    ] {
+        let mut provider = TeamProvider::default();
+        let mut q = pair();
+        q["team"]["stages"][0][1][field] = value;
+        assert_eq!(
+            Engine::default()
+                .turn(true, q, &mut provider, &peer(&|_| Ok(())))
+                .await
+                .unwrap_err()
+                .code,
+            code
+        );
+        assert!(provider.batches.is_empty() && provider.requests.is_empty());
+    }
 }

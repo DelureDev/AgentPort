@@ -175,7 +175,7 @@ await client.ChatAsync("Continue"); // automatic model and provider effort
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
 
-### Ultra and longer runs in 0.7.0
+### Ultra and longer runs
 
 Choose an explicit model that lists `ultra` and set `reasoningEffort: "ultra"`.
 The coordinator can delegate independent tasks to two specialists at a time.
@@ -204,6 +204,8 @@ Saved chat IDs contain 1..64 ASCII letters, digits, underscores or hyphens. Expl
 
 ### Custom agent teams (0.8.0)
 
+Choose model slugs and levels from the connected profile. Obtain consent for the extra model requests before running this example. [Team guide](https://github.com/DelureDev/AgentPort/blob/main/docs/TEAMS.md)
+
 ```csharp
 var team = new AgentTeam(new TeamAgent[][] {
     new[] { new TeamAgent("analyst", "Analyze the task", "YOUR_CHILD_MODEL", "high"),
@@ -213,9 +215,9 @@ var team = new AgentTeam(new TeamAgent[][] {
 string answer = await client.RunAsync("Compare the proposed options", model: "YOUR_COORDINATOR_MODEL", team: team);
 ```
 
-`team` is available only when starting a run. It contains 1–8 sequential `stages`, each with 1–2 agents running concurrently. Each agent receives only the task and all earlier stages' outputs; peers in the same stage do not see each other's outputs. The coordinator synthesizes the final string answer after the stages finish.
+`team` is available only when starting a run. It contains 1â€“8 sequential `stages`, each with 1â€“2 agents running concurrently. Each agent receives only the task and all earlier stages' outputs; peers in the same stage do not see each other's outputs. The coordinator synthesizes the final string answer after the stages finish.
 
-Names must be unique, case sensitive ASCII identifiers matching `[A-Za-z][A-Za-z0-9_-]{0,63}`. Instructions are required, nonblank and at most 32,000 UTF-8 bytes. An optional nonblank model is at most 256 UTF-8 bytes; omitting it inherits the coordinator model. Optional `reasoningEffort` uses the child's provider default when omitted. `ultra`, `persistent` and `auto` are unavailable for children. The coordinator cannot combine a team with `ultra`. The core validates the plan before authentication.
+Names must be unique, case sensitive ASCII identifiers matching `[A-Za-z][A-Za-z0-9_-]{0,63}`. Instructions are required, nonblank and at most 32,000 UTF-8 bytes. An optional nonblank model is at most 256 UTF-8 bytes; omitting it inherits the coordinator model. Optional `reasoningEffort` uses the child's provider default when omitted. `ultra`, `persistent` and `auto` are unavailable for children. The coordinator cannot combine a team with `ultra`. The core checks the structure locally, then validates model access against the connected profile before generation.
 
 Children have no tools. Per-agent tools and budgets are reserved for 0.8.1. Existing run budgets apply to the whole team; each child consumes one `maxToolCalls` slot and zero tool rounds. Each call consumes plan allowance. Teams support existing persistence and resume; resume preserves the saved plan and accepts no new team. Older cores fail locally with `unsupported_agent_teams` before the run is sent.
 

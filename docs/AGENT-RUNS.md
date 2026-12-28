@@ -4,6 +4,8 @@
 
 A run starts with a fresh task and leaves chat history alone. Give the user a choice about sending context and spending their provider allowance. For changes, show the destination, exact arguments and consequences at every approval. Never let a model approve its own request.
 
+Starting with 0.8.0, pass a [team](TEAMS.md) to `run` for named, tool-free specialists before the coordinator acts. A team shares call, time, result, context and token limits. The plan is fixed for the run, including resumes.
+
 [Token budgets and context compaction](USAGE.md) are available from 0.7.0. Watch `usage.updated` alongside tool events. A pause for `token_limit` or `usage_unavailable` requires explicit review and resume. Each resume starts a new token budget. The task retains its overall usage.
 
 ## Pick a budget

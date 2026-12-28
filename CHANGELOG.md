@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 · Agent teams
+
+- Define a [team](docs/TEAMS.md) on a Python, JavaScript, TypeScript or C# run. Assign instructions, models and reasoning levels to named specialists. Run pairs in parallel and add a separate review stage before synthesis.
+- Inspect member results, track per-model and per-member usage and resume eligible tasks without rerunning successful members. Calls and token thresholds are shared. Only the coordinator has tools.
+- Keep protocol 1 and existing text responses. Added the `agentTeams` capability, [CLI plan](examples/team.json) and [roadmap](ROADMAP.md).
+- Use the synchronous encrypted Secret Service store directly on Linux. Preserve existing credential identifiers and remove the unused async dependency chain from the lockfile.
+
 ## 0.7.0 · Usage, context and saved chats
 
 - Read reported input, output and cached input by task, model and Ultra specialist. Unreported attempts stay visible, including interruptions recovered from disk.

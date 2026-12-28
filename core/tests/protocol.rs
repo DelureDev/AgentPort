@@ -60,7 +60,13 @@ fn handshake_and_frame_errors_are_sanitized() {
 fn real_process_isolation_and_lock_release() {
     let args = json!({"appName":"AgentPort isolated test","profile":uuid::Uuid::new_v4().to_string(),"protocol":1});
     let mut p = Pipe::open();
-    assert_eq!(p.call("initialize", args.clone())["result"]["protocol"], 1);
+    let init = p.call("initialize", args.clone());
+    assert_eq!(init["result"]["protocol"], 1);
+    assert_eq!(init["result"]["capabilities"]["agentTeams"], true);
+    assert_eq!(
+        p.call("run", json!({"text":"test","team":{"stages":[]}}))["error"]["data"]["code"],
+        "invalid_params"
+    );
     assert_eq!(
         p.call("getSession", json!({}))["result"]["state"],
         "signed-out"

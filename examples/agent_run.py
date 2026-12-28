@@ -1,4 +1,4 @@
-"""Interactive agent tech demo. Requires the AgentPort 0.7.0 SDK and its bundled core."""
+"""Interactive agent tech demo. Requires the AgentPort 0.8.0 SDK and its bundled core."""
 import argparse
 import asyncio
 import json
@@ -35,7 +35,7 @@ def show(value):
                 "tool.denied": "-", "tool.approval_required": "?"}.get(kind, " ")
         budget = value.get("budget", {})
         # Never interpolate untrusted provider call IDs directly into a terminal.
-        details = json.dumps({k: value[k] for k in ("name", "callId", "error", "model", "reasoningEffort") if k in value})
+        details = json.dumps({k: value[k] for k in ("name", "stage", "callId", "error", "model", "reasoningEffort") if k in value})
         print(f"{mark} {value['seq']:>4}   round {value.get('round', '-'):>2}   {kind:<24} "
               f"{budget.get('callsRemaining', 0):>2} calls left   {details}", flush=True)
         if kind in ("run.started", "run.resumed"):
@@ -85,7 +85,7 @@ class Demo:
         self.run_id = event.get("runId", self.run_id)
         # Render only observed progress, never model reasoning or tool payloads.
         self.output({k: event[k] for k in (
-            "runId", "seq", "type", "round", "callId", "server", "name",
+            "runId", "seq", "type", "round", "stage", "callId", "server", "name",
             "description", "timestampMs", "durationMs", "status", "budget", "error", "model", "reasoningEffort", "usage"
         ) if k in event})
 
@@ -157,6 +157,8 @@ class Demo:
             else:
                 if args.reasoning_effort is not None:
                     options["reasoning_effort"] = args.reasoning_effort
+                if getattr(args, "team", None) is not None:
+                    options["team"] = args.team
                 answer = await self.client.run(args.prompt, model=args.model,
                                                persist=True, **options)
             self.output({"finalAnswer": answer, "runId": self.run_id})
@@ -167,6 +169,20 @@ class Demo:
         finally:
             controls.cancel()
             await asyncio.gather(controls, return_exceptions=True)
+
+
+def load_team(path):
+    try:
+        with Path(path).open("rb") as file:
+            data = file.read(1024 * 1024 + 1)
+        if len(data) > 1024 * 1024:
+            raise ValueError()
+        plan = json.loads(data.decode("utf-8"))
+        if not isinstance(plan, dict) or not isinstance(plan.get("stages"), list) or not plan["stages"]:
+            raise ValueError()
+        return plan
+    except (OSError, ValueError, RecursionError):
+        raise argparse.ArgumentTypeError("Use a trusted UTF-8 team JSON file up to 1 MiB with a nonempty stages array.") from None
 
 
 def parser():
@@ -189,6 +205,8 @@ def parser():
         command.add_argument("--max-stagnant-rounds", type=int, help="Pause before another unchanged batch (0 disables)")
         if action == "run":
             command.add_argument("--model", required=True)
+            command.add_argument("--team", type=load_team, metavar="PLAN.json",
+                                 help="Run reviewed stages before synthesis. Each member uses a model request.")
             command.add_argument("--reasoning-effort", help="Exact level from connect. Omit for provider default.")
             command.add_argument("--prompt", default=PROMPT)
         else:
@@ -204,6 +222,8 @@ def parser():
 async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines):
     cli = parser()
     args = cli.parse_args(argv)
+    if args.action == "run" and args.team is not None and args.reasoning_effort == "ultra":
+        cli.error("--team cannot be combined with --reasoning-effort ultra")
     if args.action in ("run", "resume"):
         for key, low, high in (("rounds", 1, 512), ("calls", 1, 512), ("timeout_ms", 1, 86400000),
                                ("model_timeout_ms", 1, 86400000), ("max_stagnant_rounds", 0, 512),
@@ -246,6 +266,10 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
                 return 2
             show({"notice": "Explicit run/resume sends context to your selected provider and consumes plan allowance or credits. Checkpoints may contain sensitive task data.",
                   "commands": "pause | cancel | approve NUMBER | deny NUMBER"})
+            if args.action == "run" and args.team is not None:
+                show({"notice": "Each member receives the original task and earlier stages' outputs. "
+                                "Each request consumes plan allowance. Only the coordinator has tools.",
+                      "stages": len(args.team["stages"])})
             if args.action == "run" and args.config and args.prompt == PROMPT:
                 cli.error("Supply --prompt with your own trusted --config")
             if args.sample:

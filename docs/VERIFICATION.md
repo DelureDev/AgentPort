@@ -1,4 +1,26 @@
-# AgentPort 0.7.0 verification
+# AgentPort 0.8.0 verification
+
+December 28, 2026 · [Release workflow](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) · [Teams](TEAMS.md) · [Signature instructions](SIGNING.md)
+
+## 0.8.0 source and local checks
+
+| Check | Result | Coverage |
+| --- | --- | --- |
+| Windows Rust | Passed | 99 full, 87 base, 98 MCP-only and 88 memory-only unit tests. Three protocol tests per build, native stdio where enabled, separate native vault reopen, formatting and Clippy on full and base with warnings denied. |
+| Team orchestration | Passed | 16 synthetic tests cover parallel isolation, later review, mixed models, per-model accounting, model availability, rejected plans, context and token admission, coordinator tool access, cancellation races, partial successes and protected restart. |
+| SDKs and tools | Passed | 24 Python tests, 19 Node tests, .NET harness, 73 packaging and workflow tests, 12 CLI checks and nine release-helper tests. |
+| Installed Windows SDKs | Passed | All three local archives carried the same core. Installed Python, JavaScript, compiled TypeScript and C# checked the team capability, plan validation and inspection without model access. The installed consumer suite ran 15 example tests, including the sample team. Offline MCP exercised refusal, approval, validation and disconnect. |
+| Reference | Passed | 73 tests, package checks, Electron and a synthetic browser flow. |
+| Dependencies | Passed | Cargo Audit, three npm audits, Actionlint and 246 bundled notices with zero missing items. The original lockfile included an unused async Secret Service stack affected by [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html). Linux now selects only the synchronous encrypted store. The Linux native job also checks a synthetic credential saved with the previous attributes. |
+| Real account | Not run | The release procedure uses offline providers. These tests establish orchestration behavior with synthetic outputs. They do not measure the performance of any real model or account. |
+
+Release artifacts are built separately on Windows x64, macOS ARM64, Linux x64 and Linux ARM64. Use the [release checks](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml), [public installation checks](https://github.com/DelureDev/AgentPort/actions/workflows/quickstart.yml) and [signed manifest](SIGNING.md) to identify distributed bytes. The project signature is separate from Windows Authenticode and Apple Developer ID. No registry uploads or OS signatures are part of this release.
+
+Two `routing_worker` roles requested `gpt-6.1-sol` at medium effort for SDK parity and independent Rust regression tests. The lead integrated and retested both. A `routing_reviewer` requested `gpt-6.1-sol` at high effort found that a concurrent limit error could override cancellation. A regression reproduced the failure. Cancellation now takes precedence after recording known results. Follow-up review passed, including Linux credential compatibility by inspection. These role settings were accepted without fallback or separate runtime attestation.
+
+The [release badge](assets/badges.svg) uses the existing IBM Plex Mono outlines, colors and size. Rendered and reviewed at 487 × 31 for both READMEs. SHA-256 `9b2cc18caaaeeae220759786cf845acf498c299160c683962410c3675cc39853`. No Figma mapping.
+
+## Historical 0.7.0 results
 
 December 22, 2026 · [Release](https://github.com/DelureDev/AgentPort/releases/tag/v0.7.0) · [Usage and storage](USAGE.md) · [Signature instructions](SIGNING.md)
 

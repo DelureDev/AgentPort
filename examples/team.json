@@ -1,0 +1,11 @@
+{
+  "stages": [
+    [
+      { "name": "analyst", "instructions": "Identify the quantities the coordinator must obtain. Do not invent data." },
+      { "name": "critic", "instructions": "Identify possible errors in the inventory comparison and how to avoid them." }
+    ],
+    [
+      { "name": "reviewer", "instructions": "Review both proposals independently. Return a short verification checklist for the coordinator." }
+    ]
+  ]
+}
