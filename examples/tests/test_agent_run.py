@@ -45,6 +45,27 @@ def args(action="run"):
 
 
 class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_staged_team_and_safe_progress(self):
+        client, output = Fake(), []
+        config = demo.parser().parse_args(["run", "--sample", "--model", "fake", "--team",
+                                           str(ROOT / "examples/team.json")])
+        view = demo.Demo(client, output=output.append)
+        self.assertEqual(await view.execute(config, no_lines()), 0)
+        self.assertEqual([[a["name"] for a in s] for s in client.calls[0][1]["team"]["stages"]],
+                         [["analyst", "critic"], ["reviewer"]])
+        view.event({"type": "agent.completed", "stage": 2, "name": "reviewer", "output": "private"})
+        self.assertEqual(output[-1], {"type": "agent.completed", "stage": 2, "name": "reviewer"})
+
+    async def test_invalid_team_file_is_not_printed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / "plan.json"
+            for value in (b'private-invalid', b'null', b'{"stages":[]}', b"x" * (1024 * 1024 + 1)):
+                file.write_bytes(value)
+                with self.assertRaises(argparse.ArgumentTypeError) as fault:
+                    demo.load_team(file)
+                self.assertNotIn("private-invalid", str(fault.exception))
+
     async def test_special_modes_and_limits(self):
         for action in ("run", "resume"):
             client = Fake()

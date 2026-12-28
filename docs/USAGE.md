@@ -2,7 +2,7 @@
 
 [Install a signed SDK](GUIDE.md#install-the-sdk) · [Run and resume a task](AGENT-RUNS.md) · [Protocol](PROTOCOL.md#usage-and-saved-chats)
 
-AgentPort 0.7.0 keeps existing text returns. The calls below assume a connected client and the user’s permission to send a message and save the conversation. Each example makes a real model request that can consume plan allowance. A local token threshold cannot guarantee a bill or a remaining plan quota.
+AgentPort 0.8.0 keeps existing text returns. The calls below assume a connected client and the user’s permission to send a message and save the conversation. Each example makes a real model request that can consume plan allowance. A local token threshold cannot guarantee a bill or a remaining plan quota.
 
 ## Read the latest report
 
@@ -41,7 +41,7 @@ Read after each turn, including a budget error. `getUsage` returns null before t
 | --- | --- |
 | `totals` | Cumulative recorded counts for a task across resumes, or one ordinary chat turn |
 | `segment` | Counts since starting or explicitly resuming |
-| `coordinator`, `specialists` | Counts for the main model and each Ultra delegate by `callId`, including retries |
+| `coordinator`, `specialists` | Counts for the main model and each Ultra delegate or [team member](TEAMS.md) by `callId`, including retries. Named members also report `stage`, `name` and `model` |
 | `byModel` | Counts per selected model in this client process and profile. A reopened process starts fresh. Available on `getUsage` only |
 | `context` | Estimated coordinator input, effective window, fill percentage and window source |
 | `maxTokens`, `remainingTokens` | Local segment threshold and remaining reported allowance. Remaining is null with no budget or incomplete segment usage |
@@ -55,7 +55,7 @@ Use `getRun` for a saved task’s full `usage`, or `listRuns` for summaries with
 
 The same options apply to chat, run and resume. Python uses snake case. Defaults preserve existing behavior. A resume inherits configured options and starts a fresh segment. Choose the next budget before resuming.
 
-- `maxTokens` accepts 1 through 1,000,000,000. The core compares prior reported input plus output and the estimated next input against the threshold. Two parallel specialists must fit together. A completed answer is returned even if the request crossed the threshold. In-flight generation can exceed it because this [plan endpoint](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) excludes `max_output_tokens`. No output limit is sent.
+- `maxTokens` accepts 1 through 1,000,000,000. The core compares prior reported input plus output and the estimated next input against the threshold. Two parallel specialists must fit together. A team checks each request against its own model window and the shared override. The context display describes the coordinator. Reported counts for each model include its own team requests. A completed answer is returned even if the request crossed the threshold. In-flight generation can exceed it because this [plan endpoint](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) excludes `max_output_tokens`. No output limit is sent.
 - `tokens_near_limit` starts at 80% of reported segment use. `token_limit` pauses a run before more requests or a pending batch when the threshold is reached, or when the next estimated input leaves no headroom. `usage_unavailable` means at least one attempt lacks valid counts. With a configured budget, missing counts in the current segment block further work. Inspect the reason and authorize a fresh segment explicitly. An ordinary chat has no resumable run.
 - `contextWindowTokens` accepts 256 through 100,000,000. The smaller of this setting and a valid catalog `context_window` applies. The source is `override`, `catalog` or `unknown`. No window is inferred from a model name. Without either input, `windowTokens` and `percent` are null. The existing byte limit still applies.
 - `estimatedInputTokens` is the ceiling of UTF-8 bytes in the serialized request divided by three. It includes schemas and envelopes. This is a rough estimate, especially for code, non-Latin text and encrypted reasoning. It is never added to reported usage. `context_near_limit` starts at 80%. `context_limit` stops a request that does not fit. The provider may enforce different limits.

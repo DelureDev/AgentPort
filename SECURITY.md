@@ -10,7 +10,7 @@ Never post vulnerabilities, exploit details, credentials or private data in publ
 2. If the button is unavailable, create an empty **private** GitHub repository with a neutral name such as `agentport-contact`. Invite only the maintainer [@DelureDev](https://github.com/DelureDev). Wait for acceptance, verify the account and repository visibility, then open a **private** issue there. Keep the invitation and repository description free of sensitive details. Do not send binaries or grant access to existing projects.
 3. Include the affected version, operating system, impact, expected behavior and redacted steps using synthetic data. Never include a real profile, screenshot, callback URL or token. If you have already disclosed a credential, follow the recovery instructions below.
 
-Reports should target the latest 0.6.x release or main. The initial report should contain only enough information to arrange a safe follow-up. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Reports should target the latest stable release or main. The initial report should contain only enough information to arrange a safe follow-up. There is no guaranteed response time. A host operator who discovers a SIWC vulnerability or breach affecting users should also promptly notify OpenAI in line with its [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 ## Trust boundaries
 
@@ -34,6 +34,12 @@ See the [authentication implementation notes](docs/AUTH.md) and [host responsibi
 ## Saved conversations
 
 [Named chat snapshots](docs/USAGE.md#saved-chats) can contain private text, delegated results and encrypted reasoning items needed for replay. The application must obtain consent before saving them. They use a separate authenticated namespace under the profile’s OS-protected key. No plaintext fallback is available. Delete unwanted snapshots before disconnecting. Clearing the active chat or signing out does not delete saved copies. Restoring is local, and a later message may send restored context to the provider.
+
+## Agent teams
+
+Construct [team plans](docs/TEAMS.md) in trusted host code. Show the user which models participate and how many requests the plan adds. The original task goes to every member. Each later stage sees earlier findings. A member can quote private text in a finding. Exclude data that must stay with one participant. Only the coordinator receives selected profile notes and tool schemas. Treat member reports as untrusted model output and enforce permissions in the host, including when a reviewer recommends an action.
+
+Team instructions and outputs are part of opt-in encrypted checkpoints. Full inspection exposes results. Avoid logging them or copying them into diagnostics. A missing specialist response can be charged again on explicit resume.
 
 ## Agent checkpoints
 

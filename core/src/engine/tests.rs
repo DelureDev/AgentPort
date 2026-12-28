@@ -478,4 +478,5 @@ async fn opted_in_long_run() {
 mod agent;
 mod effort;
 mod modes;
+mod teams;
 mod usage;

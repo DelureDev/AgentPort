@@ -53,6 +53,8 @@ impl Counts {
 
 #[derive(Default, Deserialize, Serialize, Clone)]
 pub(super) struct Usage {
+    #[serde(skip)]
+    segment_models: BTreeMap<String, Counts>,
     totals: Counts,
     coordinator: Counts,
     segment: Counts,
@@ -63,11 +65,41 @@ pub(super) struct Usage {
     #[serde(skip)]
     pub(super) trimmed: usize,
     token_blocked: bool,
-    window_blocked: bool,
+    pub(super) window_blocked: bool,
 }
 
 impl Usage {
+    fn update(&mut self, model: Option<&str>, child: Option<&str>, update: impl Fn(&mut Counts)) {
+        update(&mut self.totals);
+        update(&mut self.segment);
+        if let Some(slug) = model {
+            update(self.segment_models.entry(slug.to_owned()).or_default());
+        }
+        match child {
+            Some(id) => update(self.specialists.entry(id.to_owned()).or_default()),
+            None => update(&mut self.coordinator),
+        }
+    }
+
+    pub(super) fn start(&mut self, model: Option<&str>, child: Option<&str>) {
+        self.update(model, child, |meter| meter.requests += 1);
+    }
+
+    pub(super) fn record(
+        &mut self,
+        model: Option<&str>,
+        child: Option<&str>,
+        result: &Result<Output>,
+    ) {
+        let usage = match result {
+            Ok(out) => out.usage,
+            Err(e) => e.usage,
+        };
+        self.update(model, child, |meter| meter.record(usage));
+    }
+
     pub(super) fn reset(&mut self, window: Option<u64>) {
+        self.segment_models.clear();
         self.segment = Counts::default();
         self.estimate = 0;
         self.catalog = window;
@@ -127,6 +159,9 @@ impl Run {
                     .map(|(id, c)| {
                         let mut v = c.view();
                         v["callId"] = json!(id);
+                        if let Some(team) = &self.team {
+                            team.annotate(id, &mut v);
+                        }
                         v
                     })
                     .collect(),
@@ -137,37 +172,18 @@ impl Run {
     // Persist the attempt before the network boundary. A process loss may
     // overcount attempts but never makes an unknown charge look like zero.
     pub(super) fn start_model(&mut self, child: Option<usize>) {
-        let meter = &mut self.usage;
-        meter.totals.requests += 1;
-        meter.segment.requests += 1;
-        if let Some(i) = child {
-            meter
-                .specialists
-                .entry(self.calls[i].call_id.clone())
-                .or_default()
-                .requests += 1;
-        } else {
-            meter.coordinator.requests += 1;
-        }
+        self.usage.start(
+            self.selection.model.as_deref(),
+            child.map(|i| self.calls[i].call_id.as_str()),
+        );
     }
 
     pub(super) fn record_model(&mut self, child: Option<usize>, result: &Result<Output>) {
-        let usage = match result {
-            Ok(out) => out.usage,
-            Err(e) => e.usage,
-        };
-        let meter = &mut self.usage;
-        meter.totals.record(usage);
-        meter.segment.record(usage);
-        if let Some(i) = child {
-            meter
-                .specialists
-                .entry(self.calls[i].call_id.clone())
-                .or_default()
-                .record(usage);
-        } else {
-            meter.coordinator.record(usage);
-        }
+        self.usage.record(
+            self.selection.model.as_deref(),
+            child.map(|i| self.calls[i].call_id.as_str()),
+            result,
+        );
     }
     pub(super) fn emit_usage(&self, peer: &Peer<'_>) -> Result<()> {
         if !self.chat
@@ -207,7 +223,7 @@ impl Run {
     }
 }
 
-fn estimate(bytes: usize) -> u64 {
+pub(super) fn estimate(bytes: usize) -> u64 {
     (bytes as u64).div_ceil(3)
 }
 
@@ -232,13 +248,11 @@ impl Engine {
         Ok(report)
     }
     pub(super) fn collect_usage(&mut self, r: &Run) {
-        if let Some(model) = &r.selection.model
-            && r.usage.segment.requests > 0
-        {
+        for (model, counts) in &r.usage.segment_models {
             self.model_usage
                 .entry(model.clone())
                 .or_default()
-                .add(r.usage.segment);
+                .add(*counts);
         }
         self.last_usage = r.report(true);
     }

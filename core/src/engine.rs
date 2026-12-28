@@ -36,6 +36,7 @@ pub struct Engine {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Turn {
+    team: Option<runs::Plan>,
     text: String,
     model: Option<String>,
     reasoning_effort: Option<String>,
@@ -329,6 +330,12 @@ impl Engine {
     ) -> Result<Value> {
         self.last_usage = Value::Null;
         runs::validate_usage_options(&params)?;
+        if params
+            .get("team")
+            .is_some_and(|team| !agent || !team.is_object())
+        {
+            return Err(Error::new("invalid_params"));
+        }
         if self.paused {
             return Err(Error::new("limit"));
         }
@@ -345,6 +352,10 @@ impl Engine {
         if opts.text.is_empty() || (!agent && !opts.tools.is_empty()) {
             return Err(Error::new("invalid_params"));
         }
+        let team = opts
+            .team
+            .map(|plan| plan.prepare(opts.reasoning_effort.as_deref()))
+            .transpose()?;
         let instructions = opts
             .instructions
             .unwrap_or_else(|| "Reply in the user's language.".into());
@@ -367,7 +378,7 @@ impl Engine {
         }
         let mut input = if agent { vec![] } else { self.history.clone() };
         input.push(json!({"role":"user","content":opts.text}));
-        let run = runs::Run::new(
+        let mut run = runs::Run::new(
             limits,
             opts.persist.unwrap_or(false),
             input,
@@ -379,6 +390,7 @@ impl Engine {
             notes,
             self.selected_keys.take(),
         );
+        run.team = team;
         self.execute(
             run,
             opts.tools,

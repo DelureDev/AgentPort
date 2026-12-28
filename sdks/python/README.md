@@ -2,7 +2,7 @@
 
 Python 3.10+; no runtime dependencies. Install the wheel matching your platform.
 
-For AgentPort 0.7.0, use a local build
+For AgentPort 0.8.0, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -175,7 +175,7 @@ await client.chat('Continue')  # automatic model and provider effort
 
 Omitting the level uses provider defaults for that turn. A level requires an explicit model. Missing `reasoningEfforts` means an empty list. `defaultReasoningEffort`, when supplied, is informational. Explicit effort on an older core fails locally with `unsupported_reasoning_effort`. Resume preserves the saved model and effort and accepts no overrides.
 
-### Ultra and longer runs in 0.7.0
+### Ultra and longer runs
 
 Choose an explicit model that lists `ultra` and set `reasoning_effort="ultra"`.
 The coordinator can delegate independent tasks to two specialists at a time.
@@ -201,3 +201,24 @@ Chat, run and resume accept `max_tokens`, `context_window_tokens` and `auto_comp
 Usage returns the last turn or segment report, or null. Report fields include model/runId, totals, coordinator, optional specialists, segment, maxTokens/remainingTokens, context estimate/window/percent/source, compactions and warning codes. Counts include requests/reportedRequests, input/output/totalTokens and nullable cachedInputTokens (already included in input). Unreported requests are excluded from token figures. Run totals accumulate across resumes. The getRun and listRuns methods expose optional usage, and runs emit `usage.updated`. getUsage additionally includes optional byModel process/session totals. Context percent is approximate. Unknown windows produce null.
 
 Saved chat IDs contain 1..64 ASCII letters, digits, underscores or hyphens. Explicit saves are encrypted and private to the account/profile. Saving overwrites, restoring replaces active chat, and clear only clears memory. Save/restore/delete return null. Listing returns `{chatId, updatedAtMs, turns}` entries. Older cores reject token features locally with `unsupported_token_usage` and saved chats with `unsupported_chat_storage`. Protocol 1 and existing text returns are unchanged.
+
+### Custom agent teams (0.8.0)
+
+Choose model slugs and levels from the connected profile. Obtain consent for the extra model requests before running this example. [Team guide](https://github.com/DelureDev/AgentPort/blob/main/docs/TEAMS.md)
+
+```python
+team = {"stages": [
+    [{"name": "analyst", "instructions": "Analyze the task", "model": "YOUR_CHILD_MODEL", "reasoningEffort": "high"},
+     {"name": "critic", "instructions": "Identify risks"}],
+    [{"name": "reviewer", "instructions": "Review the earlier outputs"}],
+]}
+answer = await client.run("Compare the proposed options", model="YOUR_COORDINATOR_MODEL", team=team)
+```
+
+`team` is available only when starting a run. It contains 1–8 sequential `stages`, each with 1–2 agents running concurrently. Each agent receives only the task and all earlier stages' outputs; peers in the same stage do not see each other's outputs. The coordinator synthesizes the final string answer after the stages finish.
+
+Names must be unique, case sensitive ASCII identifiers matching `[A-Za-z][A-Za-z0-9_-]{0,63}`. Instructions are required, nonblank and at most 32,000 UTF-8 bytes. An optional nonblank model is at most 256 UTF-8 bytes; omitting it inherits the coordinator model. Optional `reasoningEffort` uses the child's provider default when omitted. `ultra`, `persistent` and `auto` are unavailable for children. The coordinator cannot combine a team with `ultra`. The core checks the structure locally, then validates model access against the connected profile before generation.
+
+Children have no tools. Per-agent tools and budgets are reserved for 0.8.1. Existing run budgets apply to the whole team; each child consumes one `maxToolCalls` slot and zero tool rounds. Each call consumes plan allowance. Teams support existing persistence and resume; resume preserves the saved plan and accepts no new team. Older cores fail locally with `unsupported_agent_teams` before the run is sent.
+
+Run inspection adds `team.stages` with member metadata, state and output; instructions are not exposed. Usage specialists include `name`, `model`, 1-based `stage` and `callId`. Events `agent.started`, `agent.completed` and `agent.failed` include those identifiers and `reasoningEffort` when set. Existing text returns and APIs remain available.

@@ -10,6 +10,45 @@ use std::{
     path::PathBuf,
 };
 
+// Connect lazily, as before. Opening an unused profile must not start a
+// Secret Service session or touch the keychain. Use a fresh connection after
+// a daemon restart and keep the v3 service, username and target attributes.
+#[cfg(target_os = "linux")]
+mod keyring {
+    pub use keyring_core::Error;
+    use keyring_core::{Result, api::CredentialStoreApi};
+    pub struct Entry {
+        service: String,
+        username: String,
+    }
+    impl Entry {
+        pub fn new(service: &str, username: &str) -> Result<Self> {
+            if service.is_empty() || username.is_empty() {
+                return Err(Error::Invalid("entry".into(), "empty identifier".into()));
+            }
+            Ok(Self {
+                service: service.to_owned(),
+                username: username.to_owned(),
+            })
+        }
+        fn connect(&self) -> Result<keyring_core::Entry> {
+            let store = dbus_secret_service_keyring_store::Store::new()?;
+            let modifiers = std::collections::HashMap::from([("target", "default")]);
+            store.build(&self.service, &self.username, Some(&modifiers))
+        }
+        pub fn get_password(&self) -> Result<String> {
+            self.connect()?.get_password()
+        }
+        pub fn set_password(&self, password: &str) -> Result<()> {
+            self.connect()?.set_password(password)
+        }
+        #[cfg(test)]
+        pub fn delete_credential(&self) -> Result<()> {
+            self.connect()?.delete_credential()
+        }
+    }
+}
+
 pub(super) struct Vault {
     entry: Option<keyring::Entry>,
     key: Option<[u8; 32]>,
@@ -296,6 +335,37 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Produce the same attributes and content type as 0.7's keyring 3
+    // backend, independent of the current credential-store adapter.
+    #[cfg(target_os = "linux")]
+    fn check_previous_linux_entry() {
+        use dbus_secret_service::{EncryptionType, SecretService};
+        let service = "AgentPort synthetic previous credential.oauth-key";
+        let username = uuid::Uuid::new_v4().to_string();
+        let bus = SecretService::connect(EncryptionType::Dh).unwrap();
+        let collection = bus.get_default_collection().unwrap();
+        let attrs = std::collections::HashMap::from([
+            ("service", service),
+            ("username", username.as_str()),
+            ("application", "rust-keyring"),
+            ("target", "default"),
+        ]);
+        let item = collection
+            .create_item(
+                "AgentPort compatibility test",
+                attrs,
+                b"synthetic-key",
+                false,
+                "text/plain",
+            )
+            .unwrap();
+        let result = keyring::Entry::new(service, &username)
+            .unwrap()
+            .get_password();
+        item.delete().unwrap();
+        assert_eq!(result.unwrap(), "synthetic-key");
+    }
+
     #[test]
     #[ignore = "requires a functioning OS credential vault"]
     fn native_vault_reopens_ciphertext_in_a_new_instance() {
@@ -323,6 +393,8 @@ mod tests {
         let loaded = loaded.unwrap();
         assert_eq!(loaded.host, record.host);
         assert_eq!(loaded.notes, record.notes);
+        #[cfg(target_os = "linux")]
+        check_previous_linux_entry();
     }
     #[test]
     fn encrypted_roundtrip_and_tamper() {

@@ -199,3 +199,18 @@ test('Persistent is deferred and rejected before dispatch', async () => {
     await assert.rejects(legacy.listChats(), {code: 'unsupported_chat_storage'});
   } finally { await client.close(); await legacy.close(); }
 });
+
+
+test('team plans forward unchanged only on run and fail locally on legacy cores', async () => {
+  const client = new AgentPort('Test'); const legacy = new AgentPort('Test', {profile: 'legacy'});
+  const team = {stages: [[{name: 'analyst', instructions: 'Analyze', model: 'child-model', reasoningEffort: 'high'}, {name: 'critic', instructions: 'Find risks'}], [{name: 'reviewer', instructions: 'Review earlier outputs'}]]};
+  try {
+    const p = JSON.parse(await client.run('effort-echo', {model: 'fake', team, persist: true}));
+    assert.deepEqual(p.team, team); assert.equal(p.persist, true);
+    assert.equal(Object.hasOwn(JSON.parse(await client.run('effort-echo')), 'team'), false);
+    await assert.rejects(legacy.run('effort-echo', {team}), {code: 'unsupported_agent_teams'});
+    assert.equal(Object.hasOwn(JSON.parse(await legacy.run('effort-echo')), 'team'), false);
+    await assert.rejects(client.chat('effort-echo', {team}), {code: 'invalid_params'});
+    await assert.rejects(client.resume('r1', {team}), {code: 'invalid_params'});
+  } finally { await client.close(); await legacy.close(); }
+});
