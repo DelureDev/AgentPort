@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.7.0-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.7.0-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.7.0.nupkg"))
+    return (single(packages, f"agentport-0.8.0-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.8.0-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.8.0.nupkg"))
 
 
 def single(directory, pattern):
@@ -160,6 +160,12 @@ async def main():
                 assert error.code == "unsupported_reasoning_effort"
             else:
                 raise AssertionError("reserved effort accepted")
+            try:
+                await client.run("test", team={{"stages": []}})
+            except AgentPortError as error:
+                assert error.code == "invalid_params", "team validation must precede login"
+            else:
+                raise AssertionError("empty team accepted")
             assert await client.get_usage() is None
             try:
                 await client.list_chats()
@@ -170,7 +176,7 @@ async def main():
             events = []
             client.on_event(events.append)
             try:
-                await client.run("test", model="offline", max_tool_rounds=512, max_tool_calls=512, max_context_bytes=1, timeout_ms=86400000, model_timeout_ms=900000, max_stagnant_rounds=3, max_tokens=5000, context_window_tokens=2048)
+                await client.run("test", model="offline", max_tool_rounds=512, max_tool_calls=512, max_context_bytes=1, timeout_ms=86400000, model_timeout_ms=900000, max_stagnant_rounds=3, max_tokens=5000, context_window_tokens=2048, team={{"stages": [[{{"name": "analyst", "instructions": "Analyze the task", "model": "offline-child", "reasoningEffort": "high"}}], [{{"name": "reviewer", "instructions": "Review earlier outputs"}}]]}})
             except AgentPortError as error:
                 assert error.data["reason"] == "context_limit" and error.data["resumable"]
                 rid = error.data["runId"]
@@ -178,7 +184,12 @@ async def main():
                 raise AssertionError("context limit bypassed")
             assert [e["type"] for e in events] == ["run.started", "run.paused"]
             assert (await client.get_usage())["maxTokens"] == 5000
-            assert (await client.get_run(rid))["status"] == "paused"
+            info = await client.get_run(rid)
+            assert info["status"] == "paused"
+            assert info["team"]["stages"][0][0]["name"] == "analyst"
+            assert info["team"]["stages"][0][0]["model"] == "offline-child"
+            assert info["team"]["stages"][0][0]["state"] == "planned"
+            assert "instructions" not in info["team"]["stages"][0][0]
             assert (await client.cancel(rid))["status"] == "cancelled"
             await client.delete_run(rid)
             assert not await client.list_runs()
@@ -192,18 +203,22 @@ print("PASS installed Python SDK")
         node_agent = '''
     try { await client.chat("test", { model: "offline", reasoningEffort: "auto" }); throw Error("reserved effort accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "unsupported_reasoning_effort") throw e; }
+    try { await client.run("test", {team: {stages: []}}); throw Error("empty team accepted"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_params") throw e; }
     if (await client.getUsage() !== null) throw Error("expected no prior usage");
     try { await client.listChats(); throw Error("unsigned chat storage"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "chat_storage_unavailable") throw e; }
     let types = "";
     client.onEvent(e => { types += e.type + ","; });
     let rid = "";
-    try { await client.run("test", { model: "offline", maxToolRounds: 512, maxToolCalls: 512, maxContextBytes: 1, timeoutMs: 86400000, modelTimeoutMs: 900000, maxStagnantRounds: 3, maxTokens: 5000, contextWindowTokens: 2048 }); }
+    try { await client.run("test", { model: "offline", maxToolRounds: 512, maxToolCalls: 512, maxContextBytes: 1, timeoutMs: 86400000, modelTimeoutMs: 900000, maxStagnantRounds: 3, maxTokens: 5000, contextWindowTokens: 2048, team: {stages: [[{name: "analyst", instructions: "Analyze the task", model: "offline-child", reasoningEffort: "high"}], [{name: "reviewer", instructions: "Review earlier outputs"}]]} }); }
     catch (e) {
       if (!(e instanceof AgentPortError) || e.data.reason !== "context_limit" || !e.data.resumable) throw e;
       rid = String(e.data.runId);
     }
     if (!rid || types !== "run.started,run.paused," || (await client.getRun(rid)).status !== "paused") throw Error("agent events");
+    const teamInfo = JSON.stringify((await client.getRun(rid)).team);
+    if (!teamInfo || !teamInfo.includes('"name":"analyst"') || !teamInfo.includes('"model":"offline-child"') || !teamInfo.includes('"state":"planned"') || teamInfo.includes('Analyze the task')) throw Error("team inspection");
     if ((await client.getUsage())?.maxTokens !== 5000) throw Error("token options");
     await client.cancel(rid);
     await client.deleteRun(rid);
@@ -242,21 +257,25 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.7.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.8.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         cs_agent = '''
     try { await client.ChatAsync("test", model: "offline", reasoningEffort: "auto"); throw new Exception("reserved effort accepted"); }
     catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
+    try { await client.RunAsync("test", team: new AgentTeam(Array.Empty<TeamAgent[]>())); throw new Exception("empty team accepted"); }
+    catch (AgentPortException e) when (e.Code == "invalid_params") { }
     if (await client.GetUsageAsync() != null) throw new Exception("expected no prior usage");
     try { await client.ListChatsAsync(); throw new Exception("unsigned chat storage"); }
     catch (AgentPortException e) when (e.Code == "chat_storage_unavailable") { }
     string types = "", rid = "";
     client.OnEvent += e => types += e["type"]!.GetValue<string>() + ",";
-    try { await client.RunAsync("test", model: "offline", maxToolRounds: 512, maxToolCalls: 512, maxContextBytes: 1, timeoutMs: 86400000, modelTimeoutMs: 900000, maxStagnantRounds: 3, maxTokens: 5000, contextWindowTokens: 2048); }
+    try { await client.RunAsync("test", model: "offline", maxToolRounds: 512, maxToolCalls: 512, maxContextBytes: 1, timeoutMs: 86400000, modelTimeoutMs: 900000, maxStagnantRounds: 3, maxTokens: 5000, contextWindowTokens: 2048, team: new AgentTeam(new TeamAgent[][] { new[] { new TeamAgent("analyst", "Analyze the task", "offline-child", "high") }, new[] { new TeamAgent("reviewer", "Review earlier outputs") } })); }
     catch (AgentPortException e) {
         if (e.ErrorData?["reason"]?.GetValue<string>() != "context_limit" || e.ErrorData?["resumable"]?.GetValue<bool>() != true) throw;
         rid = e.ErrorData!["runId"]!.GetValue<string>();
     }
     if (rid == "" || types != "run.started,run.paused," || (await client.GetRunAsync(rid))?["status"]?.GetValue<string>() != "paused") throw new Exception("agent events");
+    var member = (await client.GetRunAsync(rid))?["team"]?["stages"]?[0]?[0];
+    if (member?["name"]?.GetValue<string>() != "analyst" || member?["model"]?.GetValue<string>() != "offline-child" || member?["state"]?.GetValue<string>() != "planned" || member?["instructions"] != null) throw new Exception("team inspection");
     if ((await client.GetUsageAsync())?["maxTokens"]?.GetValue<int>() != 5000) throw new Exception("token options");
     await client.CancelAsync(rid);
     await client.DeleteRunAsync(rid);

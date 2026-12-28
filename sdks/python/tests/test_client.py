@@ -6,6 +6,23 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
+    async def test_team_forwarding_and_legacy_guard(self):
+        import json
+        team = {'stages': [[{'name': 'analyst', 'instructions': 'Analyze', 'model': 'child-model', 'reasoningEffort': 'high'}, {'name': 'critic', 'instructions': 'Find risks'}], [{'name': 'reviewer', 'instructions': 'Review earlier outputs'}]]}
+        p = json.loads(await self.client.run('effort-echo', model='fake', team=team, persist=True))
+        self.assertEqual(p['team'], team)
+        self.assertTrue(p['persist'])
+        self.assertNotIn('team', json.loads(await self.client.run('effort-echo')))
+        for method in (self.client.chat, self.client.resume):
+            with self.assertRaises(TypeError): await method('effort-echo', team=team)
+        legacy = AgentPort('Test', profile='legacy', _command=self.client._command)
+        try:
+            with self.assertRaisesRegex(AgentPortError, '^unsupported_agent_teams$'):
+                await legacy.run('effort-echo', team=team)
+            self.assertNotIn('team', json.loads(await legacy.run('effort-echo')))
+        finally:
+            await legacy.close()
+
     async def test_usage_options(self):
         self.assertIsNone(await self.client.get_usage())
         for method in (self.client.save_chat, self.client.restore_chat, self.client.delete_chat): self.assertIsNone(await method('saved'))

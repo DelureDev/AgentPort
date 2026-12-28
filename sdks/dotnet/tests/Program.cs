@@ -25,7 +25,7 @@ if (args.Contains("--fake"))
             case "getUsage": case "saveChat": case "restoreChat": case "deleteChat": result = null; break;
             case "listChats": result = new JsonArray(new JsonObject { ["chatId"] = "saved", ["updatedAtMs"] = 123, ["turns"] = 2 }); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.7.0", ["capabilities"] = new JsonObject { ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.8.0", ["capabilities"] = new JsonObject { ["agentTeams"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -62,6 +62,29 @@ void Check(bool ok) { if (!ok) throw new Exception("Assertion failed"); }
 // These exact CLR signatures remain available to already compiled callers.
 Check(typeof(AgentPortClient).GetMethod("ChatAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>) }) != null);
 Check(typeof(AgentPortClient).GetMethod("RunAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>), typeof(int?), typeof(int?), typeof(int?), typeof(int?), typeof(bool), typeof(bool), typeof(string) }) != null);
+var team = new AgentTeam(new TeamAgent[][] {
+    new[] { new TeamAgent("analyst", "Analyze", "child-model", "high"), new TeamAgent("critic", "Find risks") },
+    new[] { new TeamAgent("reviewer", "Review earlier outputs") }
+});
+foreach (var profile in new[] { "default", "legacy" })
+{
+    await using var teams = new AgentPortClient("Test", processStartInfo: Fake(), profile: profile);
+    if (profile == "legacy")
+    {
+        try { await teams.RunAsync("effort-echo", team: team); throw new Exception("Expected team rejection"); }
+        catch (AgentPortException e) { Check(e.Code == "unsupported_agent_teams"); }
+    }
+    else
+    {
+        var p = JsonNode.Parse(await teams.RunAsync("effort-echo", team: team, persist: true))!;
+        Check(p["persist"]!.GetValue<bool>());
+        Check(p["team"]!["stages"]![0]![0]!["model"]!.GetValue<string>() == "child-model");
+        Check(p["team"]!["stages"]![0]![0]!["reasoningEffort"]!.GetValue<string>() == "high");
+        Check(p["team"]!["stages"]![1]![0]!["name"]!.GetValue<string>() == "reviewer");
+        Check(!p["team"]!["stages"]![1]![0]!.AsObject().ContainsKey("model"));
+    }
+    Check(!JsonNode.Parse(await teams.RunAsync("effort-echo"))!.AsObject().ContainsKey("team"));
+}
 await using (var budgets = new AgentPortClient("Test", processStartInfo: Fake()))
 {
     foreach (var effort in new[] { "ultra" }) {

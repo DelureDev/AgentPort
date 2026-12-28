@@ -12,12 +12,14 @@ export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
 export interface ConversationOptions { maxTokens?: number; contextWindowTokens?: number; autoCompact?: boolean; memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number; modelTimeoutMs?: number }
-export interface RunOptions extends ConversationOptions { maxStagnantRounds?: number; maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
-export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist'>;
+export interface TeamAgent { name: string; instructions: string; model?: string; reasoningEffort?: string }
+export interface AgentTeam { stages: TeamAgent[][] }
+export interface RunOptions extends ConversationOptions { team?: AgentTeam; maxStagnantRounds?: number; maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
+export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist' | 'team'>;
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
 export interface UsageCounts { requests: number; reportedRequests: number; inputTokens: number; outputTokens: number; cachedInputTokens: number | null; totalTokens: number }
-export interface UsageReport { byModel?: (UsageCounts & {model: string})[]; model: string | null; runId: string | null; totals: UsageCounts; coordinator: UsageCounts; specialists?: (UsageCounts & {callId: string})[]; segment: UsageCounts; maxTokens: number | null; remainingTokens: number | null; context: {estimatedInputTokens: number; windowTokens: number | null; percent: number | null; source: 'catalog' | 'override' | 'unknown'}; compactions: number; warnings: string[] }
+export interface UsageReport { byModel?: (UsageCounts & {model: string})[]; model: string | null; runId: string | null; totals: UsageCounts; coordinator: UsageCounts; specialists?: (UsageCounts & {callId: string; name?: string; model?: string; stage?: number})[]; segment: UsageCounts; maxTokens: number | null; remainingTokens: number | null; context: {estimatedInputTokens: number; windowTokens: number | null; percent: number | null; source: 'catalog' | 'override' | 'unknown'}; compactions: number; warnings: string[] }
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
 type Tool = { schema: JsonObject; handler: ToolHandler };
 type Pending = { active: boolean; events?: Promise<void>; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
@@ -165,6 +167,7 @@ export class AgentPort {
       await this.abortable(this.start(), options.signal);
     }
     options.signal?.throwIfAborted();
+    if (method === 'run' && 'team' in params && this.capabilities.agentTeams !== true) throw new AgentPortError('unsupported_agent_teams');
     if ((method === 'chat' || method === 'run') && params.reasoningEffort !== undefined) {
       if (typeof params.reasoningEffort !== 'string' || typeof params.model !== 'string') throw new AgentPortError('invalid_params');
       if (!this.reasoningEffortSupported || params.reasoningEffort === 'persistent' || params.reasoningEffort === 'ultra' && this.capabilities.ultra !== true) throw new AgentPortError('unsupported_reasoning_effort');
@@ -247,7 +250,9 @@ export class AgentPort {
   chat(text: string, options: ConversationOptions = {}): Promise<string> { return this.conversation('chat', text, options); }
   run(text: string, options: RunOptions = {}): Promise<string> { return this.conversation('run', text, options); }
   private conversation(method: string, text: string, options: RunOptions): Promise<string> {
+    if (method !== 'run' && 'team' in options) return Promise.reject(new AgentPortError('invalid_params'));
     const params: JsonObject = { text };
+    if ('team' in options) params.team = options.team as unknown as Json;
     if (options.memoryKeys !== undefined) params.memoryKeys = [...options.memoryKeys];
     if (options.reasoningEffort !== undefined) params.reasoningEffort = options.reasoningEffort;
     if (options.model !== undefined) params.model = options.model;
@@ -265,7 +270,7 @@ export class AgentPort {
   deleteRun(runId: string): Promise<Json> { return this.request('deleteRun', { runId }); }
   resolveRun(runId: string, callId: string, result: Json): Promise<Json> { return this.request('resolveRun', { runId, callId, result }); }
   resume(runId: string, options: ResumeOptions = {}): Promise<string> {
-    if ('model' in options || 'reasoningEffort' in options) return Promise.reject(new AgentPortError('invalid_params'));
+    if ('model' in options || 'reasoningEffort' in options || 'team' in options) return Promise.reject(new AgentPortError('invalid_params'));
     const params: JsonObject = { runId };
     for (const key of ['maxTokens', 'contextWindowTokens', 'autoCompact', 'modelTimeoutMs', 'maxStagnantRounds', 'maxToolRounds', 'maxToolCalls', 'maxContextBytes', 'maxToolResultBytes', 'timeoutMs', 'compact', 'toolIdentity'] as const) if (options[key] !== undefined) params[key] = options[key]!;
     const snapshot = new Map(this.tools);

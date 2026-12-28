@@ -1,4 +1,4 @@
-"""AgentPort 0.7.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.8.0: local, asynchronous desktop AI client."""
 import re
 import asyncio
 import inspect
@@ -6,7 +6,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.7.0'
+__version__ = '0.8.0'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
@@ -87,6 +87,8 @@ class AgentPort:
         approval = self._approval if method in ('run', 'resumeRun', 'callTool') else None
         if start:
             await self._start()
+        if method == 'run' and params and 'team' in params and self._capabilities.get('agentTeams') is not True:
+            raise AgentPortError('unsupported_agent_teams')
         if method in ('chat', 'run') and params and 'reasoningEffort' in params:
             if not isinstance(params['reasoningEffort'], str) or not isinstance(params.get('model'), str):
                 raise AgentPortError('invalid_params')
@@ -304,11 +306,12 @@ class AgentPort:
         return await self._conversation('chat', text, model, instructions, timeout_ms, memory_keys, self._token_options(max_tokens, context_window_tokens, auto_compact), reasoning_effort=reasoning_effort, model_timeout_ms=model_timeout_ms)
     async def run(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None,
                   max_tool_rounds=None, max_tool_calls=None, max_context_bytes=None,
-                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None, max_tokens=None, context_window_tokens=None, auto_compact=None):
+                  max_tool_result_bytes=None, persist=False, compact=False, tool_identity=None, model_timeout_ms=None, max_stagnant_rounds=None, max_tokens=None, context_window_tokens=None, auto_compact=None, team=None):
         options = self._agent_options(max_tool_rounds, max_tool_calls, max_context_bytes, max_tool_result_bytes, None if compact is False else compact, tool_identity)
         options.update(self._token_options(max_tokens, context_window_tokens, auto_compact))
         if max_stagnant_rounds is not None: options['maxStagnantRounds'] = max_stagnant_rounds
         if persist is not False: options['persist'] = persist
+        if team is not None: options['team'] = team
         return await self._conversation('run', text, model, instructions, timeout_ms, memory_keys, options, reasoning_effort, model_timeout_ms)
     @staticmethod
     def _agent_options(rounds, calls, context, results, compact, identity):

@@ -15,6 +15,11 @@ public sealed class AgentPortException(string code, JsonNode? errorData = null) 
     public JsonNode? ErrorData { get; } = errorData?.DeepClone();
 }
 
+/// <summary>A specialist in a deterministic team stage. Omitted model inherits the coordinator.</summary>
+public sealed record TeamAgent(string Name, string Instructions, string? Model = null, string? ReasoningEffort = null);
+/// <summary>One to eight sequential stages, each containing one or two concurrent specialists.</summary>
+public sealed record AgentTeam(IReadOnlyList<IReadOnlyList<TeamAgent>> Stages);
+
 public sealed class AgentPortClient : IAsyncDisposable
 {
     const int Limit = 8 * 1024 * 1024;
@@ -122,6 +127,7 @@ public sealed class AgentPortClient : IAsyncDisposable
             parameters!["tools"] = new JsonArray(snapshot.Values.Select(t => (JsonNode)t.Schema.DeepClone()).ToArray());
         if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (method == "run" && parameters?.ContainsKey("team") == true && capabilities["agentTeams"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_agent_teams");
         if (method is "chat" or "run" && parameters?.ContainsKey("reasoningEffort") == true)
         {
             if (parameters["model"] is not JsonValue modelValue || !modelValue.TryGetValue<string>(out _)) throw new AgentPortException("invalid_params");
@@ -279,7 +285,13 @@ public sealed class AgentPortClient : IAsyncDisposable
     public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist));
     public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity, string? reasoningEffort) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), reasoningEffort);
     public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity, string? reasoningEffort, int? modelTimeoutMs, int? maxStagnantRounds) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, BudgetOptions(AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), modelTimeoutMs, maxStagnantRounds), reasoningEffort);
-    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null, string? reasoningEffort = null, int? modelTimeoutMs = null, int? maxStagnantRounds = null, int? maxTokens = null, int? contextWindowTokens = null, bool? autoCompact = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, TokenOptions(BudgetOptions(AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), modelTimeoutMs, maxStagnantRounds), maxTokens, contextWindowTokens, autoCompact), reasoningEffort);
+    public Task<string> RunAsync(string text, string? model, string? instructions, int? timeoutMs, CancellationToken cancellationToken, IReadOnlyList<string>? memoryKeys, int? maxToolRounds, int? maxToolCalls, int? maxContextBytes, int? maxToolResultBytes, bool persist, bool compact, string? toolIdentity, string? reasoningEffort, int? modelTimeoutMs, int? maxStagnantRounds, int? maxTokens, int? contextWindowTokens, bool? autoCompact) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, TokenOptions(BudgetOptions(AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), modelTimeoutMs, maxStagnantRounds), maxTokens, contextWindowTokens, autoCompact), reasoningEffort);
+    public Task<string> RunAsync(string text, string? model = null, string? instructions = null, int? timeoutMs = null, CancellationToken cancellationToken = default, IReadOnlyList<string>? memoryKeys = null, int? maxToolRounds = null, int? maxToolCalls = null, int? maxContextBytes = null, int? maxToolResultBytes = null, bool persist = false, bool compact = false, string? toolIdentity = null, string? reasoningEffort = null, int? modelTimeoutMs = null, int? maxStagnantRounds = null, int? maxTokens = null, int? contextWindowTokens = null, bool? autoCompact = null, AgentTeam? team = null) => ConversationAsync("run", text, model, instructions, timeoutMs, cancellationToken, memoryKeys, TeamOptions(team, TokenOptions(BudgetOptions(AgentOptions(maxToolRounds, maxToolCalls, maxContextBytes, maxToolResultBytes, compact ? true : null, toolIdentity, persist), modelTimeoutMs, maxStagnantRounds), maxTokens, contextWindowTokens, autoCompact)), reasoningEffort);
+    static JsonObject TeamOptions(AgentTeam? team, JsonObject options)
+    {
+        if (team != null) options["team"] = JsonSerializer.SerializeToNode(team, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+        return options;
+    }
     async Task<string> ConversationAsync(string method, string text, string? model, string? instructions, int? timeoutMs, CancellationToken token, IReadOnlyList<string>? memoryKeys, JsonObject? options = null, string? reasoningEffort = null)
     {
         if (reasoningEffort != null) (options ??= new JsonObject())["reasoningEffort"] = reasoningEffort;
