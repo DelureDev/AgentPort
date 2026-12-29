@@ -2,7 +2,7 @@
 
 Python 3.10+; no runtime dependencies. Install the wheel matching your platform.
 
-For AgentPort 0.8.0, use a local build
+For AgentPort 0.8.1, use a local build
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
 from the official GitHub release. No registry package has been published.
 [Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
@@ -202,13 +202,14 @@ Usage returns the last turn or segment report, or null. Report fields include mo
 
 Saved chat IDs contain 1..64 ASCII letters, digits, underscores or hyphens. Explicit saves are encrypted and private to the account/profile. Saving overwrites, restoring replaces active chat, and clear only clears memory. Save/restore/delete return null. Listing returns `{chatId, updatedAtMs, turns}` entries. Older cores reject token features locally with `unsupported_token_usage` and saved chats with `unsupported_chat_storage`. Protocol 1 and existing text returns are unchanged.
 
-### Custom agent teams (0.8.0)
+### Custom agent teams (0.8.1)
 
-Choose model slugs and levels from the connected profile. Obtain consent for the extra model requests before running this example. [Team guide](https://github.com/DelureDev/AgentPort/blob/main/docs/TEAMS.md)
+Choose model slugs and levels from the connected profile. Obtain consent for the extra model requests before running this example. Register `double` locally and install an approval handler before granting `local.double`. [Team guide](https://github.com/DelureDev/AgentPort/blob/main/docs/TEAMS.md)
 
 ```python
-team = {"stages": [
-    [{"name": "analyst", "instructions": "Analyze the task", "model": "YOUR_CHILD_MODEL", "reasoningEffort": "high"},
+team = {"maxDepth": 2, "maxRepeatedCalls": 0, "stages": [
+    [{"name": "analyst", "instructions": "Analyze the task", "model": "YOUR_CHILD_MODEL", "reasoningEffort": "high",
+      "tools": ["local.double"], "budget": {"maxModelCalls": 2, "maxToolCalls": 1}},
      {"name": "critic", "instructions": "Identify risks"}],
     [{"name": "reviewer", "instructions": "Review the earlier outputs"}],
 ]}
@@ -219,6 +220,12 @@ answer = await client.run("Compare the proposed options", model="YOUR_COORDINATO
 
 Names must be unique, case sensitive ASCII identifiers matching `[A-Za-z][A-Za-z0-9_-]{0,63}`. Instructions are required, nonblank and at most 32,000 UTF-8 bytes. An optional nonblank model is at most 256 UTF-8 bytes; omitting it inherits the coordinator model. Optional `reasoningEffort` uses the child's provider default when omitted. `ultra`, `persistent` and `auto` are unavailable for children. The coordinator cannot combine a team with `ultra`. The core checks the structure locally, then validates model access against the connected profile before generation.
 
-Children have no tools. Per-agent tools and budgets are reserved for 0.8.1. Existing run budgets apply to the whole team; each child consumes one `maxToolCalls` slot and zero tool rounds. Each call consumes plan allowance. Teams support existing persistence and resume; resume preserves the saved plan and accepts no new team. Older cores fail locally with `unsupported_agent_teams` before the run is sent.
+Members have no tools by default. Opt in with an exact full-name `tools` list, such as `["local.double", "catalog.search"]`. Wildcards and ungranted tools are rejected. Every scoped tool call requires one explicit host approval, including tools globally configured as `allow`; a missing handler, false result or exception denies. Approval payloads include `callId` and optional `agent` (the member name). Tool events and persisted journal entries may also include `agent`.
+
+Optional team `maxDepth` (integer 1..8) limits the number of sequential stages; it does not enable recursive delegation. Optional `maxRepeatedCalls` (integer 0..512) limits additional calls with the same full tool name and arguments across members and coordinator for the entire run. Zero permits the first call only. Omitted controls retain the core defaults.
+
+Each member may set a `budget` with optional positive integer `maxModelCalls`, `maxToolCalls`, `maxToolRounds`, `maxTokens`, `maxContextBytes` and `maxToolResultBytes`, within shared run ceilings. Shared limits still apply: each member model attempt and each actual tool call consumes one shared `maxToolCalls` slot. Model requests consume plan allowance. Explicit resume renews per-segment limits, retains completed work and the run-wide repeat guard, and accepts no new team.
+
+Cores without `agentTeams` reject all teams locally with `unsupported_agent_teams`. A 0.8.0 core with basic teams but without `agentTeamControls: true` accepts the original plan shape and rejects any requested `maxDepth`, `maxRepeatedCalls`, member `tools` or member `budget` locally with `unsupported_team_controls`, including empty tool lists and budgets.
 
 Run inspection adds `team.stages` with member metadata, state and output; instructions are not exposed. Usage specialists include `name`, `model`, 1-based `stage` and `callId`. Events `agent.started`, `agent.completed` and `agent.failed` include those identifiers and `reasoningEffort` when set. Existing text returns and APIs remain available.

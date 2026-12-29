@@ -7,13 +7,14 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export type JsonObject = { [key: string]: Json };
 export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-plan' | 'reauth-required'; email?: string; warning?: string }
 export interface Model { slug: string; display_name: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string; contextWindowTokens?: number }
-export interface Approval { requestId: number; server: string; name: string; arguments: JsonObject; provider: string }
+export interface Approval { requestId: number; callId?: string; agent?: string; server: string; name: string; arguments: JsonObject; provider: string }
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
 export interface Config { parallelTools?: string[]; operationKeys?: Record<string, string>; provider?: 'chatgpt'; memory?: boolean; mcpServers?: Record<string, { command: string; args?: string[] } | { url: string; tokenEnv?: string }>; permissions?: Record<string, 'ask' | 'allow' | 'deny'> }
 export interface ConversationOptions { maxTokens?: number; contextWindowTokens?: number; autoCompact?: boolean; memoryKeys?: string[]; model?: string; reasoningEffort?: string; instructions?: string; signal?: AbortSignal; onText?: (delta: string) => void; timeoutMs?: number; modelTimeoutMs?: number }
-export interface TeamAgent { name: string; instructions: string; model?: string; reasoningEffort?: string }
-export interface AgentTeam { stages: TeamAgent[][] }
+export interface TeamBudget { maxModelCalls?: number; maxToolCalls?: number; maxToolRounds?: number; maxTokens?: number; maxContextBytes?: number; maxToolResultBytes?: number }
+export interface TeamAgent { name: string; instructions: string; model?: string; reasoningEffort?: string; tools?: string[]; budget?: TeamBudget }
+export interface AgentTeam { stages: TeamAgent[][]; maxDepth?: number; maxRepeatedCalls?: number }
 export interface RunOptions extends ConversationOptions { team?: AgentTeam; maxStagnantRounds?: number; maxToolRounds?: number; maxToolCalls?: number; maxContextBytes?: number; maxToolResultBytes?: number; persist?: boolean; compact?: boolean; toolIdentity?: string }
 export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoningEffort' | 'instructions' | 'persist' | 'team'>;
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
@@ -168,6 +169,10 @@ export class AgentPort {
     }
     options.signal?.throwIfAborted();
     if (method === 'run' && 'team' in params && this.capabilities.agentTeams !== true) throw new AgentPortError('unsupported_agent_teams');
+    if (method === 'run' && params.team && typeof params.team === 'object' && !Array.isArray(params.team) && this.capabilities.agentTeamControls !== true) {
+      const team = params.team;
+      if (['maxDepth', 'maxRepeatedCalls'].some(key => key in team) || Array.isArray(team.stages) && team.stages.some(stage => Array.isArray(stage) && stage.some(member => member && typeof member === 'object' && !Array.isArray(member) && ['tools', 'budget'].some(key => key in member)))) throw new AgentPortError('unsupported_team_controls');
+    }
     if ((method === 'chat' || method === 'run') && params.reasoningEffort !== undefined) {
       if (typeof params.reasoningEffort !== 'string' || typeof params.model !== 'string') throw new AgentPortError('invalid_params');
       if (!this.reasoningEffortSupported || params.reasoningEffort === 'persistent' || params.reasoningEffort === 'ultra' && this.capabilities.ultra !== true) throw new AgentPortError('unsupported_reasoning_effort');
