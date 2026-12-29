@@ -336,12 +336,17 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
             show({"notice": "Explicit run/resume sends context to your selected provider and consumes plan allowance or credits. Checkpoints may contain sensitive task data.",
                   "commands": "pause | cancel | approve NUMBER | deny NUMBER"})
             if args.action == "run" and args.team is not None:
-                show({"notice": "Each member receives the original task and earlier stages' outputs. "
-                                "Model attempts and actual tool calls each spend one shared call. "
-                                "Member grants require approval for every call.",
-                      "stages": len(args.team["stages"]), "memberGrants": member_grants(args.team),
-                      "maxDepth": args.team.get("maxDepth", 8),
-                      "maxRepeatedCalls": args.team.get("maxRepeatedCalls", 0)})
+                grants = member_grants(args.team)
+                summary = {
+                    "notice": "Each member receives the original task and earlier stages' outputs. "
+                              "Model attempts and actual tool calls each spend one shared call. "
+                              "Member grants require approval for every call.",
+                    "stages": len(args.team["stages"]), "memberGrants": grants,
+                    "maxDepth": args.team.get("maxDepth", 8),
+                }
+                if "maxRepeatedCalls" in args.team or any(entry["tools"] for entry in grants):
+                    summary["maxRepeatedCalls"] = args.team.get("maxRepeatedCalls", 0)
+                show(summary)
             if args.action == "run" and args.config and args.prompt == PROMPT:
                 cli.error("Supply --prompt with your own trusted --config")
             view = Demo(client, args.sample)

@@ -148,6 +148,21 @@ class Tests(unittest.IsolatedAsyncioTestCase):
                 str(ROOT / "examples/team-tools.json"), "--grant", "pencil_reader=inventory.stock",
                 "--grant", "pen_reader=inventory.stock"], lambda *a, **k: client, no_lines), 0)
             self.assertEqual(client.calls[1][1]["team"], demo.load_team(ROOT / "examples/team-tools.json"))
+            self.assertEqual(next(row for row in output if "memberGrants" in row)["maxRepeatedCalls"], 1)
+            client.calls.clear()
+            output.clear()
+            self.assertEqual(await demo.main(["run", "--sample", "--model", "fake", "--team",
+                str(ROOT / "examples/team.json")], lambda *a, **k: client, no_lines), 0)
+            self.assertNotIn("maxRepeatedCalls", next(row for row in output if "memberGrants" in row))
+            client.calls.clear()
+            output.clear()
+            with tempfile.TemporaryDirectory() as root:
+                file = Path(root) / "grants.json"
+                file.write_text(json.dumps({"stages": [[{"name": "reader", "instructions": "Read stock",
+                                                         "tools": ["inventory.stock"]}]]}), encoding="utf-8")
+                self.assertEqual(await demo.main(["run", "--sample", "--model", "fake", "--team", str(file),
+                    "--grant", "reader=inventory.stock"], lambda *a, **k: client, no_lines), 0)
+                self.assertEqual(next(row for row in output if "memberGrants" in row)["maxRepeatedCalls"], 0)
             client.calls.clear()
             output.clear()
             client.state["team"] = {"stages": [[{"name": "reader", "tools": ["inventory.stock"]}]]}

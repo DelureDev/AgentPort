@@ -99,7 +99,7 @@ async def reconcile(client, run_id, call_id, verify_receipt):
 
 `resolve_run` accepts the host's verified result for exactly one unknown call. It does not execute the tool or contact the provider. A receipt must be suitable to send back to the model. The core cannot independently verify arbitrary business semantics. If there is no trustworthy status mechanism, stop and ask the user to reconcile against the target system. Leave the task blocked if the outcome is uncertain. A fresh task, another profile or a different key can still cause a duplicate. **There is no general exactly-once guarantee.**
 
-For a team, also verify the journal entry’s `agent` and the configured destination. A reconciled result goes to the requesting member or coordinator. Each unsent action needs fresh approval after a restart. A verified receipt does not restart the task or undo cancellation. [Team recovery](TEAMS.md#inspect-and-recover) explains how to distinguish a renewable budget from a plan that cannot proceed.
+For a team, also verify the journal entry’s `agent` and the configured destination. A reconciled result goes to the requesting member or coordinator. In a team with member grants, each unsent action needs fresh approval after a restart. Teams without member grants retain the host’s configured `ask`, `allow` and `deny` policies. A verified receipt does not restart the task or undo cancellation. [Team recovery](TEAMS.md#inspect-and-recover) explains how to distinguish a renewable budget from a plan that cannot proceed.
 
 ## Context, storage and cleanup
 
