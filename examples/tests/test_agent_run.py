@@ -2,8 +2,10 @@
 import argparse
 import asyncio
 import importlib.util
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +47,99 @@ def args(action="run"):
 
 
 class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_member_grants_require_exact_cli_authorization_before_client(self):
+        plan = {"maxDepth": 1, "maxRepeatedCalls": 0, "stages": [[{
+            "name": "stock", "instructions": "Read synthetic stock", "tools": ["inventory.stock"],
+            "budget": {"maxModelCalls": 2, "maxToolCalls": 1}}]]}
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / "team.json"
+            file.write_text(json.dumps(plan), encoding="utf-8")
+            base = ["run", "--sample", "--model", "fake", "--team", str(file)]
+            for grants in ([], ["--grant", "other=inventory.stock"],
+                           ["--grant", "stock=inventory.stock", "--grant", "stock=local.write"],
+                           ["--grant", "stock=inventory.stock", "--grant", "stock=inventory.stock"]):
+                with self.assertRaises(SystemExit):
+                    await demo.main(base + grants, lambda *a, **k: self.fail("client created before authorization"), no_lines)
+            parsed = demo.parser().parse_args(base + ["--grant", "stock=inventory.stock"])
+            demo.authorize_grants(parsed, demo.parser())
+            self.assertEqual(parsed.team, plan)
+
+    async def test_team_controls_are_validated_without_echoing_plan(self):
+        plan = {"stages": [[{"name": "reader", "instructions": "private instructions"}]]}
+        invalid = [{**plan, "maxDepth": value} for value in (0, 9, True, 1.5)]
+        invalid += [{**plan, "maxRepeatedCalls": value} for value in (-1, 513, True)]
+        invalid += [{**plan, "stages": plan["stages"] * 2, "maxDepth": 1}]
+        for field in ("maxModelCalls", "maxToolCalls", "maxToolRounds", "maxTokens", "maxContextBytes", "maxToolResultBytes"):
+            invalid.append({"stages": [[{**plan["stages"][0][0], "budget": {field: 0}}]]})
+        invalid += [{"stages": [[{**plan["stages"][0][0], "tools": [tool]}]]}
+                    for tool in ("*", "inventory.*", "local.bad.name", "s" * 33 + ".stock")]
+        invalid += [{"stages": [[{**plan["stages"][0][0], "budget": {field: value}}]]}
+                    for field, value in (("maxModelCalls", 513), ("maxToolCalls", 513), ("maxToolRounds", 513),
+                                         ("maxTokens", 1000000001), ("maxContextBytes", 8388609),
+                                         ("maxToolResultBytes", 1048577))]
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / "team.json"
+            for value in invalid:
+                file.write_text(json.dumps(value), encoding="utf-8")
+                with self.assertRaises(argparse.ArgumentTypeError) as fault:
+                    demo.load_team(file)
+                self.assertNotIn("private instructions", str(fault.exception))
+
+    async def test_approval_actor_and_call_id_without_private_metadata(self):
+        output = []
+        view = demo.Demo(Fake(), sample=True, output=output.append)
+        request = dict(server="inventory", name="inventory.stock", provider="chatgpt",
+                       arguments={"item": "pen"}, agent="reader", callId="c1", private="secret")
+        pending = asyncio.create_task(view.approve(request))
+        await asyncio.sleep(0)
+        self.assertEqual(output[-1]["request"]["agent"], "reader")
+        self.assertEqual(output[-1]["request"]["callId"], "c1")
+        self.assertNotIn("private", output[-1]["request"])
+        view.pending["1"].set_result(False)
+        self.assertFalse(await pending)
+        view.event({"type": "tool.started", "agent": "reader", "callId": "c1", "arguments": "private"})
+        self.assertEqual(output[-1], {"type": "tool.started", "agent": "reader", "callId": "c1"})
+
+    async def test_resume_shows_stored_grants_without_private_outputs(self):
+        client, output = Fake(), []
+        client.state["team"] = {"stages": [[{"name": "reader", "tools": ["inventory.stock"],
+                                                "instructions": "private", "output": "private"}]]}
+        self.assertEqual(await demo.Demo(client, output=output.append).execute(args("resume"), no_lines()), 0)
+        self.assertIn({"memberGrants": [{"agent": "reader", "tools": ["inventory.stock"]}],
+                       "notice": "Stored grants remain unchanged; each tool call still requires approval."}, output)
+        self.assertNotIn("private", str(output))
+
+    async def test_tool_plan_run_and_resume_inspection_before_configuration(self):
+        from unittest.mock import patch
+        output = []
+        class Connected(Fake):
+            async def get_session(self): return {"state": "connected"}
+            async def configure(self, config):
+                self.calls.append("configure")
+                if self.state.get("team"):
+                    self_test.assertTrue(any("memberGrants" in entry for entry in output))
+            async def list_tools(self): return [{"name": "inventory.stock", "permission": "ask"}]
+        self_test = self
+        client = Connected()
+        with patch.object(demo, "show", side_effect=output.append):
+            self.assertEqual(await demo.main(["run", "--sample", "--model", "fake", "--team",
+                str(ROOT / "examples/team-tools.json"), "--grant", "pencil_reader=inventory.stock",
+                "--grant", "pen_reader=inventory.stock"], lambda *a, **k: client, no_lines), 0)
+            self.assertEqual(client.calls[1][1]["team"], demo.load_team(ROOT / "examples/team-tools.json"))
+            client.calls.clear()
+            output.clear()
+            client.state["team"] = {"stages": [[{"name": "reader", "tools": ["inventory.stock"]}]]}
+            self.assertEqual(await demo.main(["resume", "r1", "--sample"], lambda *a, **k: client, no_lines), 0)
+            self.assertEqual(client.calls[0], "configure")
+            self.assertNotIn("team", client.calls[1][1])
+            client.calls.clear()
+            client.state.update(recovery="verify_operation", calls=[{"state": "unknown"}])
+            self.assertEqual(await demo.main(["resume", "r1", "--sample"], lambda *a, **k: client, no_lines), 2)
+            self.assertEqual(client.calls, [])
+        for extra in (["--grant", "reader=inventory.stock"], ["--team", str(ROOT / "examples/team.json")]):
+            with self.assertRaises(SystemExit):
+                demo.parser().parse_args(["resume", "r1", "--sample", *extra])
+
     async def test_staged_team_and_safe_progress(self):
         client, output = Fake(), []
         config = demo.parser().parse_args(["run", "--sample", "--model", "fake", "--team",
