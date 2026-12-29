@@ -2,7 +2,7 @@
 
 ## Long-running agent CLI
 
-Install the AgentPort 0.8.0 Python wheel for your platform. This demo
+Install the AgentPort 0.8.1 Python wheel for your platform. This demo
 uses your own eligible, separately authenticated ChatGPT session. It never signs
 in automatically. Running or resuming sends task context to the provider and
 consumes plan allowance or credits if enabled. MCP servers run with your host
@@ -19,6 +19,34 @@ python examples/agent_run.py --profile agent-demo run --sample --model YOUR_MODE
 
 To run three specialists before the coordinator, add `--team examples/team.json` to the sample run. This sends the task to an analyst and critic in parallel, then sends their findings to a reviewer. Each member uses a separate generation request. Only the coordinator can use the inventory tool. Review the [plan](team.json) and [team guide](../docs/TEAMS.md) first. Use the same profile and omit `--team` when resuming.
 
+The optional [tool-enabled plan](team-tools.json) gives two named readers one
+synthetic inventory lookup each, followed by a reviewer and coordinator. Review
+its instructions, grants and budgets first, then explicitly authorize **every**
+grant on the command line:
+
+```powershell
+python examples/agent_run.py --profile agent-demo run --sample --model YOUR_MODEL --team examples/team-tools.json --grant pencil_reader=inventory.stock --grant pen_reader=inventory.stock
+```
+
+Missing, extra and duplicate grants stop before client creation or server
+configuration. A grant permits that member to request the exact tool; the host
+still asks before each individual call. It never creates an `allow` rule. The
+original `team.json` needs no grants and continues to work. A custom trusted plan
+may grant an exact MCP name or `local.name`; this sample config provides only
+`inventory.stock`.
+
+`team.maxDepth` accepts 1 through 8 and caps the number of ordered stages; members
+cannot create recursive agents. `team.maxRepeatedCalls` accepts 0 through 512
+additional identical actions across the whole run. Its default is 0 for a
+tool-enabled team. The sample permits one additional identical action so the
+coordinator can verify the lower-stock observation. Each member's optional
+`budget` has positive integer fields `maxModelCalls`, `maxToolCalls`,
+`maxToolRounds`, `maxTokens`, `maxContextBytes` and `maxToolResultBytes`, applied
+per run/resume segment. Model attempts and actual tool calls each consume one
+shared call, as well as their applicable member budgets. Increase `--calls` for
+a larger reviewed plan. These local limits do not guarantee a provider charge
+ceiling.
+
 Add `--max-tokens 50000 --context-window-tokens 32000 --auto-compact` to `run` or `resume` to try the [token controls](../docs/USAGE.md). The demo displays reported input and output, cached input, estimated context fill and warning codes. A generation already in progress may cross the local threshold. Use `--no-auto-compact` to turn compaction off on resume.
 
 The bundled server checks fixed synthetic pencil and pen stock. The default task
@@ -28,10 +56,11 @@ database operations. To use an independently reviewed MCP server, replace
 Use `ask` permissions for actions requiring approval; the demo refuses configs
 with `allow` tools. Sample approvals accept only the two exact inventory lookups.
 
-Progress lines show actual sequenced events, run IDs, rounds, tool call IDs,
+Progress lines show actual sequenced events, run IDs, rounds, actors, tool call IDs,
 statuses and budgets. At an approval prompt inspect the displayed exact request,
 then type `approve NUMBER` or `deny NUMBER`. Approval applies once to that pending
-call; stale numbers do nothing, and EOF denies outstanding/future approvals.
+call; the request shows the immutable member actor (or `coordinator`) and call ID
+when supplied by the core. Stale numbers do nothing, and EOF denies outstanding/future approvals.
 Progress does not show hidden reasoning. Tool arguments are displayed only for
 the explicit approval decision. A final result is printed as `finalAnswer`.
 
@@ -50,10 +79,17 @@ python examples/agent_run.py --profile agent-demo delete RUN_ID
 python examples/agent_run.py --profile agent-demo sign-out
 ```
 
+Resume accepts neither `--team` nor `--grant`: stored member grants are immutable.
+Before configuring servers or sending another model request, it displays those
+grants and a recovery summary without printing member instructions, private
+outputs or tool results. Review the stored grants before approving a resumed
+call. Use the explicit `get` command when you need the full checkpoint and call
+journal for recovery; its output can contain sensitive task data.
+
 Do not open two active clients with the same profile. Use the live terminal
 commands during a run; separate-process controls apply after that client exits.
 `--rounds` (default 20), `--calls` (64), and `--timeout-ms` (600000) control each
-run/resume budget. In 0.8.0 the ceilings are 512 rounds, 512 calls and 24 hours.
+run/resume budget. In 0.8.1 the ceilings are 512 rounds, 512 calls and 24 hours.
 Use `--model-timeout-ms` for each model response. `--max-stagnant-rounds`
 defaults to 3 and accepts 0 to disable the repeated-action check. With
 `--reasoning-effort ultra` on a supported model, each specialist uses a call
@@ -185,7 +221,7 @@ For C#, create a .NET 8 console project, copy `Inventory.cs` to `Program.cs`, ad
 the matching `AgentPort.RID` package from your local artifact directory, then run:
 
 ```powershell
-dotnet add package AgentPort.win-x64 --version 0.8.0 --source ABSOLUTE_PACKAGES_PATH
+dotnet add package AgentPort.win-x64 --version 0.8.1 --source ABSOLUTE_PACKAGES_PATH
 dotnet run -- ABSOLUTE_CONFIG_PATH
 ```
 

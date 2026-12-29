@@ -2,7 +2,9 @@
 
 [Install a signed SDK](GUIDE.md#install-the-sdk) · [Run and resume a task](AGENT-RUNS.md) · [Protocol](PROTOCOL.md#usage-and-saved-chats)
 
-AgentPort 0.8.0 keeps existing text returns. The calls below assume a connected client and the user’s permission to send a message and save the conversation. Each example makes a real model request that can consume plan allowance. A local token threshold cannot guarantee a bill or a remaining plan quota.
+AgentPort 0.8.1 keeps existing text returns. The calls below assume a connected client and the user’s permission to send a message and save the conversation. Each example makes a real model request that can consume plan allowance. A local token threshold cannot guarantee a bill or a remaining plan quota.
+
+A [team member’s budget](TEAMS.md#budgets-and-repeat-limits) can lower its model, tool, context and token allowances. Check `getRun.team.stages` for each member’s current segment counters and `usage.specialists` for cumulative model counts across retries. A member’s `tokensUsed` is null if any request has no reported usage.
 
 ## Read the latest report
 

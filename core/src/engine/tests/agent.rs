@@ -624,14 +624,14 @@ async fn provider_limits_and_interrupted_resume() {
 }
 
 #[cfg(feature = "mcp")]
-mod transport {
+pub(super) mod transport {
     use super::*;
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    async fn server() -> (
+    pub(in crate::engine::tests) async fn server() -> (
         Value,
         Arc<AtomicUsize>,
         Arc<AtomicUsize>,
@@ -697,7 +697,7 @@ mod transport {
             task,
         )
     }
-    fn commit(id: &str) -> Output {
+    pub(in crate::engine::tests) fn commit(id: &str) -> Output {
         turn(vec![
             json!({"type":"function_call","name":registry::alias("srv.commit"),"call_id":id,"arguments":r#"{"nonce":"op-private"}"#}),
         ])

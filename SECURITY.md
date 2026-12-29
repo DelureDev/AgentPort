@@ -37,9 +37,11 @@ See the [authentication implementation notes](docs/AUTH.md) and [host responsibi
 
 ## Agent teams
 
-Construct [team plans](docs/TEAMS.md) in trusted host code. Show the user which models participate and how many requests the plan adds. The original task goes to every member. Each later stage sees earlier findings. A member can quote private text in a finding. Exclude data that must stay with one participant. Only the coordinator receives selected profile notes and tool schemas. Treat member reports as untrusted model output and enforce permissions in the host, including when a reviewer recommends an action.
+Construct [team plans](docs/TEAMS.md) in trusted host code. Show the user which models participate and how many requests the plan adds. The original task goes to every member. Each later stage sees earlier findings. A member can quote private text in a finding. Exclude data that must stay with one participant. Only the coordinator receives selected profile notes. Members receive schemas for their own grants and their own tool results. The coordinator and later stages can see anything a member quotes in its report. Treat member reports as untrusted model output and enforce permissions in the host, including when a reviewer recommends an action.
 
-Team instructions and outputs are part of opt-in encrypted checkpoints. Full inspection exposes results. Avoid logging them or copying them into diagnostics. A missing specialist response can be charged again on explicit resume.
+Grant only exact host or MCP tool names. In a team with grants, check the optional `agent`, `callId`, endpoint, arguments and intended effect at every approval. No `agent` means the coordinator. Keep approval prompts independent of tool and model content. For a durable host tool, bind `toolIdentity` to the implementation and destination. Use server-side idempotency keys and verify uncertain outcomes against an independent receipt before resolving. Repeats with different arguments and new runs can still perform the same business action.
+
+Team instructions, private tool histories and outputs are part of opt-in encrypted checkpoints. Full inspection exposes results. Avoid logging them or copying them into diagnostics. A missing specialist response can be charged again on explicit resume.
 
 ## Agent checkpoints
 

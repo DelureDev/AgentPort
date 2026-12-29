@@ -25,7 +25,7 @@ if (args.Contains("--fake"))
             case "getUsage": case "saveChat": case "restoreChat": case "deleteChat": result = null; break;
             case "listChats": result = new JsonArray(new JsonObject { ["chatId"] = "saved", ["updatedAtMs"] = 123, ["turns"] = 2 }); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = "0.8.0", ["capabilities"] = new JsonObject { ["agentTeams"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = f["params"]!["profile"]?.GetValue<string>() == "v080" ? "0.8.0" : "0.8.1", ["capabilities"] = new JsonObject { ["agentTeams"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["agentTeamControls"] = f["params"]!["profile"]?.GetValue<string>() != "v080", ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -41,13 +41,14 @@ if (args.Contains("--fake"))
             case "listTools": result = new JsonArray(); break;
             case "recall": result = JsonValue.Create("stored"); break;
             case "callTool":
-                Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "approval-1", ["method"] = "approve", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["server"] = "sample", ["name"] = f["params"]!["name"]!.DeepClone(), ["arguments"] = new JsonObject(), ["provider"] = "chatgpt" } }.ToJsonString());
+                Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "approval-1", ["method"] = "approve", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["server"] = "sample", ["name"] = f["params"]!["name"]!.DeepClone(), ["arguments"] = new JsonObject(), ["provider"] = "chatgpt", ["callId"] = "member-call-1", ["agent"] = "analyst" } }.ToJsonString());
                 result = JsonNode.Parse(Console.ReadLine()!)!["result"]!.DeepClone(); break;
             case "run":
                 Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = "tool-1", ["method"] = "tool", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["name"] = "echo", ["arguments"] = new JsonObject { ["value"] = "ok" }, ["callId"] = "one", ["round"] = 1 } }.ToJsonString());
                 result = JsonValue.Create(Console.ReadLine()); break;
             case "cancel": continue;
         }
+        if (f["method"]?.GetValue<string>() == "initialize" && f["params"]!["profile"]?.GetValue<string>() == "v080") result!["capabilities"]!.AsObject().Remove("agentTeamControls");
         Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["result"] = result }.ToJsonString());
     }
     return;
@@ -66,6 +67,33 @@ var team = new AgentTeam(new TeamAgent[][] {
     new[] { new TeamAgent("analyst", "Analyze", "child-model", "high"), new TeamAgent("critic", "Find risks") },
     new[] { new TeamAgent("reviewer", "Review earlier outputs") }
 });
+// Keep the 0.8.0 constructor and Deconstruct signatures binary compatible.
+Check(typeof(TeamAgent).GetConstructor(new[] { typeof(string), typeof(string), typeof(string), typeof(string) }) != null);
+Check(typeof(AgentTeam).GetConstructor(new[] { typeof(IReadOnlyList<IReadOnlyList<TeamAgent>>) }) != null);
+Check(typeof(TeamAgent).GetMethod("Deconstruct", new[] { typeof(string).MakeByRefType(), typeof(string).MakeByRefType(), typeof(string).MakeByRefType(), typeof(string).MakeByRefType() }) != null);
+Check(typeof(AgentTeam).GetMethod("Deconstruct", new[] { typeof(IReadOnlyList<IReadOnlyList<TeamAgent>>).MakeByRefType() }) != null);
+Check(typeof(AgentTeam).Assembly.GetName().Version == new Version(0, 8, 0, 0));
+var controls = new[] {
+    team with { MaxDepth = 2 }, team with { MaxRepeatedCalls = 0 },
+    new AgentTeam(new[] { new[] { new TeamAgent("analyst", "Analyze") { Tools = Array.Empty<string>() } } }),
+    new AgentTeam(new[] { new[] { new TeamAgent("analyst", "Analyze") { Tools = new[] { "local.double", "catalog.search" }, Budget = new TeamBudget { MaxModelCalls = 2, MaxToolCalls = 3, MaxToolRounds = 1, MaxTokens = 100, MaxContextBytes = 4096, MaxToolResultBytes = 1024 } } } })
+};
+foreach (var profile in new[] { "default", "v080" }) {
+    await using var controlled = new AgentPortClient("Test", processStartInfo: Fake(), profile: profile);
+    Check(JsonNode.Parse(await controlled.RunAsync("effort-echo", team: team))!["team"] != null);
+    foreach (var item in controls) {
+        if (profile == "v080") {
+            try { await controlled.RunAsync("effort-echo", team: item); throw new Exception("Controls accepted by 0.8.0"); }
+            catch (AgentPortException e) { Check(e.Code == "unsupported_team_controls"); }
+        } else {
+            var actual = JsonNode.Parse(await controlled.RunAsync("effort-echo", team: item))!["team"]!;
+            Check(actual["maxDepth"]?.GetValue<int>() == item.MaxDepth);
+            Check(actual["maxRepeatedCalls"]?.GetValue<int>() == item.MaxRepeatedCalls);
+            if (item.Stages[0][0].Budget != null) Check(actual["stages"]![0]![0]!["budget"]!["maxModelCalls"]!.GetValue<int>() == 2);
+            if (item.Stages[0][0].Tools != null) Check(actual["stages"]![0]![0]!["tools"]!.AsArray().Count == item.Stages[0][0].Tools!.Count);
+        }
+    }
+}
 foreach (var profile in new[] { "default", "legacy" })
 {
     await using var teams = new AgentPortClient("Test", processStartInfo: Fake(), profile: profile);
@@ -197,6 +225,10 @@ await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
     Check((await client.ListToolsAsync())!.AsArray().Count == 0);
     await client.RememberAsync("sample", "stored"); Check(await client.RecallAsync("sample") == "stored"); await client.ForgetAsync("sample");
     Check(!(await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
+    JsonObject? approvalIdentity = null;
+    client.OnApproval((JsonObject p) => { approvalIdentity = p.DeepClone().AsObject(); return false; });
+    Check(!(await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
+    Check(approvalIdentity?["callId"]?.GetValue<string>() == "member-call-1" && approvalIdentity?["agent"]?.GetValue<string>() == "analyst");
     client.OnApproval((JsonObject p) => p["server"]!.GetValue<string>() == "sample");
     Check((await client.CallToolAsync("sample.echo", new()))!.GetValue<bool>());
     client.OnApproval((Func<JsonObject, bool>)(_ => throw new Exception("secret")));

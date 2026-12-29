@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 · Agent permissions and recovery
+
+- Grant each [team member](docs/TEAMS.md) specific host or MCP tools. Calls from teams with grants require per-action approval for members and coordinator. The [CLI](examples/README.md#long-running-agent-cli) checks each grant before connecting to servers.
+- Limit member model requests, tool calls, rounds, tokens, context and result bytes inside the shared budget. Set `maxDepth` and a run-wide `maxRepeatedCalls` limit.
+- Keep receipts in the requesting member’s history. Recheck access and identity on resume, request consent again for unsent actions and require reconciliation of uncertain effects. Preserve completed 0.8.0 team work.
+- Support these controls in Python, Node.js, TypeScript and .NET through protocol 1 and `agentTeamControls`. Older cores can still run original team plans. [Upgrade guide](docs/GUIDE.md#upgrade-from-080)
+
 ## 0.8.0 · Agent teams
 
 - Define a [team](docs/TEAMS.md) on a Python, JavaScript, TypeScript or C# run. Assign instructions, models and reasoning levels to named specialists. Run pairs in parallel and add a separate review stage before synthesis.

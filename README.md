@@ -2,7 +2,7 @@
 
 ![AgentPort — ChatGPT for local apps](docs/assets/banner.svg)
 
-[![AgentPort 0.8.0 · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.8.0)
+[![AgentPort 0.8.1 · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.8.1)
 
 **Build a desktop app that works with your ChatGPT plan.** Start with an idea and an AI coding assistant, or add ChatGPT to an app you already have. AgentPort is the library your app uses to sign people in and stream replies. Each person connects their own eligible account. No developer API key required.
 
@@ -32,7 +32,7 @@ https://github.com/DelureDev/AgentPort/blob/main/docs/INTEGRATION.md
 https://github.com/DelureDev/AgentPort/blob/main/docs/GUIDE.md
 https://github.com/DelureDev/AgentPort/blob/main/examples/first-chat.md
 Check my OS and processor. Verify the SDK before installing locally.
-https://github.com/DelureDev/AgentPort/releases/tag/v0.8.0
+https://github.com/DelureDev/AgentPort/releases/tag/v0.8.1
 
 Start with invoice-24.pdf, invoice-25.pdf and beach.jpg as text.
 Show a preview and a table of suggested folders. Never scan or move
@@ -72,7 +72,7 @@ Prebuilt packages support **Windows x64**, **macOS 11+ on Apple silicon** and **
 
 [Python](examples/first-chat.md#python) · [JavaScript](examples/first-chat.md#javascript) · [TypeScript](examples/first-chat.md#typescript) · [C#](examples/first-chat.md#c)
 
-[Download the examples ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip). The walkthroughs fetch the matching package from [the signed release](https://github.com/DelureDev/AgentPort/releases/tag/v0.8.0). We have no registry packages on PyPI, npm or NuGet. [Verify downloads](docs/SIGNING.md) · [Build from source](docs/LOCAL-BUILD.md)
+[Download the examples ZIP](https://github.com/DelureDev/AgentPort/archive/refs/heads/main.zip). The walkthroughs fetch the matching package from [the signed release](https://github.com/DelureDev/AgentPort/releases/tag/v0.8.1). We have no registry packages on PyPI, npm or NuGet. [Verify downloads](docs/SIGNING.md) · [Build from source](docs/LOCAL-BUILD.md)
 
 ## Will my plan work?
 
@@ -106,9 +106,11 @@ If the model offers [Ultra](docs/PROTOCOL.md#ultra), it can split independent qu
 
 ## Run a team
 
-Choose the specialists in your app. For example, run an analyst and a critic in parallel, ask a third model to review both findings and have the coordinator deliver one answer. Each member can use a different model, reasoning level and set of instructions. Only the coordinator can request tools. Each specialist consumes an additional model request.
+Choose the specialists in your app. For example, run an analyst and a critic in parallel, ask a third model to review both findings and have the coordinator deliver one answer. Each member can use a different model, reasoning level and set of instructions. Members start without tools. Grant a reader access to `inventory.stock`, give it one lookup and leave the reviewer without tools. When any member has a grant, every action needs approval, including the coordinator’s. Model requests use the connected user’s plan.
 
-[Team examples for all SDKs](docs/TEAMS.md) · [Try the inventory team](examples/team.json) · [Roadmap to 1.0](ROADMAP.md)
+Set per-member limits within the shared budget. After a restart, review the saved work and verify any uncertain operation against the target service before continuing.
+
+[Team examples for all SDKs](docs/TEAMS.md) · [Try the inventory team](examples/team.json) · [Review the tool grants](examples/team-tools.json) · [Roadmap to 1.0](ROADMAP.md)
 
 ## Longer agent tasks
 
@@ -116,7 +118,7 @@ Each `run` or explicit resume allows up to 24 hours, 512 tool rounds and 512 cal
 
 Follow real events, pause or cancel, and opt into encrypted checkpoints to resume after restarting. If a tool reply is lost, the app must verify the outcome before continuing.
 
-[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). These APIs are included in every 0.8.0 SDK.
+[Build locally](docs/LOCAL-BUILD.md) · [Try the agent demo](examples/README.md#long-running-agent-cli) · [Choose budgets and recover safely](docs/AGENT-RUNS.md). These APIs are included in every 0.8.1 SDK.
 
 ## Context, usage and saved chats
 

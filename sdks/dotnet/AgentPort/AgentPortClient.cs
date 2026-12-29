@@ -16,9 +16,27 @@ public sealed class AgentPortException(string code, JsonNode? errorData = null) 
 }
 
 /// <summary>A specialist in a deterministic team stage. Omitted model inherits the coordinator.</summary>
-public sealed record TeamAgent(string Name, string Instructions, string? Model = null, string? ReasoningEffort = null);
+public sealed record TeamAgent(string Name, string Instructions, string? Model = null, string? ReasoningEffort = null)
+{
+    public IReadOnlyList<string>? Tools { get; init; }
+    public TeamBudget? Budget { get; init; }
+}
+/// <summary>Optional positive per-member limits, bounded by the shared run ceilings.</summary>
+public sealed record TeamBudget
+{
+    public int? MaxModelCalls { get; init; }
+    public int? MaxToolCalls { get; init; }
+    public int? MaxToolRounds { get; init; }
+    public int? MaxTokens { get; init; }
+    public int? MaxContextBytes { get; init; }
+    public int? MaxToolResultBytes { get; init; }
+}
 /// <summary>One to eight sequential stages, each containing one or two concurrent specialists.</summary>
-public sealed record AgentTeam(IReadOnlyList<IReadOnlyList<TeamAgent>> Stages);
+public sealed record AgentTeam(IReadOnlyList<IReadOnlyList<TeamAgent>> Stages)
+{
+    public int? MaxDepth { get; init; }
+    public int? MaxRepeatedCalls { get; init; }
+}
 
 public sealed class AgentPortClient : IAsyncDisposable
 {
@@ -128,6 +146,8 @@ public sealed class AgentPortClient : IAsyncDisposable
         if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (method == "run" && parameters?.ContainsKey("team") == true && capabilities["agentTeams"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_agent_teams");
+        if (method == "run" && parameters?["team"] is JsonObject team && capabilities["agentTeamControls"]?.ToJsonString() != "true" &&
+            (team.ContainsKey("maxDepth") || team.ContainsKey("maxRepeatedCalls") || team["stages"] is JsonArray stages && stages.OfType<JsonArray>().SelectMany(stage => stage).OfType<JsonObject>().Any(member => member.ContainsKey("tools") || member.ContainsKey("budget")))) throw new AgentPortException("unsupported_team_controls");
         if (method is "chat" or "run" && parameters?.ContainsKey("reasoningEffort") == true)
         {
             if (parameters["model"] is not JsonValue modelValue || !modelValue.TryGetValue<string>(out _)) throw new AgentPortException("invalid_params");

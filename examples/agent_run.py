@@ -1,8 +1,9 @@
-"""Interactive agent tech demo. Requires the AgentPort 0.8.0 SDK and its bundled core."""
+"""Interactive agent tech demo. Requires the AgentPort 0.8.1 SDK and its bundled core."""
 import argparse
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import threading
@@ -35,7 +36,7 @@ def show(value):
                 "tool.denied": "-", "tool.approval_required": "?"}.get(kind, " ")
         budget = value.get("budget", {})
         # Never interpolate untrusted provider call IDs directly into a terminal.
-        details = json.dumps({k: value[k] for k in ("name", "stage", "callId", "error", "model", "reasoningEffort") if k in value})
+        details = json.dumps({k: value[k] for k in ("name", "agent", "stage", "callId", "error", "model", "reasoningEffort") if k in value})
         print(f"{mark} {value['seq']:>4}   round {value.get('round', '-'):>2}   {kind:<24} "
               f"{budget.get('callsRemaining', 0):>2} calls left   {details}", flush=True)
         if kind in ("run.started", "run.resumed"):
@@ -74,18 +75,30 @@ async def console_lines():
 
 
 class Demo:
-    def __init__(self, client, sample=False, output=show):
-        self.client, self.sample, self.output = client, sample, output
+    def __init__(self, client, sample=False, output=None):
+        self.client, self.sample = client, sample
+        self.output = output if output is not None else show
         self.run_id = None
         self.pending = {}
         self.next_approval = 0
         self.input_closed = False
 
+    def recovery(self, state):
+        self.output({k: state[k] for k in ("runId", "status", "reason", "resumable", "recovery") if k in state})
+        self.output({"memberGrants": member_grants(state.get("team")),
+                     "notice": "Stored grants remain unchanged; each tool call still requires approval."})
+        if (not state.get("resumable") or state.get("recovery") == "verify_operation" or
+            any(c.get("state") in ("unknown", "sent") for c in state.get("calls", []))):
+            self.output({"refused": "Recovery requires external verification; no automatic retry.",
+                         "runId": state.get("runId")})
+            return False
+        return True
+
     def event(self, event):
         self.run_id = event.get("runId", self.run_id)
         # Render only observed progress, never model reasoning or tool payloads.
         self.output({k: event[k] for k in (
-            "runId", "seq", "type", "round", "stage", "callId", "server", "name",
+            "runId", "seq", "type", "round", "stage", "callId", "agent", "server", "name",
             "description", "timestampMs", "durationMs", "status", "budget", "error", "model", "reasoningEffort", "usage"
         ) if k in event})
 
@@ -103,7 +116,12 @@ class Demo:
         token = str(self.next_approval)
         future = asyncio.get_running_loop().create_future()
         self.pending[token] = future
-        self.output({"approval": token, "request": request,
+        # Only approval fields are public; providers may attach private metadata.
+        public = {k: request[k] for k in ("server", "name", "provider", "arguments", "callId") if k in request}
+        public["role"] = "member" if "agent" in request else "coordinator"
+        if "agent" in request:
+            public["agent"] = request["agent"]
+        self.output({"approval": token, "request": public,
                      "decision": f"Type approve {token} or deny {token}; this exact call only."})
         try:
             return await future
@@ -133,7 +151,7 @@ class Demo:
                 if not future.done():
                     future.set_result(False)
 
-    async def execute(self, args, lines):
+    async def execute(self, args, lines, resume_checked=False):
         self.client.on_event(self.event).on_approval(self.approve)
         options = dict(max_tool_rounds=args.rounds, max_tool_calls=args.calls,
                        timeout_ms=args.timeout_ms)
@@ -144,13 +162,7 @@ class Demo:
         controls = asyncio.create_task(self.commands(lines))
         try:
             if args.action == "resume":
-                state = await self.client.get_run(args.run_id)
-                self.output(state)
-                if (not state.get("resumable") or
-                    state.get("recovery") == "verify_operation" or
-                    any(c.get("state") in ("unknown", "sent") for c in state.get("calls", []))):
-                    self.output({"refused": "Recovery requires external verification; no automatic retry.",
-                                 "runId": args.run_id})
+                if not resume_checked and not self.recovery(await self.client.get_run(args.run_id)):
                     return 2
                 self.run_id = args.run_id
                 answer = await self.client.resume(args.run_id, **options)
@@ -171,6 +183,20 @@ class Demo:
             await asyncio.gather(controls, return_exceptions=True)
 
 
+def member_grants(team):
+    return [{"agent": member["name"], "tools": member.get("tools", [])}
+            for stage in (team or {}).get("stages", []) for member in stage]
+
+
+def authorize_grants(args, cli):
+    """Authorize exactly the loaded plan, before configuring any server."""
+    expected = {f"{entry['agent']}={tool}" for entry in member_grants(args.team)
+                for tool in entry["tools"]}
+    grants = args.grant
+    if len(grants) != len(set(grants)) or set(grants) != expected:
+        cli.error("Supply --grant MEMBER=TOOL exactly once for each tool in the reviewed team plan; extra or missing grants are refused.")
+
+
 def load_team(path):
     try:
         with Path(path).open("rb") as file:
@@ -178,11 +204,50 @@ def load_team(path):
         if len(data) > 1024 * 1024:
             raise ValueError()
         plan = json.loads(data.decode("utf-8"))
-        if not isinstance(plan, dict) or not isinstance(plan.get("stages"), list) or not plan["stages"]:
+        if not isinstance(plan, dict) or set(plan) - {"stages", "maxDepth", "maxRepeatedCalls"}:
             raise ValueError()
+        stages = plan.get("stages")
+        depth, repeated = plan.get("maxDepth", 8), plan.get("maxRepeatedCalls", 0)
+        if (type(depth) is not int or not 1 <= depth <= 8 or
+            type(repeated) is not int or not 0 <= repeated <= 512 or
+            not isinstance(stages, list) or not 1 <= len(stages) <= depth):
+            raise ValueError()
+        names = set()
+        budget_limits = {"maxModelCalls": 512, "maxToolCalls": 512, "maxToolRounds": 512,
+                         "maxTokens": 1000000000, "maxContextBytes": 8388608, "maxToolResultBytes": 1048576}
+        for stage in stages:
+            if not isinstance(stage, list) or not 1 <= len(stage) <= 2:
+                raise ValueError()
+            for member in stage:
+                if not isinstance(member, dict) or set(member) - {"name", "instructions", "model", "reasoningEffort", "tools", "budget"}:
+                    raise ValueError()
+                name, instructions = member.get("name"), member.get("instructions")
+                if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", name) or name in names or
+                    not isinstance(instructions, str) or not instructions.strip() or len(instructions.encode("utf-8")) > 32000):
+                    raise ValueError()
+                names.add(name)
+                for key in ("model", "reasoningEffort"):
+                    if key in member and (not isinstance(member[key], str) or not member[key].strip()):
+                        raise ValueError()
+                tools = member.get("tools", [])
+                if (not isinstance(tools, list) or ("tools" in member and not 1 <= len(tools) <= 64)
+                        or any(not valid_tool(tool) for tool in tools) or len(tools) != len(set(tools))):
+                    raise ValueError()
+                budget = member.get("budget", {})
+                if (not isinstance(budget, dict) or set(budget) - budget_limits.keys() or
+                    any(type(value) is not int or not 1 <= value <= budget_limits[key] for key, value in budget.items())):
+                    raise ValueError()
         return plan
     except (OSError, ValueError, RecursionError):
         raise argparse.ArgumentTypeError("Use a trusted UTF-8 team JSON file up to 1 MiB with a nonempty stages array.") from None
+
+
+def valid_tool(tool):
+    if not isinstance(tool, str):
+        return False
+    server, separator, name = tool.partition(".")
+    return bool(separator and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", server) and
+                re.fullmatch(r"[A-Za-z0-9_-]{1,64}" if server == "local" else r"[A-Za-z0-9_.-]{1,128}", name))
 
 
 def parser():
@@ -207,6 +272,8 @@ def parser():
             command.add_argument("--model", required=True)
             command.add_argument("--team", type=load_team, metavar="PLAN.json",
                                  help="Run reviewed stages before synthesis. Each member uses a model request.")
+            command.add_argument("--grant", action="append", default=[], metavar="MEMBER=TOOL",
+                                 help="Explicitly authorize each exact tool grant in --team; repeat per grant")
             command.add_argument("--reasoning-effort", help="Exact level from connect. Omit for provider default.")
             command.add_argument("--prompt", default=PROMPT)
         else:
@@ -222,6 +289,8 @@ def parser():
 async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines):
     cli = parser()
     args = cli.parse_args(argv)
+    if args.action == "run":
+        authorize_grants(args, cli)
     if args.action == "run" and args.team is not None and args.reasoning_effort == "ultra":
         cli.error("--team cannot be combined with --reasoning-effort ultra")
     if args.action in ("run", "resume"):
@@ -267,11 +336,22 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
             show({"notice": "Explicit run/resume sends context to your selected provider and consumes plan allowance or credits. Checkpoints may contain sensitive task data.",
                   "commands": "pause | cancel | approve NUMBER | deny NUMBER"})
             if args.action == "run" and args.team is not None:
-                show({"notice": "Each member receives the original task and earlier stages' outputs. "
-                                "Each request consumes plan allowance. Only the coordinator has tools.",
-                      "stages": len(args.team["stages"])})
+                grants = member_grants(args.team)
+                summary = {
+                    "notice": "Each member receives the original task and earlier stages' outputs. "
+                              "Model attempts and actual tool calls each spend one shared call. "
+                              "Member grants require approval for every call.",
+                    "stages": len(args.team["stages"]), "memberGrants": grants,
+                    "maxDepth": args.team.get("maxDepth", 8),
+                }
+                if "maxRepeatedCalls" in args.team or any(entry["tools"] for entry in grants):
+                    summary["maxRepeatedCalls"] = args.team.get("maxRepeatedCalls", 0)
+                show(summary)
             if args.action == "run" and args.config and args.prompt == PROMPT:
                 cli.error("Supply --prompt with your own trusted --config")
+            view = Demo(client, args.sample)
+            if args.action == "resume" and not view.recovery(await client.get_run(args.run_id)):
+                return 2
             if args.sample:
                 await client.configure({"memory": False, "mcpServers": {"inventory": {
                     "command": sys.executable,
@@ -282,7 +362,7 @@ async def main(argv=None, client_factory=AgentPort, lines_factory=console_lines)
             if any(tool.get("permission") == "allow" for tool in await client.list_tools()):
                 show({"stopped": "This demo requires ask or deny permissions; remove allow rules from the trusted configuration."})
                 return 2
-            return await Demo(client, args.sample).execute(args, lines_factory())
+            return await view.execute(args, lines_factory(), resume_checked=args.action == "resume")
         except AgentPortError as error:
             show({"error": error.code, "data": error.data})
             return 2

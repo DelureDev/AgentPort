@@ -3,6 +3,30 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentport import AgentPort, AgentPortError
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_team_controls_and_080_guard(self):
+        import json
+        basic = {'stages': [[{'name': 'analyst', 'instructions': 'Analyze'}]]}
+        controls = [dict(basic, maxDepth=1), dict(basic, maxRepeatedCalls=0)]
+        for field, value in [('tools', []), ('tools', ['local.double', 'catalog.search']), ('budget', {}), ('budget', {'maxModelCalls': 2, 'maxToolCalls': 3, 'maxToolRounds': 1, 'maxTokens': 100, 'maxContextBytes': 4096, 'maxToolResultBytes': 1024})]:
+            controls.append({'stages': [[dict(basic['stages'][0][0], **{field: value})]]})
+        for team in controls:
+            self.assertEqual(json.loads(await self.client.run('effort-echo', team=team))['team'], team)
+        older = AgentPort('Test', profile='v080', _command=self.client._command)
+        try:
+            self.assertEqual(json.loads(await older.run('effort-echo', team=basic))['team'], basic)
+            for team in controls:
+                with self.assertRaisesRegex(AgentPortError, '^unsupported_team_controls$'):
+                    await older.run('effort-echo', team=team)
+        finally: await older.close()
+
+    async def test_approval_preserves_member_identity_and_denies(self):
+        seen = []
+        self.client.on_approval(lambda p: seen.append(p) or False)
+        self.assertFalse(await self.client.call_tool('sample.echo', {'value': 2}))
+        self.assertEqual(seen[0]['callId'], 'member-call-1')
+        self.assertEqual(seen[0]['agent'], 'analyst')
+        self.assertEqual(seen[0]['arguments'], {'value': 2})
+
     async def asyncSetUp(self):
         self.client = AgentPort('Test', _command=[sys.executable, str(pathlib.Path(__file__).with_name('fake_core.py'))])
     async def asyncTearDown(self): await self.client.close()
