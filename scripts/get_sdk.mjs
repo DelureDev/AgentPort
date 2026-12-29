@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { authenticate, check } from './verify_release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const source = '5fa0c89ebfb74adddde4a7e994c40f6b5962e850';
-const manifestHash = '2d15586f20dd093c89213621d694759a940a691038831fc6b33e55ba39b55f9b';
+const source = '49a9514bfa6878dcb513fa81bce990a8a2041a85';
+const manifestHash = '866e42467fb917fc8066eb1071c20b1961b72e128e21bb54570a10227fd951a6';
 // The public SDK and the build under review can have different versions.
-const published = '0.8.0';
+const published = '0.8.1';
 const base = `https://github.com/DelureDev/AgentPort/releases/download/v${published}/`;
 const proofNames = ['agentport-release.json', 'agentport-release.sig'];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
