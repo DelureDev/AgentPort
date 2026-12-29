@@ -482,6 +482,10 @@ impl Run {
             | "mcp_protocol_error"
             | "mcp_http_error" => "connection_lost",
             "mcp_disconnected" | "unknown_tool" => "tool_unavailable",
+            // Member limits cannot be increased on resume. A single request
+            // or batch that exceeds a fresh segment will never fit.
+            "agent_request_too_large" => "agent_token_limit",
+            "agent_batch_too_large" => "agent_call_limit",
             _ => code,
         };
         self.reason = Some(reason.into());
@@ -495,34 +499,35 @@ impl Run {
             .any(|e| matches!(e.state, State::Denied | State::Failed))
         {
             "failed"
-        } else if code != "unknown_tool"
-            && matches!(
-                reason,
-                "paused"
-                    | "timeout"
-                    | "model_timeout"
-                    | "no_progress"
-                    | "token_limit"
-                    | "usage_unavailable"
-                    | "agent_token_limit"
-                    | "agent_model_limit"
-                    | "agent_call_limit"
-                    | "agent_round_limit"
-                    | "agent_usage_unavailable"
-                    | "agent_result_limit"
-                    | "round_limit"
-                    | "call_limit"
-                    | "result_limit"
-                    | "context_limit"
-                    | "limit"
-                    | "temporary"
-                    | "connection_lost"
-                    | "tool_unavailable"
-                    | "reauth_required"
-                    | "unauthorized"
-                    | "no_models"
-            )
-        {
+        } else if !matches!(
+            code,
+            "unknown_tool" | "agent_request_too_large" | "agent_batch_too_large"
+        ) && matches!(
+            reason,
+            "paused"
+                | "timeout"
+                | "model_timeout"
+                | "no_progress"
+                | "token_limit"
+                | "usage_unavailable"
+                | "agent_token_limit"
+                | "agent_model_limit"
+                | "agent_call_limit"
+                | "agent_round_limit"
+                | "agent_usage_unavailable"
+                | "agent_result_limit"
+                | "round_limit"
+                | "call_limit"
+                | "result_limit"
+                | "context_limit"
+                | "limit"
+                | "temporary"
+                | "connection_lost"
+                | "tool_unavailable"
+                | "reauth_required"
+                | "unauthorized"
+                | "no_models"
+        ) {
             "paused"
         } else {
             "failed"
@@ -591,6 +596,8 @@ fn failure(mut err: Error, r: &Run) -> Error {
             | "agent_usage_unavailable"
             | "agent_result_limit"
             | "agent_context_limit"
+            | "agent_request_too_large"
+            | "agent_batch_too_large"
             | "round_limit"
             | "call_limit"
             | "result_limit"
@@ -1018,7 +1025,7 @@ impl Engine {
                 )
             }
             Err(mut e) => {
-                if peer.progress.borrow().disconnected {
+                if r.status == "running" && peer.progress.borrow().disconnected {
                     e = Error::new("closed")
                 }
                 r.stop(e.code);

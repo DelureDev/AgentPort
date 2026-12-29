@@ -157,18 +157,35 @@ impl Engine {
                     };
                     events.push((kind, a.fields()));
                 }
+                if peer.check().is_err() && !peer.progress.borrow().disconnected {
+                    failure = Some(Error::new("cancelled"));
+                }
+                // A failed pair must already be terminal on disk before emitting
+                // any events. Otherwise a disconnected host could resume a valid
+                // sibling's queued write from a rejected group.
+                if let Some(err) = &failure
+                    && priority(err.code) >= 2
+                {
+                    r.stop(err.code);
+                }
                 self.checkpoint(r, peer)?;
-                r.emit_usage(peer)?;
-                for (kind, fields) in events {
-                    peer.event(kind, fields)?;
-                }
-                for e in &r.calls[first..] {
-                    peer.event("tool.requested", e.fields())?;
-                }
-                peer.check()?;
+                let announced = (|| {
+                    r.emit_usage(peer)?;
+                    for (kind, fields) in events {
+                        peer.event(kind, fields)?;
+                    }
+                    if r.status == "running" {
+                        for e in &r.calls[first..] {
+                            peer.event("tool.requested", e.fields())?;
+                        }
+                    }
+                    Ok(())
+                })();
                 if let Some(err) = failure {
                     return Err(err);
                 }
+                announced?;
+                peer.check()?;
             }
         }
         Ok(())

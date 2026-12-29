@@ -63,6 +63,12 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             parsed = demo.parser().parse_args(base + ["--grant", "stock=inventory.stock"])
             demo.authorize_grants(parsed, demo.parser())
             self.assertEqual(parsed.team, plan)
+            for tools in ([], [f"local.tool{i}" for i in range(65)]):
+                plan["stages"][0][0]["tools"] = tools
+                file.write_text(json.dumps(plan), encoding="utf-8")
+                with self.assertRaises(SystemExit):
+                    await demo.main(base + [flag for tool in tools for flag in ("--grant", "stock=" + tool)],
+                                    lambda *a, **k: self.fail("client created before validation"), no_lines)
 
     async def test_team_controls_are_validated_without_echoing_plan(self):
         plan = {"stages": [[{"name": "reader", "instructions": "private instructions"}]]}
@@ -71,6 +77,8 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         invalid += [{**plan, "stages": plan["stages"] * 2, "maxDepth": 1}]
         for field in ("maxModelCalls", "maxToolCalls", "maxToolRounds", "maxTokens", "maxContextBytes", "maxToolResultBytes"):
             invalid.append({"stages": [[{**plan["stages"][0][0], "budget": {field: 0}}]]})
+        invalid += [{"stages": [[{**plan["stages"][0][0], "tools": tools}]]}
+                    for tools in ([], [f"local.tool{i}" for i in range(65)])]
         invalid += [{"stages": [[{**plan["stages"][0][0], "tools": [tool]}]]}
                     for tool in ("*", "inventory.*", "local.bad.name", "s" * 33 + ".stock")]
         invalid += [{"stages": [[{**plan["stages"][0][0], "budget": {field: value}}]]}
@@ -99,6 +107,20 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await pending)
         view.event({"type": "tool.started", "agent": "reader", "callId": "c1", "arguments": "private"})
         self.assertEqual(output[-1], {"type": "tool.started", "agent": "reader", "callId": "c1"})
+
+    async def test_member_named_coordinator_is_distinct_from_coordinator(self):
+        output = []
+        view = demo.Demo(Fake(), sample=True, output=output.append)
+        for token, actor, role in (("1", {"agent": "coordinator"}, "member"), ("2", {}, "coordinator")):
+            request = dict(server="inventory", name="inventory.stock", provider="chatgpt",
+                           arguments={"item": "pen"}, callId="c" + token, **actor)
+            pending = asyncio.create_task(view.approve(request))
+            await asyncio.sleep(0)
+            shown = output[-1]["request"]
+            self.assertEqual(shown["role"], role)
+            self.assertEqual(shown.get("agent"), actor.get("agent"))
+            view.pending[token].set_result(False)
+            self.assertFalse(await pending)
 
     async def test_resume_shows_stored_grants_without_private_outputs(self):
         client, output = Fake(), []

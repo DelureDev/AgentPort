@@ -330,9 +330,19 @@ impl Engine {
     ) -> Result<Value> {
         self.last_usage = Value::Null;
         runs::validate_usage_options(&params)?;
-        if params
-            .get("team")
-            .is_some_and(|team| !agent || !team.is_object())
+        // Serde also accepts structs as positional arrays. A grant must be an
+        // explicitly named field in a member object, just as SDK guards expect.
+        if !params.is_object()
+            || params.get("team").is_some_and(|team| {
+                !agent
+                    || team["stages"].as_array().is_none_or(|stages| {
+                        stages.iter().any(|stage| {
+                            stage.as_array().is_none_or(|members| {
+                                members.iter().any(|member| !member.is_object())
+                            })
+                        })
+                    })
+            })
         {
             return Err(Error::new("invalid_params"));
         }

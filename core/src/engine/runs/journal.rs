@@ -61,14 +61,14 @@ impl Run {
         call: &Call,
         agent: Option<&str>,
     ) -> Result<Entry> {
-        let mut entry = self.describe(registry, call)?;
         if let Some(name) = agent {
             let member = self.team.as_ref().ok_or_else(corrupt)?.member(name)?;
-            if entry.delegate || call.name == modes::DELEGATE || !member.allows(&entry.name) {
+            if call.name == modes::DELEGATE || !member.allows(&registry.full_name(&call.name)) {
                 return Err(Error::new("permission_denied"));
             }
-            entry.agent = Some(name.into());
         }
+        let mut entry = self.describe(registry, call)?;
+        entry.agent = agent.map(str::to_owned);
         // A report from a less privileged member must never induce a silent
         // action by the coordinator. Keep approval mandatory for both roles.
         if self.team.as_ref().is_some_and(teams::Team::has_grants) {

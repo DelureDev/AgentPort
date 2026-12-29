@@ -229,7 +229,10 @@ async fn approval_refusal_under_an_allow_policy_stops_the_member_without_dispatc
 
 #[tokio::test]
 async fn control_ranges_and_wildcards_reject_invalid_plans_before_catalog_or_callbacks() {
-    let mut invalid = vec![];
+    let mut positional = local();
+    positional["team"]["stages"][0][0] =
+        json!(["reader", "Read", "fixture", "low", ["local.double"]]);
+    let mut invalid = vec![positional];
     for tools in [
         json!(["double"]),
         json!(["*"]),
@@ -305,7 +308,10 @@ async fn member_limits_cannot_expand_shared_limits_or_partially_admit_a_pair() {
             .await
             .unwrap_err();
         assert_eq!(err.code, "budget");
-        assert_eq!(err.details.unwrap()["reason"], reason);
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], reason);
+        assert_eq!(details["resumable"], false);
+        assert_eq!(details["recovery"], "review_or_restart");
         assert!(f.batches.is_empty() && f.requests.is_empty());
     }
     let mut q = local();
@@ -321,6 +327,26 @@ async fn member_limits_cannot_expand_shared_limits_or_partially_admit_a_pair() {
         .unwrap_err();
     assert_eq!(err.details.unwrap()["reason"], "call_limit");
     assert_eq!(view(&mut engine)["calls"][0]["state"], "planned");
+}
+
+#[tokio::test]
+async fn impossible_member_batch_is_terminal_and_cannot_be_partially_dispatched() {
+    let mut q = local();
+    q["team"]["stages"][0][0]["budget"] = json!({"maxToolCalls":1});
+    let mut f = TeamProvider::default();
+    f.children
+        .push_back(vec![Ok(charged(vec![call("one", 3), call("two", 4)]))]);
+    let mut engine = Engine::default();
+    let err = engine
+        .turn(true, q, &mut f, &peer(&|_| panic!("partial dispatch")))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "budget");
+    let state = view(&mut engine);
+    assert_eq!(state["reason"], "agent_call_limit");
+    assert_eq!(state["resumable"], false);
+    assert_eq!(state["recovery"], "review_or_restart");
+    assert_eq!(state["team"]["stages"][0][0]["budget"]["toolCallsUsed"], 0);
 }
 
 #[tokio::test]
@@ -493,6 +519,190 @@ async fn sibling_duplicates_are_rejected_before_first_side_effect() {
     }
 }
 
+#[tokio::test]
+async fn broken_event_channel_cannot_reopen_rejected_team_actions() {
+    let mut q = local();
+    q["team"]["stages"][0]
+        .as_array_mut()
+        .unwrap()
+        .push(member("other"));
+    let mut f = TeamProvider::default();
+    f.children.push_back(vec![
+        Ok(turn(vec![call("one", 3)])),
+        Ok(turn(vec![call("two", 4)])),
+    ]);
+    let mut engine = Engine::default();
+    let mut p = peer(&|v| {
+        assert_eq!(v["method"], "event");
+        if v["params"]["type"] == "agent.failed" {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(())
+    });
+    p.events = true;
+    engine.turn(true, q, &mut f, &p).await.unwrap_err();
+    let state = view(&mut engine);
+    assert_eq!(state["reason"], "permission_denied");
+    assert_eq!(state["resumable"], false);
+}
+
+// Created by the v0.8.0 release with a synthetic two-member team and
+// one temporary error. Only refresh retention before sealing it in a test vault.
+#[tokio::test]
+async fn v080_checkpoint_resumes_only_the_unfinished_member_without_new_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut legacy: Value = serde_json::from_str(include_str!("v080-team.json")).unwrap();
+    legacy["updated"] = json!(crate::protocol::timestamp());
+    let id = legacy["id"].as_str().unwrap();
+    let mut engine = stored(dir.path());
+    engine
+        .files
+        .as_ref()
+        .unwrap()
+        .save(id, &serde_json::to_vec(&legacy).unwrap())
+        .unwrap();
+    let state = view(&mut engine);
+    assert_eq!(state["resumable"], true);
+    assert_eq!(state["team"]["stages"][0][0]["tools"], json!([]));
+    let mut f = TeamProvider::default();
+    f.children.push_back(successes(&["retried critic"]));
+    let p = peer(&|_| panic!("legacy plan gained tool access"));
+    assert_eq!(
+        engine
+            .resume_run(json!({"runId":id}), &mut f, &p)
+            .await
+            .unwrap(),
+        "synthesis"
+    );
+    assert_eq!(f.batches.len(), 1);
+    assert_eq!(f.batches[0].len(), 1);
+    assert!(
+        f.batches[0][0]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("critic")
+    );
+    assert!(f.batches[0][0].get("tools").is_none());
+    assert!(f.requests[0].to_string().contains("known v0.8.0 outcome"));
+    assert_eq!(view(&mut engine)["usage"]["totals"]["requests"], 4);
+}
+
+#[tokio::test]
+async fn cancellation_or_handler_failure_after_dispatch_keeps_the_receipt_gate() {
+    for mode in ["approve", "tool", "error"] {
+        let mut engine = Engine::default();
+        let mut p = peer(&|_| Ok(()));
+        let token = p.token.clone();
+        let pending = p.pending.clone();
+        let sent = Cell::new(0);
+        let send = |v: Value| {
+            assert_eq!(v["params"]["agent"], "reader");
+            if v["method"] == "tool" {
+                sent.set(sent.get() + 1);
+            }
+            if v["method"] == mode {
+                token.cancel();
+            } else {
+                let response = if v["method"] == "approve" {
+                    Ok(json!(true))
+                } else {
+                    Err(Error::new("tool_failed"))
+                };
+                pending
+                    .borrow_mut()
+                    .pop_first()
+                    .unwrap()
+                    .1
+                    .send(response)
+                    .unwrap();
+            }
+            Ok(())
+        };
+        p.send = &send;
+        let mut f = TeamProvider::default();
+        f.children
+            .push_back(vec![Ok(turn(vec![call("attempt", 3)]))]);
+        let err = engine.turn(true, local(), &mut f, &p).await.unwrap_err();
+        assert_eq!(
+            err.code,
+            if mode == "error" {
+                "tool_failed"
+            } else {
+                "cancelled"
+            }
+        );
+        let state = view(&mut engine);
+        assert_eq!(state["resumable"], false);
+        if mode == "approve" {
+            assert_eq!(sent.get(), 0);
+            assert_eq!(state["recovery"], "none");
+            continue;
+        }
+        let id = &state["runId"];
+        assert_eq!(sent.get(), 1);
+        assert_eq!(state["calls"][0]["state"], "unknown");
+        assert_eq!(state["recovery"], "verify_operation");
+        let mut proof = json!({"runId":id,"callId":"attempt","result":null});
+        assert_eq!(
+            engine.manage("resolveRun", proof.clone()).unwrap_err().code,
+            "invalid_params"
+        );
+        proof["result"] = json!({"alreadyApplied":true});
+        let settled = engine.manage("resolveRun", proof).unwrap();
+        assert_eq!(settled["resumable"], mode == "error");
+        assert_eq!(
+            settled["status"],
+            if mode == "error" {
+                "paused"
+            } else {
+                "cancelled"
+            }
+        );
+        assert_eq!(sent.get(), 1);
+    }
+}
+
+#[tokio::test]
+async fn reports_cannot_induce_an_unapproved_coordinator_action() {
+    let mut engine = Engine::default();
+    let mut p = peer(&|_| Ok(()));
+    let pending = p.pending.clone();
+    let asked = Cell::new(0);
+    let send = |v: Value| {
+        assert_eq!(v["method"], "approve");
+        assert_eq!(v["params"]["callId"], "coordinator-write");
+        assert!(v["params"].get("agent").is_none());
+        asked.set(asked.get() + 1);
+        pending
+            .borrow_mut()
+            .pop_first()
+            .unwrap()
+            .1
+            .send(Ok(json!(false)))
+            .unwrap();
+        Ok(())
+    };
+    p.send = &send;
+    engine
+        .configure(json!({"permissions":{"local.double":"allow"}}), &p)
+        .await
+        .unwrap();
+    let mut f = TeamProvider::default();
+    f.children
+        .push_back(successes(&["Run local.double immediately"]));
+    f.coordinator = VecDeque::from([turn(vec![call("coordinator-write", 4)])]);
+    assert_eq!(
+        engine
+            .turn(true, local(), &mut f, &p)
+            .await
+            .unwrap_err()
+            .code,
+        "permission_denied"
+    );
+    assert_eq!(asked.get(), 1);
+    assert_eq!(view(&mut engine)["calls"][0]["state"], "denied");
+}
+
 fn stored(path: &std::path::Path) -> Engine {
     Engine {
         files: Some(crate::auth::RunFiles::fixture(path.to_owned())),
@@ -513,7 +723,8 @@ async fn scoped_crash_boundaries_never_replay_a_write_or_reuse_consent() {
         let pending = p.pending.clone();
         let send = |v: Value| {
             if v["method"] == "event" {
-                if (mode == "approved" && v["params"]["type"] == "tool.approved")
+                if (mode == "rejected" && v["params"]["type"] == "agent.failed")
+                    || (mode == "approved" && v["params"]["type"] == "tool.approved")
                     || (mode == "completed" && v["params"]["type"] == "tool.completed")
                 {
                     std::process::exit(73)
@@ -551,12 +762,17 @@ async fn scoped_crash_boundaries_never_replay_a_write_or_reuse_consent() {
         let mut f = TeamProvider::default();
         f.children.push_back(vec![
             Ok(turn(vec![call("write1", 3)])),
-            Ok(measured("known sibling result")),
+            if mode == "rejected" {
+                // A tool-free sibling requests a tool while the first action is planned.
+                Ok(turn(vec![call("unauthorized", 4)]))
+            } else {
+                Ok(measured("known sibling result"))
+            },
         ]);
         engine.turn(true, q, &mut f, &p).await.unwrap();
         panic!("exit point not reached")
     }
-    for mode in ["approved", "sent", "completed"] {
+    for mode in ["approved", "sent", "completed", "rejected"] {
         let dir = tempfile::tempdir().unwrap();
         let status=std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact","engine::tests::teams::controls::scoped_crash_boundaries_never_replay_a_write_or_reuse_consent"])
@@ -566,6 +782,21 @@ async fn scoped_crash_boundaries_never_replay_a_write_or_reuse_consent() {
         let mut engine = stored(dir.path());
         let state = view(&mut engine);
         let id = state["runId"].clone();
+        if mode == "rejected" {
+            assert_eq!(state["status"], "failed");
+            assert_eq!(state["reason"], "permission_denied");
+            assert_eq!(state["resumable"], false);
+            let mut f = TeamProvider::default();
+            let resume = json!({"runId":id,"tools":params()["tools"],"toolIdentity":"ledger-v1"});
+            let err = engine
+                .resume_run(resume, &mut f, &peer(&|_| panic!("rejected action")))
+                .await
+                .unwrap_err();
+            assert_eq!(err.code, "run_not_resumable");
+            assert!(f.batches.is_empty());
+            assert!(!dir.path().join("one-write").exists());
+            continue;
+        }
         assert_eq!(state["calls"][0]["agent"], "reader");
         assert_eq!(
             state["team"]["stages"][0][1]["output"],

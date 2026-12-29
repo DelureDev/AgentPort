@@ -1,0 +1,124 @@
+{
+  "team": {
+    "stages": [
+      [
+        {
+          "name": "analyst",
+          "instructions": "private instructions for analyst",
+          "selection": {
+            "model": "fixture"
+          },
+          "stage": 1,
+          "call_id": "team-1-1",
+          "state": "completed",
+          "error": null,
+          "output": "known v0.8.0 outcome"
+        },
+        {
+          "name": "critic",
+          "instructions": "private instructions for critic",
+          "selection": {
+            "model": "fixture"
+          },
+          "stage": 1,
+          "call_id": "team-1-2",
+          "state": "planned",
+          "error": "temporary",
+          "output": null
+        }
+      ]
+    ]
+  },
+  "id": "246d00e2-2ebf-465d-8cbc-00670cab7a9b",
+  "limits": {
+    "rounds": 3,
+    "calls": 16,
+    "context": 8388608,
+    "results": 1048576,
+    "millis": 120000,
+    "model_millis": null,
+    "stagnant": 3,
+    "max_tokens": null,
+    "window": null,
+    "auto_compact": false,
+    "compact": false
+  },
+  "persist": true,
+  "input": [
+    {
+      "content": "original task marker",
+      "role": "user"
+    }
+  ],
+  "instructions": "Reply in the user's language.",
+  "model": "fixture",
+  "progress": {
+    "last_batch": null,
+    "last_actions": null,
+    "repetitions": 0
+  },
+  "usage": {
+    "totals": {
+      "requests": 2,
+      "reported": 1,
+      "input": 40,
+      "output": 12,
+      "cached": 8,
+      "missing_cache": false
+    },
+    "coordinator": {
+      "requests": 0,
+      "reported": 0,
+      "input": 0,
+      "output": 0,
+      "cached": 0,
+      "missing_cache": false
+    },
+    "segment": {
+      "requests": 2,
+      "reported": 1,
+      "input": 40,
+      "output": 12,
+      "cached": 8,
+      "missing_cache": false
+    },
+    "specialists": {
+      "team-1-1": {
+        "requests": 1,
+        "reported": 1,
+        "input": 40,
+        "output": 12,
+        "cached": 8,
+        "missing_cache": false
+      },
+      "team-1-2": {
+        "requests": 1,
+        "reported": 0,
+        "input": 0,
+        "output": 0,
+        "cached": 0,
+        "missing_cache": false
+      }
+    },
+    "catalog": null,
+    "estimate": 115,
+    "compactions": 0,
+    "token_blocked": false,
+    "window_blocked": false
+  },
+  "keys": null,
+  "notes_hash": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+  "identity": "28b4bac7ed466f863111912b1c70878fb740195d2491414721343afdb6fdd6f3",
+  "calls": [],
+  "round": 0,
+  "used_calls": 2,
+  "used_rounds": 0,
+  "result_bytes": 22,
+  "context_bytes": 344,
+  "started": 1798536486187,
+  "updated": 1798536486199,
+  "seq": 0,
+  "status": "paused",
+  "reason": "temporary",
+  "answer": null
+}

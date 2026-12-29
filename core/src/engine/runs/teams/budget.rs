@@ -109,11 +109,17 @@ impl Member {
         if b.max_context_bytes.is_some_and(|n| bytes > n) {
             return Err(Error::new("agent_context_limit"));
         }
+        if b.max_tokens.is_some_and(|n| tokens >= n) {
+            return Err(Error::new("agent_request_too_large"));
+        }
         self.admit(tokens)
     }
 
     pub(super) fn admit_tools(&self, count: usize) -> Result<()> {
         let b = self.budget.unwrap_or_default();
+        if b.max_tool_calls.is_some_and(|n| count > n) {
+            return Err(Error::new("agent_batch_too_large"));
+        }
         if b.max_tool_calls
             .is_some_and(|n| self.segment.calls + count > n)
         {

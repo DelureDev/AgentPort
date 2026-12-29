@@ -118,7 +118,9 @@ class Demo:
         self.pending[token] = future
         # Only approval fields are public; providers may attach private metadata.
         public = {k: request[k] for k in ("server", "name", "provider", "arguments", "callId") if k in request}
-        public["agent"] = request.get("agent", "coordinator")
+        public["role"] = "member" if "agent" in request else "coordinator"
+        if "agent" in request:
+            public["agent"] = request["agent"]
         self.output({"approval": token, "request": public,
                      "decision": f"Type approve {token} or deny {token}; this exact call only."})
         try:
@@ -228,7 +230,8 @@ def load_team(path):
                     if key in member and (not isinstance(member[key], str) or not member[key].strip()):
                         raise ValueError()
                 tools = member.get("tools", [])
-                if (not isinstance(tools, list) or any(not valid_tool(tool) for tool in tools) or len(tools) != len(set(tools))):
+                if (not isinstance(tools, list) or ("tools" in member and not 1 <= len(tools) <= 64)
+                        or any(not valid_tool(tool) for tool in tools) or len(tools) != len(set(tools))):
                     raise ValueError()
                 budget = member.get("budget", {})
                 if (not isinstance(budget, dict) or set(budget) - budget_limits.keys() or
