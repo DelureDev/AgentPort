@@ -4,7 +4,7 @@
 
 AgentPort helps developers add ChatGPT to local applications with Python, JavaScript or TypeScript, and .NET. Each user connects their own eligible plan. The path to 1.0 prioritizes control over the work an app initiates, reliable recovery and a stable integration contract.
 
-This is the working plan as of December 28, 2026. A release target describes intended scope. Check the [published packages](https://github.com/DelureDev/AgentPort/releases) for availability and the verification report for the limits of testing.
+This is the working plan as of December 29, 2026. A release target describes intended scope. Check the [published packages](https://github.com/DelureDev/AgentPort/releases) for availability and the verification report for the limits of testing.
 
 ## Through 0.7.0
 
@@ -29,9 +29,11 @@ See [team examples and limits](docs/TEAMS.md) and the [wire contract](docs/PROTO
 
 ## 0.8.1 · Agent permissions and recovery
 
-- Give members independently scoped tool sets and MCP permissions. Require explicit authorization for each grant. Keep host approvals and prevent privilege escalation through delegation.
-- Add individual budgets within the shared task budget and explicit controls for delegation depth and repeated work.
-- Extend recovery to teams with tool access. Revalidate identities, reconcile uncertain side effects and prove that restarting cannot silently repeat a write.
+- Give each member an explicit list of host and MCP tools. Require fresh approval for every action in a team with grants, including coordinator actions. Keep member tool histories private and prevent nested delegation.
+- Apply [individual limits](docs/TEAMS.md#budgets-and-repeat-limits) within the shared task budget. Bound stage depth and repeated actions across the whole run.
+- Recheck identity, model access and tool configuration on resume. Require [receipt verification](docs/AGENT-RUNS.md#reconcile-a-missing-result) when a reply is lost. Test process termination before dispatch, after a write and after recording its result.
+
+See the [inventory team with explicit grants](examples/team-tools.json), [SDK contract](docs/PROTOCOL.md#agent-teams) and [verification report](docs/VERIFICATION.md).
 
 ## 0.9.0 · Installation and reliability
 

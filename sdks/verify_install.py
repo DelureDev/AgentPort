@@ -167,11 +167,17 @@ async def main():
             else:
                 raise AssertionError("empty team accepted")
             try:
-                await client.run("test", team={{"maxDepth": 0, "maxRepeatedCalls": 0, "stages": [[{{"name": "analyst", "instructions": "Analyze", "tools": [], "budget": {{"maxModelCalls": 1, "maxToolCalls": 1, "maxToolRounds": 1, "maxTokens": 1, "maxContextBytes": 1, "maxToolResultBytes": 1}}}}]]}})
+                await client.run("test", team={{"maxDepth": 0, "stages": [[{{"name": "analyst", "instructions": "Analyze"}}]]}})
             except AgentPortError as error:
                 assert error.code == "invalid_params", "team controls validation must precede login"
             else:
                 raise AssertionError("invalid team depth accepted")
+            try:
+                await client.run("test", team={{"maxDepth": 1, "maxRepeatedCalls": 0, "stages": [[{{"name": "analyst", "instructions": "Analyze", "tools": ["local.unregistered"], "budget": {{"maxModelCalls": 1, "maxToolCalls": 1, "maxToolRounds": 1, "maxTokens": 1, "maxContextBytes": 1, "maxToolResultBytes": 1}}}}]]}})
+            except AgentPortError as error:
+                assert error.code == "permission_denied", "unavailable grants must be rejected before login"
+            else:
+                raise AssertionError("unavailable member grant accepted")
             assert await client.get_usage() is None
             try:
                 await client.list_chats()
@@ -211,8 +217,10 @@ print("PASS installed Python SDK")
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "unsupported_reasoning_effort") throw e; }
     try { await client.run("test", {team: {stages: []}}); throw Error("empty team accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_params") throw e; }
-    try { await client.run("test", {team: {maxDepth: 0, maxRepeatedCalls: 0, stages: [[{name: "analyst", instructions: "Analyze", tools: [], budget: {maxModelCalls: 1, maxToolCalls: 1, maxToolRounds: 1, maxTokens: 1, maxContextBytes: 1, maxToolResultBytes: 1}}]]}}); throw Error("invalid team depth accepted"); }
+    try { await client.run("test", {team: {maxDepth: 0, stages: [[{name: "analyst", instructions: "Analyze"}]]}}); throw Error("invalid team depth accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_params") throw e; }
+    try { await client.run("test", {team: {maxDepth: 1, maxRepeatedCalls: 0, stages: [[{name: "analyst", instructions: "Analyze", tools: ["local.unregistered"], budget: {maxModelCalls: 1, maxToolCalls: 1, maxToolRounds: 1, maxTokens: 1, maxContextBytes: 1, maxToolResultBytes: 1}}]]}}); throw Error("unavailable member grant accepted"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "permission_denied") throw e; }
     if (await client.getUsage() !== null) throw Error("expected no prior usage");
     try { await client.listChats(); throw Error("unsigned chat storage"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "chat_storage_unavailable") throw e; }
@@ -271,8 +279,10 @@ console.log('PASS installed JavaScript/TypeScript SDK');
     catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
     try { await client.RunAsync("test", team: new AgentTeam(Array.Empty<TeamAgent[]>())); throw new Exception("empty team accepted"); }
     catch (AgentPortException e) when (e.Code == "invalid_params") { }
-    try { await client.RunAsync("test", team: new AgentTeam(new[] { new[] { new TeamAgent("analyst", "Analyze") { Tools = Array.Empty<string>(), Budget = new TeamBudget { MaxModelCalls = 1, MaxToolCalls = 1, MaxToolRounds = 1, MaxTokens = 1, MaxContextBytes = 1, MaxToolResultBytes = 1 } } } }) { MaxDepth = 0, MaxRepeatedCalls = 0 }); throw new Exception("invalid team depth accepted"); }
+    try { await client.RunAsync("test", team: new AgentTeam(new[] { new[] { new TeamAgent("analyst", "Analyze") } }) { MaxDepth = 0 }); throw new Exception("invalid team depth accepted"); }
     catch (AgentPortException e) when (e.Code == "invalid_params") { }
+    try { await client.RunAsync("test", team: new AgentTeam(new[] { new[] { new TeamAgent("analyst", "Analyze") { Tools = new[] { "local.unregistered" }, Budget = new TeamBudget { MaxModelCalls = 1, MaxToolCalls = 1, MaxToolRounds = 1, MaxTokens = 1, MaxContextBytes = 1, MaxToolResultBytes = 1 } } } }) { MaxDepth = 1, MaxRepeatedCalls = 0 }); throw new Exception("unavailable member grant accepted"); }
+    catch (AgentPortException e) when (e.Code == "permission_denied") { }
     if (await client.GetUsageAsync() != null) throw new Exception("expected no prior usage");
     try { await client.ListChatsAsync(); throw new Exception("unsigned chat storage"); }
     catch (AgentPortException e) when (e.Code == "chat_storage_unavailable") { }

@@ -8,7 +8,7 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.8.0","capabilities":{"agentRuns":true,"agentTeams":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.8.1","capabilities":{"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
 ```
 
 ## SDK map
@@ -94,9 +94,19 @@ Protocol 1 adds `capabilities.agentTeams` in 0.8.0. When a host requests `team` 
 {"jsonrpc":"2.0","id":2,"method":"run","params":{"text":"Compare both plans","team":{"stages":[[{"name":"cost","instructions":"Compare costs."},{"name":"risk","instructions":"List risks."}],[{"name":"review","instructions":"Check both analyses."}]]}}}
 ```
 
-The core validates all pending model selections against one profile catalog before any member runs. A stage admits its outstanding requests together. Stage numbers start at 1. Before coordinator round 1, each attempt emits `agent.started` and an `agent.completed` or `agent.failed` outcome when observed. These events carry `name`, `stage`, `callId`, `state`, `model`, an optional `reasoningEffort` and an optional safe error. IDs are stable within the run across retries. The core reserves these IDs against coordinator tool collisions. Member text never appears in a delta or event field. The coordinator can quote it.
+Protocol 1 adds `capabilities.agentTeamControls` in 0.8.1. Send `team.maxDepth`, `team.maxRepeatedCalls`, member `tools` and member `budget` only with this capability. Otherwise the SDK returns `unsupported_team_controls`. Omit the controls to use a basic team on 0.8.0. [Limits and defaults](TEAMS.md#budgets-and-repeat-limits)
 
-`getRun.team.stages` mirrors the declared order with that metadata and nullable `output`. Member state progresses from `planned` to `sent` to `completed`. A missing output can return to `planned` with an error. Check the overall run status and `resumable` before attempting recovery. `listRuns` omits member outputs. `usage.specialists` carries a per-member count, including retries. The coordinator still returns a single string.
+The core validates all pending model selections against one profile catalog before any member runs. A stage admits its outstanding requests together. Stage numbers start at 1. Before coordinator round 1, each attempt emits `agent.started` and an `agent.tools_requested`, `agent.completed` or `agent.failed` outcome when observed. These events carry `name`, `stage`, `callId`, `state`, `model`, an optional `reasoningEffort` and an optional safe error. IDs are stable within the run across retries. The core reserves these IDs against member and coordinator tool collisions. Member text never appears in a delta or event field. The coordinator can quote it.
+
+`getRun.team.stages` mirrors the declared order with that metadata, `tools`, `budget` and nullable `output`. The budget reports the configured limits plus `modelCallsUsed`, `toolCallsUsed`, `toolRoundsUsed`, `resultBytes` and nullable `tokensUsed` for this segment. Member state progresses from `planned` to `sent` to `completed`. A missing output can return to `planned` with an error. Check the overall run status and `resumable` before attempting recovery. `listRuns` omits member outputs. `usage.specialists` carries a per-member count, including retries. The coordinator still returns a single string.
+
+For a team with any tool grants, the core sends a reverse `approve` request for **every** action. The actor is the member named in `agent` or the coordinator when the field is absent. A member’s tool `callId` is distinct from its member ID. Member actions include `agent` in tool events, local `tool` callbacks and journal entries. Members receive only the schemas granted to them. A report cannot authorize a coordinator action.
+
+```json
+{"jsonrpc":"2.0","id":"approve-123","method":"approve","params":{"requestId":2,"agent":"reader","callId":"lookup_1","server":"inventory","name":"inventory.stock","arguments":{"item":"pencil"},"provider":"chatgpt"}}
+```
+
+A dispatched member action with no trustworthy receipt is `unknown`. Inspect the actor and verify the external outcome before `resolveRun`. A non-null result goes into the originating transcript. Resolution cannot undo cancellation. See [team recovery](TEAMS.md#inspect-and-recover).
 
 ## Streaming and cancellation
 
@@ -198,7 +208,7 @@ Time, rounds and calls are per segment. Context covers the entire serialized mod
 
 The budget reports `modelTimeoutMs`, `maxStagnantRounds` and `stagnantRounds`. The counter tracks consecutive batches with identical tool names, arguments and results, ignoring provider call IDs and order. The coordinator can still answer or change actions. At the threshold the core pauses before dispatching the same actions again. Zero disables this safeguard. An explicit resume resets the counter.
 
-`getRun` returns `runId`, `model`, optional `reasoningEffort`, `status`, `round`, `persist`, `reason`, `resumable`, `recovery`, `startedAtMs`, `updatedAtMs`, `budget`, `calls` and `answer`. `listRuns` returns summaries without calls or answers. Deletion returns null. A call records `callId`, qualified `name`, `server`, `round`, `ask`, `hints`, `state`, timestamps, optional error and `resolved`. The states are `planned`, `awaiting_approval`, `approved`, `sent`, `completed`, `failed`, `denied` and `unknown`. An unknown entry can include its sensitive `operationKey`. Resolution returns the updated state. The original task, raw arguments and full transcript stay private to the core.
+`getRun` returns `runId`, `model`, optional `reasoningEffort`, `status`, `round`, `persist`, `reason`, `resumable`, `recovery`, `startedAtMs`, `updatedAtMs`, `budget`, `calls` and `answer`. `listRuns` returns summaries without calls or answers. Deletion returns null. A call records `callId`, optional `agent`, qualified `name`, `server`, `round`, `ask`, `hints`, `state`, timestamps, optional error and `resolved`. The states are `planned`, `awaiting_approval`, `approved`, `sent`, `completed`, `failed`, `denied` and `unknown`. An unknown entry can include its sensitive `operationKey`. Resolution returns the updated state. The original task, raw arguments and full transcript stay private to the core.
 
 During execution only matching `getRun`, `pauseRun` and `cancelRun` control requests and queued sign-out can interrupt normal serialization. Use a fresh numeric request ID per control. Active control replies acknowledge `pausing` or `cancelling`. The original request reports the actual outcome. Cancelling an idle paused task returns its updated state. The existing `cancel` notification still addresses the numeric request ID. The OS profile lock excludes a second core across all runs in that profile.
 

@@ -84,11 +84,13 @@ A successful `configure` replaces the full configuration and clears the conversa
 | --- | --- |
 | `ask` | Default for every MCP tool. Each call needs an explicit boolean `true` from the approval handler. No handler, rejection or an exception denies the call. |
 | `deny` | The model does not see the tool. A direct call cannot execute it. |
-| `allow` | No approval prompt. Use only for reviewed, low-risk actions. Explicitly registered local handlers default to this policy for protocol 1 compatibility. |
+| `allow` | Skip the prompt unless the run has member tool grants. Use only for reviewed, low-risk actions. Explicitly registered local handlers default to this policy for protocol 1 compatibility. |
 
 Use the full name `server.tool` for MCP and `local.handler` for host handlers. An approval includes the server ID, full name, arguments, request ID and provider. Map the server ID to the verified endpoint in your own configuration. Display the exact target and arguments safely. Prompt separately for each consequential action. A model or tool claiming that the user consented carries no authority. The model can see eligible definitions before any call approval. Do not put sensitive data in descriptions or schemas.
 
 The current client supports the [MCP tools subset](MCP-TRANSPORT.md). Limits include 16 servers, 64 tools, 256 policy entries, 30 seconds for configuration and 120 seconds for direct calls. There is no automatic call retry. A timeout or disconnect can leave the outcome unknown. Check the target service before retrying. Reconfigure first after an interrupted exchange.
+
+For [teams with grants](TEAMS.md#grant-tools-to-a-member), the host must authorize the exact `server.tool` for each member. Global `deny` still blocks access. Both coordinator and member calls require explicit approval, even with `allow`. Display the optional `agent` and `callId` with the destination and arguments. A server name in model text has no authority.
 
 ## Agent call policies
 

@@ -221,7 +221,7 @@ For C#, create a .NET 8 console project, copy `Inventory.cs` to `Program.cs`, ad
 the matching `AgentPort.RID` package from your local artifact directory, then run:
 
 ```powershell
-dotnet add package AgentPort.win-x64 --version 0.8.0 --source ABSOLUTE_PACKAGES_PATH
+dotnet add package AgentPort.win-x64 --version 0.8.1 --source ABSOLUTE_PACKAGES_PATH
 dotnet run -- ABSOLUTE_CONFIG_PATH
 ```
 
