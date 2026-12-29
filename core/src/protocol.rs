@@ -107,11 +107,36 @@ impl Peer<'_> {
             Ok(())
         }
     }
-    pub async fn tool(&self, name: &str, args: Value, call_id: &str, round: u32) -> Result<Value> {
-        self.reverse("tool",json!({"requestId":self.id,"name":name,"arguments":args,"callId":call_id,"round":round})).await
+    pub async fn tool(
+        &self,
+        name: &str,
+        args: Value,
+        call_id: &str,
+        round: u32,
+        agent: Option<&str>,
+    ) -> Result<Value> {
+        let mut fields = json!({"requestId":self.id,"name":name,"arguments":args,"callId":call_id,"round":round});
+        if let Some(agent) = agent {
+            fields["agent"] = json!(agent);
+        }
+        self.reverse("tool", fields).await
     }
-    pub async fn approve(&self, server: &str, name: &str, args: &Value) -> Result<()> {
-        let response = self.reverse("approve",json!({"requestId":self.id,"server":server,"name":name,"arguments":args,"provider":"chatgpt"})).await?;
+    pub async fn approve(
+        &self,
+        server: &str,
+        name: &str,
+        args: &Value,
+        call_id: Option<&str>,
+        agent: Option<&str>,
+    ) -> Result<()> {
+        let mut fields = json!({"requestId":self.id,"server":server,"name":name,"arguments":args,"provider":"chatgpt"});
+        if let Some(id) = call_id {
+            fields["callId"] = json!(id);
+        }
+        if let Some(agent) = agent {
+            fields["agent"] = json!(agent);
+        }
+        let response = self.reverse("approve", fields).await?;
         if response == true {
             Ok(())
         } else {
@@ -189,7 +214,7 @@ async fn dispatch(
             events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"agentTeams":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
     let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;

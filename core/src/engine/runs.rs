@@ -13,6 +13,7 @@ const MAX_MS: u64 = 86_400_000;
 const fn default_stagnation() -> u32 {
     3
 }
+mod journal;
 mod modes;
 mod teams;
 pub(super) use teams::Plan;
@@ -136,6 +137,8 @@ enum State {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Entry {
     call_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
     pub server: String,
     pub name: String,
     pub hints: Value,
@@ -158,6 +161,7 @@ impl Entry {
     pub fn new(c: &Call, name: String, hints: Value, key: Option<String>, ask: bool) -> Self {
         Self {
             call_id: c.id.clone(),
+            agent: None,
             server: name.split_once('.').unwrap().0.to_owned(),
             name,
             hints,
@@ -176,6 +180,9 @@ impl Entry {
     }
     fn fields(&self) -> Value {
         let mut v = json!({"name":self.name,"server":self.server,"callId":self.call_id,"state":self.state,"description":self.name});
+        if let Some(name) = &self.agent {
+            v["agent"] = json!(name);
+        }
         if let Some(start) = self.started_at_ms {
             v["toolStartedAtMs"] = json!(start);
             v["durationMs"] = json!(
@@ -375,9 +382,18 @@ impl Run {
         match self.reason.as_deref() {
             Some("no_progress") => "review_progress",
             Some("limit") => "resume_after_limit",
-            Some("round_limit" | "call_limit" | "token_limit" | "usage_unavailable") => {
-                "renew_budget"
-            }
+            Some(
+                "round_limit"
+                | "call_limit"
+                | "token_limit"
+                | "usage_unavailable"
+                | "agent_token_limit"
+                | "agent_model_limit"
+                | "agent_call_limit"
+                | "agent_round_limit"
+                | "agent_usage_unavailable"
+                | "agent_result_limit",
+            ) => "renew_budget",
             Some("context_limit" | "result_limit") => "increase_budget_or_compact",
             Some("unauthorized" | "reauth_required") => "reauthenticate",
             Some("connection_lost" | "tool_unavailable") => "reconnect",
@@ -396,9 +412,13 @@ impl Run {
         v["persist"] = json!(self.persist);
         v["startedAtMs"] = json!(self.started);
         v["updatedAtMs"] = json!(self.updated);
-        let started = self.team.as_ref().map_or(0, teams::Team::started);
+        let started = if self.team.is_some() {
+            self.usage.team_attempts()
+        } else {
+            0
+        };
         v["budget"] = json!({"roundsUsed":self.used_rounds,"roundsRemaining":l.rounds.saturating_sub(self.used_rounds),
-            "callsUsed":self.used_calls,"callsRemaining":l.calls.saturating_sub(self.used_calls),"totalCalls":started + self.calls.iter().filter(|c|c.started_at_ms.is_some()).count(),
+            "callsUsed":self.used_calls,"callsRemaining":l.calls.saturating_sub(self.used_calls),"totalCalls":started + self.calls.iter().filter(|c|c.started_at_ms.is_some()).count() as u64,
             "contextBytes":self.context_bytes,"contextRemaining":l.context.saturating_sub(self.context_bytes),
             "resultBytes":self.result_bytes,"resultRemaining":l.results.saturating_sub(self.result_bytes),"timeoutMs":l.millis});
         v["budget"]["modelTimeoutMs"] = json!(l.model_millis.unwrap_or(l.millis));
@@ -444,8 +464,8 @@ impl Run {
         }
         for c in &mut self.calls {
             if c.state == State::Sent {
-                // A child has no external capabilities. A lost child reply can be
-                // requested again on explicit resume, never an unknown external write.
+                // Only Ultra's tool-free delegate may be requested again. Every
+                // sent external operation, including member actions, is uncertain.
                 c.state = if c.delegate {
                     State::Planned
                 } else {
@@ -484,6 +504,12 @@ impl Run {
                     | "no_progress"
                     | "token_limit"
                     | "usage_unavailable"
+                    | "agent_token_limit"
+                    | "agent_model_limit"
+                    | "agent_call_limit"
+                    | "agent_round_limit"
+                    | "agent_usage_unavailable"
+                    | "agent_result_limit"
                     | "round_limit"
                     | "call_limit"
                     | "result_limit"
@@ -502,20 +528,6 @@ impl Run {
             "failed"
         }
         .into();
-    }
-    fn record(&mut self, index: usize, value: &Value) -> Result<()> {
-        validate_json(value)?;
-        let encoded = value.to_string();
-        if encoded.len() > RESULTS || self.result_bytes + encoded.len() > LIMIT {
-            return Err(Error::new("result_limit"));
-        }
-        self.result_bytes += encoded.len();
-        let entry = &mut self.calls[index];
-        entry.state = State::Completed;
-        entry.ended_at_ms = Some(timestamp());
-        self.input
-            .push(json!({"type":"function_call_output","call_id":entry.call_id,"output":encoded}));
-        Ok(())
     }
     // Only deduplicate current task results. Older Ultra chat turns are not
     // charged to this result budget and can be dropped as complete pairs.
@@ -572,6 +584,13 @@ fn failure(mut err: Error, r: &Run) -> Error {
         err.code,
         "token_limit"
             | "usage_unavailable"
+            | "agent_token_limit"
+            | "agent_model_limit"
+            | "agent_call_limit"
+            | "agent_round_limit"
+            | "agent_usage_unavailable"
+            | "agent_result_limit"
+            | "agent_context_limit"
             | "round_limit"
             | "call_limit"
             | "result_limit"
@@ -608,7 +627,7 @@ impl Engine {
                 .as_ref()
                 .ok_or(Error::new("run_not_found"))?
                 .read(id)?;
-            let r: Run = serde_json::from_slice(&bytes).map_err(|_| Error::new("run_storage"))?;
+            let r = Run::decode(&bytes)?;
             if !r.persist || r.id != id {
                 return Err(Error::new("run_storage"));
             }
@@ -618,7 +637,7 @@ impl Engine {
         Ok(r)
     }
     fn save_disk(&self, r: &Run) -> Result<()> {
-        let data = serde_json::to_vec(r).map_err(|_| Error::new("run_storage"))?;
+        let data = r.encode()?;
         if data.len() > 31 * 1024 * 1024 {
             return Err(Error::new("run_storage"));
         }
@@ -832,13 +851,19 @@ impl Engine {
         tools.sort_by(|a, b| a.name.cmp(&b.name));
         let (defs, schemas) = definitions(tools, &self.registry)?;
         let mut binding = self.registry.identity(&defs, &identity);
-        if r.team.is_some() {
-            // An older core must never silently resume a task without its team.
-            binding = fingerprint(&json!(["agentTeams/v1", binding]));
+        if let Some(team) = &r.team {
+            binding = team.binding(&binding);
+            if mode != Mode::Resume {
+                team.check_grants(&defs, &self.registry)?;
+            }
         }
         if mode == Mode::Resume {
             if binding != r.identity {
                 return Err(resume_error("tools_changed", &r));
+            }
+            if let Some(team) = &r.team {
+                team.check_grants(&defs, &self.registry)
+                    .map_err(|_| resume_error("tools_changed", &r))?;
             }
             peer.progress.borrow_mut().view = r.view(true);
             boundary(peer, end)?;
@@ -862,6 +887,9 @@ impl Engine {
                 .map_err(|e| resume_error(e.code, &r))?;
             r.usage.reset(window);
             r.progress.reset_segment();
+            if let Some(team) = &mut r.team {
+                team.reset_segment();
+            }
             r.used_calls = 0;
             r.used_rounds = 0;
             r.status = "running".into();
@@ -903,7 +931,8 @@ impl Engine {
                     r.request(&defs)?;
                 }
                 first_body = None;
-                self.run_team(&mut r, peer, end, provider).await?;
+                self.run_team(&mut r, peer, end, provider, &defs, &schemas)
+                    .await?;
             }
             let mut seen: HashSet<_> = r.calls.iter().map(|c| c.call_id.clone()).collect();
             if let Some(team) = &r.team {
@@ -959,41 +988,8 @@ impl Engine {
                     peer.event("round.completed", json!({}))?;
                     return Ok(reply);
                 }
-                if r.calls.len() + calls.len() > MAX_ENTRIES {
-                    return Err(Error::new("history_limit"));
-                }
-                let mut entries = Vec::new();
-                let mut items = Vec::new();
-                for item in output.items.into_iter().filter(replayable) {
-                    if item["type"] == "function_call" {
-                        let call = &calls[entries.len()];
-                        let mut entry = r.describe(&self.registry, call)?;
-                        entry.independent = self.registry.independent(&entry);
-                        entry.input_index = r.input.len() + items.len();
-                        entry.round = r.round;
-                        // Never accept another use of a bound operation key, even
-                        // if the provider chooses a fresh function_call id.
-                        if r.calls.iter().chain(&entries).any(|e| {
-                            e.name == entry.name
-                                && ((entry.operation_key.is_some()
-                                    && e.operation_key == entry.operation_key)
-                                    || (e.resolved
-                                        && r.input[e.input_index]["arguments"]
-                                            .as_str()
-                                            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                                            .as_ref()
-                                            == Some(&call.args)))
-                        }) {
-                            return Err(Error::new("duplicate_operation"));
-                        }
-                        entries.push(entry);
-                    }
-                    items.push(item)
-                }
-                validate_json(&Value::Array(items.clone()))?;
-                r.input.extend(items);
                 let first = r.calls.len();
-                r.calls.extend(entries);
+                r.plan_batch(&self.registry, None, output.items, &calls)?;
                 self.checkpoint(&mut r, peer)?;
                 for e in &r.calls[first..] {
                     peer.event("tool.requested", e.fields())?
@@ -1065,13 +1061,17 @@ impl Engine {
             return Err(Error::new("round_limit"));
         }
         let mut pending = Vec::new();
+        let mut members = BTreeMap::new();
         // Re-parse and validate every outstanding item against today's catalog.
         for (i, e) in r.calls.iter().enumerate().filter(|(_, e)| e.pending()) {
-            let item = &r.input[e.input_index];
+            let item = r.item(e)?;
             let call = batch(std::slice::from_ref(item), schemas, &mut HashSet::new())?
                 .pop()
                 .ok_or(Error::new("tools_changed"))?;
-            let current = r.describe(&self.registry, &call)?;
+            let current = r.describe_for(&self.registry, &call, e.agent.as_deref())?;
+            if let Some(agent) = &e.agent {
+                *members.entry(agent.clone()).or_insert(0usize) += 1;
+            }
             if current.name != e.name
                 || current.delegate != e.delegate
                 || current.ask != e.ask
@@ -1088,8 +1088,19 @@ impl Engine {
         if r.used_calls + pending.len() > r.limits.calls {
             return Err(Error::new("call_limit"));
         }
-        r.guard_progress(&pending)?;
-        r.used_rounds += 1;
+        if members.is_empty() {
+            r.guard_progress(&pending)?;
+            r.used_rounds += 1;
+        } else {
+            if r.used_rounds + members.len() as u32 > r.limits.rounds {
+                return Err(Error::new("round_limit"));
+            }
+            r.team
+                .as_mut()
+                .ok_or(Error::new("run_storage"))?
+                .reserve_rounds(&members)?;
+            r.used_rounds += members.len() as u32;
+        }
         let mut queue = pending.as_slice();
         while let Some((i, first)) = queue.first() {
             boundary(peer, end)?;
@@ -1108,10 +1119,16 @@ impl Engine {
                 queue = &queue[count..];
                 continue;
             }
+            let agent = r.calls[*i].agent.clone();
+            if let Some(name) = &agent {
+                r.actor_mut(name)?.check_dispatch()?;
+            }
             let a = &r.calls[*i];
             let paired = queue.get(1).is_some_and(|(j, _)| {
                 let b = &r.calls[*j];
-                !b.delegate
+                a.agent.is_none()
+                    && b.agent.is_none()
+                    && !b.delegate
                     && (a.server == "local" || a.server != b.server)
                     && self.registry.independent(a)
                     && self.registry.independent(b)
@@ -1125,8 +1142,21 @@ impl Engine {
                     self.checkpoint(r, peer)?;
                     let e = &r.calls[*idx];
                     peer.event("tool.approval_required", e.fields())?;
-                    if let Err(err) =
-                        within(peer, end, peer.approve(&e.server, &e.name, &call.args)).await
+                    if let Err(err) = within(
+                        peer,
+                        end,
+                        peer.approve(
+                            &e.server,
+                            &e.name,
+                            &call.args,
+                            r.team
+                                .as_ref()
+                                .filter(|t| t.has_grants())
+                                .map(|_| e.call_id.as_str()),
+                            e.agent.as_deref(),
+                        ),
+                    )
+                    .await
                     {
                         if err.code == "permission_denied" {
                             let e = &mut r.calls[*idx];
@@ -1148,15 +1178,27 @@ impl Engine {
             for (idx, _) in group {
                 r.calls[*idx].state = State::Sent;
                 r.calls[*idx].started_at_ms = Some(timestamp());
+                if let Some(name) = &agent {
+                    r.actor_mut(name)?.charge_call();
+                }
                 r.used_calls += 1;
             }
             self.checkpoint(r, peer)?;
             for (idx, _) in group {
                 peer.event("tool.started", r.calls[*idx].fields())?
             }
-            let left = within(peer, end, self.registry.dispatch(peer, first, r.round));
+            let left = within(
+                peer,
+                end,
+                self.registry
+                    .dispatch(peer, first, r.calls[*i].round, agent.as_deref()),
+            );
             if let Some((j, second)) = group.get(1) {
-                let right = within(peer, end, self.registry.dispatch(peer, second, r.round));
+                let right = within(
+                    peer,
+                    end,
+                    self.registry.dispatch(peer, second, r.round, None),
+                );
                 tokio::pin!(left, right);
                 // Save each completion immediately. Never drop the other in-flight
                 // result just because its sibling failed.
@@ -1185,7 +1227,9 @@ impl Engine {
         let settled = result.and_then(|v| r.record(i, &v));
         if let Err(err) = &settled {
             let entry = &mut r.calls[i];
-            entry.state = if matches!(err.code, "mcp_tool_error" | "tool_failed") {
+            entry.state = if !r.team.as_ref().is_some_and(teams::Team::has_grants)
+                && matches!(err.code, "mcp_tool_error" | "tool_failed")
+            {
                 State::Failed
             } else {
                 State::Unknown

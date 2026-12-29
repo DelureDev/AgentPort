@@ -95,7 +95,7 @@ impl Run {
             .calls
             .iter()
             .rev()
-            .take_while(|e| e.round == last.round)
+            .take_while(|e| e.agent.is_none() && e.round == last.round)
         {
             let args = serde_json::from_str::<Value>(
                 self.input[e.input_index]["arguments"]

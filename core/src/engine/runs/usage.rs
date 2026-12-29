@@ -14,15 +14,15 @@ pub(in crate::engine) fn validate_usage_options(params: &Value) -> Result<()> {
 
 #[derive(Default, Deserialize, Serialize, Clone, Copy)]
 pub(in crate::engine) struct Counts {
-    requests: u64,
-    reported: u64,
+    pub(super) requests: u64,
+    pub(super) reported: u64,
     input: u64,
     output: u64,
     cached: u64,
     missing_cache: bool,
 }
 impl Counts {
-    fn record(&mut self, usage: Option<Tokens>) {
+    pub(super) fn record(&mut self, usage: Option<Tokens>) {
         if let Some(t) = usage {
             self.reported += 1;
             self.input += t.input;
@@ -39,7 +39,7 @@ impl Counts {
         self.cached += other.cached;
         self.missing_cache |= other.missing_cache;
     }
-    fn total(&self) -> u64 {
+    pub(super) fn total(&self) -> u64 {
         self.input + self.output
     }
     fn view(&self) -> Value {
@@ -96,6 +96,13 @@ impl Usage {
             Err(e) => e.usage,
         };
         self.update(model, child, |meter| meter.record(usage));
+    }
+
+    pub(super) fn team_attempts(&self) -> u64 {
+        self.specialists
+            .values()
+            .map(|counts| counts.requests)
+            .sum()
     }
 
     pub(super) fn reset(&mut self, window: Option<u64>) {
@@ -298,7 +305,8 @@ impl Run {
                     .calls
                     .iter()
                     .filter(|e| {
-                        !referenced.contains(&e.call_id)
+                        e.agent.is_none()
+                            && !referenced.contains(&e.call_id)
                             && (e.independent || e.delegate)
                             && e.round < self.round
                             && e.state == State::Completed

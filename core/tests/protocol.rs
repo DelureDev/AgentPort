@@ -63,6 +63,13 @@ fn real_process_isolation_and_lock_release() {
     let init = p.call("initialize", args.clone());
     assert_eq!(init["result"]["protocol"], 1);
     assert_eq!(init["result"]["capabilities"]["agentTeams"], true);
+    assert_eq!(init["result"]["capabilities"]["agentTeamControls"], true);
+    let agent = json!({"name":"tester","instructions":"Test","tools":["local.unregistered"]});
+    assert_eq!(
+        p.call("run", json!({"text":"test","team":{"stages":[[agent]]}}))["error"]["data"]["code"],
+        "permission_denied"
+    );
+    assert_eq!(p.call("run",json!({"text":"test","team":{"maxDepth":1,"stages":[[{"name":"a","instructions":"A"}],[{"name":"b","instructions":"B"}]]}}))["error"]["data"]["code"], "invalid_params");
     assert_eq!(
         p.call("run", json!({"text":"test","team":{"stages":[]}}))["error"]["data"]["code"],
         "invalid_params"

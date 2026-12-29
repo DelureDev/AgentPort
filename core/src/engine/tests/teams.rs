@@ -1,5 +1,7 @@
 use super::*;
 
+mod controls;
+
 struct TeamProvider {
     cancel_on_delegate: bool,
     catalog: Value,

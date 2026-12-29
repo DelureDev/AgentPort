@@ -19,7 +19,7 @@ pub(crate) trait Provider {
     }
     async fn catalog(&mut self, peer: &Peer<'_>, deadline: Instant) -> Result<Value>;
     async fn respond(&mut self, body: Value, peer: &Peer<'_>, deadline: Instant) -> Result<Output>;
-    // No handler or MCP access. Stream only the coordinator's output to the host.
+    // Return specialist replies to the engine for scoped validation. Only the coordinator streams to the host.
     async fn delegate(
         &mut self,
         _requests: Vec<Value>,

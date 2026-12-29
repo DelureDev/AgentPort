@@ -260,6 +260,24 @@ impl Registry {
         Ok(())
     }
 
+    // The host grants canonical names, never provider aliases or wildcards.
+    pub(super) fn full_name(&self, wire: &str) -> String {
+        self.aliases
+            .get(wire)
+            .cloned()
+            .unwrap_or_else(|| format!("local.{wire}"))
+    }
+
+    pub(super) fn valid_grant(name: &str) -> bool {
+        name.split_once('.').is_some_and(|(server, tool)| {
+            if server == "local" {
+                valid_tool(tool) && tool.len() <= 64 && !tool.contains('.')
+            } else {
+                valid_id(server) && valid_tool(tool)
+            }
+        })
+    }
+
     pub(super) fn remote(&self, alias: &str) -> bool {
         self.aliases.contains_key(alias)
     }
@@ -275,7 +293,7 @@ impl Registry {
         peer.check()?;
         match policy {
             Permission::Deny => return Err(Error::new("permission_denied")),
-            Permission::Ask => peer.approve(server, name, args).await?,
+            Permission::Ask => peer.approve(server, name, args, None, None).await?,
             Permission::Allow => {}
         }
         peer.check()
@@ -356,11 +374,17 @@ impl Registry {
         let _ = entry;
         Ok(())
     }
-    pub(super) async fn dispatch(&self, peer: &Peer<'_>, call: &Call, round: u32) -> Result<Value> {
+    pub(super) async fn dispatch(
+        &self,
+        peer: &Peer<'_>,
+        call: &Call,
+        round: u32,
+        agent: Option<&str>,
+    ) -> Result<Value> {
         if let Some(name) = self.aliases.get(&call.name) {
             return self.remote_call(name, call.args.clone()).await;
         }
-        peer.tool(&call.name, call.args.clone(), &call.id, round)
+        peer.tool(&call.name, call.args.clone(), &call.id, round, agent)
             .await
     }
 
