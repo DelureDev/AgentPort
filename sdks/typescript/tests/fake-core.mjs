@@ -18,7 +18,7 @@ lines.on('line', line => {
     case 'listRuns': result = []; break;
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: '0.8.0', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { agentTeams: true, tokenUsage: true, chatStorage: true, longRuns: true, ultra: true, reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
+      result = { protocol: 1, version: frame.params.profile === 'v080' ? '0.8.0' : '0.8.1', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { agentTeams: true, ...(frame.params.profile === 'v080' ? {} : { agentTeamControls: true }), tokenUsage: true, chatStorage: true, longRuns: true, ultra: true, reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
     case 'listModels': result = [{ slug: 'fake', display_name: 'Fake', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' }, { slug: 'plain', display_name: 'Plain' }]; break;
     case 'cancel': return;
@@ -34,7 +34,7 @@ lines.on('line', line => {
     case 'recall': result = 'stored'; break;
     case 'callTool':
       run = frame.id;
-      send({ id: 'approve-1', method: 'approve', params: { requestId: frame.id, server: 'sample', name: frame.params.name, arguments: frame.params.arguments, provider: 'chatgpt' } }); return;
+      send({ id: 'approve-1', method: 'approve', params: { requestId: frame.id, server: 'sample', name: frame.params.name, arguments: frame.params.arguments, provider: 'chatgpt', callId: 'member-call-1', agent: 'analyst' } }); return;
     case 'run':
       run = frame.id;
       send({ id: 'tool-1', method: 'tool', params: { requestId: frame.id, name: 'echo', arguments: { value: 'ok' }, callId: 'one', round: 1 } }); return;

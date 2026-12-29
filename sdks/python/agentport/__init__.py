@@ -1,4 +1,4 @@
-"""AgentPort 0.8.0: local, asynchronous desktop AI client."""
+"""AgentPort 0.8.1: local, asynchronous desktop AI client."""
 import re
 import asyncio
 import inspect
@@ -6,7 +6,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.8.0'
+__version__ = '0.8.1'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):
@@ -89,6 +89,11 @@ class AgentPort:
             await self._start()
         if method == 'run' and params and 'team' in params and self._capabilities.get('agentTeams') is not True:
             raise AgentPortError('unsupported_agent_teams')
+        if method == 'run' and params and isinstance(params.get('team'), dict) and self._capabilities.get('agentTeamControls') is not True:
+            team = params['team']
+            members = (member for stage in team.get('stages', []) if isinstance(stage, list) for member in stage) if isinstance(team.get('stages', []), list) else ()
+            if any(key in team for key in ('maxDepth', 'maxRepeatedCalls')) or any(isinstance(member, dict) and any(key in member for key in ('tools', 'budget')) for member in members):
+                raise AgentPortError('unsupported_team_controls')
         if method in ('chat', 'run') and params and 'reasoningEffort' in params:
             if not isinstance(params['reasoningEffort'], str) or not isinstance(params.get('model'), str):
                 raise AgentPortError('invalid_params')

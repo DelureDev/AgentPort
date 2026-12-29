@@ -12,6 +12,37 @@ mock.method(fs, 'chmodSync', () => {});
 syncBuiltinESMExports();
 const { AgentPort, AgentPortError } = await import('../dist/index.js');
 
+test('emitted declarations expose additive team controls and actor identity', () => {
+  childProcess.execFileSync(process.execPath, [fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url)),
+    '--noEmit', '--strict', '--target', 'ES2022', '--module', 'NodeNext',
+    fileURLToPath(new URL('./team-controls.mts', import.meta.url))]);
+});
+
+test('team controls forward exactly and a 0.8.0 core rejects controls only', async () => {
+  const member = { name: 'analyst', instructions: 'Analyze' };
+  const basic = { stages: [[member]] };
+  const controls = [{ ...basic, maxDepth: 1 }, { ...basic, maxRepeatedCalls: 0 },
+    ...[{ tools: [] }, { tools: ['local.double', 'catalog.search'] }, { budget: {} },
+      { budget: { maxModelCalls: 2, maxToolCalls: 3, maxToolRounds: 1, maxTokens: 100, maxContextBytes: 4096, maxToolResultBytes: 1024 } }].map(p => ({ stages: [[{ ...member, ...p }]] }))];
+  const client = new AgentPort('Test');
+  const older = new AgentPort('Test', { profile: 'v080' });
+  try {
+    for (const team of controls) assert.deepEqual(JSON.parse(await client.run('effort-echo', { team })).team, team);
+    assert.deepEqual(JSON.parse(await older.run('effort-echo', { team: basic })).team, basic);
+    for (const team of controls) await assert.rejects(older.run('effort-echo', { team }), { code: 'unsupported_team_controls' });
+  } finally { await client.close(); await older.close(); }
+});
+
+test('approval preserves member identity and denies explicitly', async () => {
+  const client = new AgentPort('Test'); const seen = [];
+  try {
+    client.onApproval(p => { seen.push(p); return false; });
+    assert.equal(await client.callTool('sample.echo', { value: 2 }), 'false');
+    assert.equal(seen[0].callId, 'member-call-1'); assert.equal(seen[0].agent, 'analyst');
+    assert.deepEqual(seen[0].arguments, { value: 2 });
+  } finally { await client.close(); }
+});
+
 test('malformed configuration does not expose file contents', async () => {
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');

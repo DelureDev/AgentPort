@@ -52,9 +52,9 @@ def host_rid(system=None, machine=None):
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
     target = host_target(system, machine)
-    return (single(packages, f"agentport-0.8.0-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.8.0-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.8.0.nupkg"))
+    return (single(packages, f"agentport-0.8.1-py3-none-{target}.whl"),
+            single(packages, f"agentport-connector-0.8.1-{rid}.tgz"),
+            single(packages, f"AgentPort.{rid}.0.8.1.nupkg"))
 
 
 def single(directory, pattern):
@@ -166,6 +166,12 @@ async def main():
                 assert error.code == "invalid_params", "team validation must precede login"
             else:
                 raise AssertionError("empty team accepted")
+            try:
+                await client.run("test", team={{"maxDepth": 0, "maxRepeatedCalls": 0, "stages": [[{{"name": "analyst", "instructions": "Analyze", "tools": [], "budget": {{"maxModelCalls": 1, "maxToolCalls": 1, "maxToolRounds": 1, "maxTokens": 1, "maxContextBytes": 1, "maxToolResultBytes": 1}}}}]]}})
+            except AgentPortError as error:
+                assert error.code == "invalid_params", "team controls validation must precede login"
+            else:
+                raise AssertionError("invalid team depth accepted")
             assert await client.get_usage() is None
             try:
                 await client.list_chats()
@@ -204,6 +210,8 @@ print("PASS installed Python SDK")
     try { await client.chat("test", { model: "offline", reasoningEffort: "auto" }); throw Error("reserved effort accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "unsupported_reasoning_effort") throw e; }
     try { await client.run("test", {team: {stages: []}}); throw Error("empty team accepted"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_params") throw e; }
+    try { await client.run("test", {team: {maxDepth: 0, maxRepeatedCalls: 0, stages: [[{name: "analyst", instructions: "Analyze", tools: [], budget: {maxModelCalls: 1, maxToolCalls: 1, maxToolRounds: 1, maxTokens: 1, maxContextBytes: 1, maxToolResultBytes: 1}}]]}}); throw Error("invalid team depth accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_params") throw e; }
     if (await client.getUsage() !== null) throw Error("expected no prior usage");
     try { await client.listChats(); throw Error("unsigned chat storage"); }
@@ -257,11 +265,13 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.8.0" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.8.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         cs_agent = '''
     try { await client.ChatAsync("test", model: "offline", reasoningEffort: "auto"); throw new Exception("reserved effort accepted"); }
     catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
     try { await client.RunAsync("test", team: new AgentTeam(Array.Empty<TeamAgent[]>())); throw new Exception("empty team accepted"); }
+    catch (AgentPortException e) when (e.Code == "invalid_params") { }
+    try { await client.RunAsync("test", team: new AgentTeam(new[] { new[] { new TeamAgent("analyst", "Analyze") { Tools = Array.Empty<string>(), Budget = new TeamBudget { MaxModelCalls = 1, MaxToolCalls = 1, MaxToolRounds = 1, MaxTokens = 1, MaxContextBytes = 1, MaxToolResultBytes = 1 } } } }) { MaxDepth = 0, MaxRepeatedCalls = 0 }); throw new Exception("invalid team depth accepted"); }
     catch (AgentPortException e) when (e.Code == "invalid_params") { }
     if (await client.GetUsageAsync() != null) throw new Exception("expected no prior usage");
     try { await client.ListChatsAsync(); throw new Exception("unsigned chat storage"); }

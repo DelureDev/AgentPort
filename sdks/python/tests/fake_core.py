@@ -2,7 +2,7 @@ import json, sys
 for line in sys.stdin:
     f = json.loads(line)
     method = f.get('method')
-    if method == 'initialize': result = {'protocol': 1, 'version': '0.8.0', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'agentTeams': True, 'tokenUsage': True, 'chatStorage': True, 'longRuns': f['params'].get('profile') != 'effort-only', 'ultra': f['params'].get('profile') != 'effort-only', 'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
+    if method == 'initialize': result = {'protocol': 1, 'version': '0.8.0' if f['params'].get('profile') == 'v080' else '0.8.1', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'agentTeams': True, **({} if f['params'].get('profile') == 'v080' else {'agentTeamControls': True}), 'tokenUsage': True, 'chatStorage': True, 'longRuns': f['params'].get('profile') != 'effort-only', 'ultra': f['params'].get('profile') != 'effort-only', 'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
     elif method in ('chat', 'run') and f['params']['text'] == 'effort-echo': result = json.dumps(f['params'])
     elif method in ('getSession', 'signOut', 'signIn'): result = {'state': 'signed-out'}
     elif method == 'listModels': result = [{'slug': 'fake', 'display_name': 'Fake', 'reasoningEfforts': ['low', 'high'], 'defaultReasoningEffort': 'low'}, {'slug': 'plain', 'display_name': 'Plain'}]
@@ -14,7 +14,7 @@ for line in sys.stdin:
     elif method == 'remember': result = None
     elif method == 'recall': result = 'stored'
     elif method == 'callTool':
-        print(json.dumps({'jsonrpc':'2.0','id':'approve-1','method':'approve','params':{'requestId':f['id'],'server':'sample','name':f['params']['name'],'arguments':f['params']['arguments'],'provider':'chatgpt'}}), flush=True)
+        print(json.dumps({'jsonrpc':'2.0','id':'approve-1','method':'approve','params':{'requestId':f['id'],'server':'sample','name':f['params']['name'],'arguments':f['params']['arguments'],'provider':'chatgpt','callId':'member-call-1','agent':'analyst'}}), flush=True)
         result = json.loads(sys.stdin.readline())['result']
     elif method == 'resumeRun' or (method == 'run' and f['params']['text'] == 'agent-test'):
         for seq in range(1, 4):
