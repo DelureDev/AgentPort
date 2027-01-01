@@ -54,6 +54,34 @@ class LocalTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.built_binary(output, "win-x64")
 
+    def test_wheel_uses_the_same_frozen_native_bytes_as_other_sdks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "agentport-core.exe"
+            binary.write_bytes(b"fresh")
+            (root / "LICENSE").write_text("fixture")
+
+            def simulate(*args, **kwargs):
+                if args[0] == "cargo":
+                    return subprocess.CompletedProcess(args, 0, stdout=json.dumps({
+                        "reason": "compiler-artifact", "executable": str(binary),
+                        "target": {"name": "agentport-core", "kind": ["bin"]}}))
+                if args[1] == "sdks/notices.py":
+                    binary.write_bytes(b"concurrent build")
+                    return
+                self.assertEqual(args[1], "sdks/python/build_wheel.py")
+                source = Path(args[args.index("--binary") + 1])
+                self.assertEqual(source.read_bytes(), b"fresh")
+                self.assertEqual(source.parent.name, "win-x64")
+                raise RuntimeError("checked snapshot")
+
+            with (patch.object(builder, "ROOT", root),
+                  patch.object(builder.shutil, "which", return_value="tool"),
+                  patch.object(builder.release, "check_machine"),
+                  patch.object(builder, "run", side_effect=simulate)):
+                with self.assertRaisesRegex(RuntimeError, "checked snapshot"):
+                    builder.build("python")
+
     def test_dotnet_requires_stable_sdk_8_before_build(self):
         for versions in ["", "8.0.100-preview.1 [test]", "9.0.309 [test]\n10.0.100 [test]"]:
             with patch.object(builder.shutil, "which", return_value="tool"), \

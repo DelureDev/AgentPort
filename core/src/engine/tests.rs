@@ -418,6 +418,49 @@ async fn discovery_through_approval_and_followup_uses_real_http_mcp() {
 
 #[cfg(feature = "mcp")]
 #[tokio::test]
+async fn disconnected_mcp_requires_explicit_discovery_before_new_approval() {
+    let (cfg, failed) = crate::mcp::tests::mock_http(false, false).await;
+    let mut engine = Engine::default();
+    let mut client = peer(&|_| Ok(()));
+    let pending = client.pending.clone();
+    let approvals = std::cell::Cell::new(0);
+    let approve = |v: Value| {
+        if v["method"] == "approve" {
+            approvals.set(approvals.get() + 1);
+            pending
+                .borrow_mut()
+                .pop_first()
+                .unwrap()
+                .1
+                .send(Ok(json!(true)))
+                .unwrap();
+        }
+        Ok(())
+    };
+    client.send = &approve;
+    let config = |url| json!({"mcpServers":{"demo":{"url":url}}});
+    engine.configure(config(cfg.url), &client).await.unwrap();
+    failed.abort();
+    assert!(failed.await.unwrap_err().is_cancelled());
+    let call = json!({"name":"demo.echo","arguments":{}});
+    assert!(engine.direct(call.clone(), &client).await.is_err());
+    assert_eq!(approvals.get(), 1);
+    let error = engine.direct(call.clone(), &client).await.unwrap_err();
+    assert_eq!(error.code, "mcp_disconnected");
+    assert_eq!(approvals.get(), 1);
+    let (cfg, restored) = crate::mcp::tests::mock_http(false, false).await;
+    engine.configure(config(cfg.url), &client).await.unwrap();
+    assert_eq!(approvals.get(), 1);
+    assert_eq!(
+        engine.direct(call, &client).await.unwrap()["structuredContent"]["ok"],
+        true
+    );
+    assert_eq!(approvals.get(), 2);
+    restored.await.unwrap();
+}
+
+#[cfg(feature = "mcp")]
+#[tokio::test]
 async fn direct_tool_denial_never_calls_server() {
     let (cfg, server) = crate::mcp::tests::mock_http(false, false).await;
     let mut engine = Engine::default();

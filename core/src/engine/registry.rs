@@ -394,6 +394,13 @@ impl Registry {
             return Err(Error::new("arguments"));
         }
         validate_json(&args)?;
+        // An interrupted transport has already been dropped. Never request
+        // new consent for a call we know cannot reach the server.
+        #[cfg(feature = "mcp")]
+        if t.permission != Permission::Deny && !self.clients.get_mut().contains_key(&t.server) {
+            peer.check()?;
+            return Err(Error::new("mcp_disconnected"));
+        }
         self.approve(peer, &t.server, name, &args, t.permission)
             .await?;
         let result = self.remote_call(name, args).await?;

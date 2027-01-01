@@ -39,6 +39,13 @@ Optional GET listeners, SSE resumption, legacy HTTP+SSE, server ping replies and
 explicit HTTP DELETE session cleanup are not implemented. Reconnection is a
 fresh initialization, never an automatic tool-call retry.
 
+After an interrupted exchange, check the service for a receipt before taking
+another action. A direct call on a known disconnected transport returns
+`mcp_disconnected` before asking for another approval. Resubmit the complete
+trusted configuration with `configure`, review the discovered tools and grant
+fresh approval for any new action. Reconfiguration clears ordinary chat and
+does not reconcile an unknown effect or restore the original grant.
+
 The [portable process test](../core/tests/mcp_stdio.rs) runs a separate Rust
 server and checks environment isolation, discovery, approval and execution.
 Other tests cover loopback HTTP JSON and SSE, session headers, pagination,

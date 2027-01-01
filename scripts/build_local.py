@@ -92,14 +92,18 @@ def build(sdk):
         release.check_machine(rid, data)
         cores = work / "cores"
         (cores / rid).mkdir(parents=True)
-        shutil.copy2(binary, cores / rid / binary.name)
+        # Cargo can replace the executable when another feature build starts.
+        # All packagers must consume the exact bytes that passed check_machine.
+        snapshot = cores / rid / binary.name
+        snapshot.write_bytes(data)
+        snapshot.chmod(0o755)
         staging = work / "packages"
         staging.mkdir()
         notices = staging / release.NOTICES
         run(sys.executable, "sdks/notices.py", "--manifest", "core/Cargo.toml", "--output", notices, env=env)
         shutil.copy2(ROOT / "LICENSE", staging / "LICENSE")
         if "python" in selected:
-            run(sys.executable, "sdks/python/build_wheel.py", "--binary", binary, "--notices", notices, "--target", release.TARGETS[rid], "--output", staging)
+            run(sys.executable, "sdks/python/build_wheel.py", "--binary", snapshot, "--notices", notices, "--target", release.TARGETS[rid], "--output", staging)
         if "node" in selected:
             run(npm, "--prefix", "sdks/typescript", "ci", "--ignore-scripts")
             run(npm, "--prefix", "sdks/typescript", "run", "pack:native", "--", "--binaries", cores, "--notices", notices, "--rid", rid, "--output", staging)

@@ -24,6 +24,8 @@ for line in sys.stdin:
     elif method == 'tools/call':
         with log.open('a', encoding='utf-8') as output:
             output.write('invoked\n')
+        if frame['params']['arguments']['value'] == 'lost':
+            sys.exit(0)  # Side effect recorded, no JSON-RPC reply.
         result = {'content':[{'type':'text','text':frame['params']['arguments']['value']}]}
     else:
         print(json.dumps({'jsonrpc':'2.0','id':frame['id'],'error':{'code':-32601,'message':'Method not found'}}), flush=True)
@@ -115,3 +117,49 @@ Console.WriteLine("PASS installed C# MCP smoke");
         run([dotnet, 'run', '--no-restore', '--project', cs / 'Consumer.csproj'], cs, log)
     finally:
         program.write_bytes(previous)
+
+
+def run_reconnect(root, env, python):
+    """Interrupt a real stdio child after dispatch. Only an explicit new call may follow."""
+    script = root / 'reconnect.py'
+    script.write_text('''import asyncio
+from pathlib import Path
+import sys
+import uuid
+from agentport import AgentPort, AgentPortError
+
+
+async def main():
+    directory = Path(__file__).parent
+    log = directory / "reconnect-calls.log"
+    config = {"mcpServers": {"fixture": {
+        "command": sys.executable,
+        "args": ["-I", str(directory / "mcp-fixture.py"), str(log)]}}}
+    seen = []
+    async with AgentPort("Synthetic reconnect", profile="smoke-" + uuid.uuid4().hex) as client:
+        await client.configure(config)
+        def approve(event):
+            seen.append(event["arguments"]["value"])
+            return event["name"] == "fixture.echo" and seen[-1] in ("lost", "new")
+        client.on_approval(approve)
+        for value, code in (("lost", "mcp_protocol_error"), ("blocked", "mcp_disconnected")):
+            try:
+                await client.call_tool("fixture.echo", {"value": value})
+            except AgentPortError as error:
+                assert error.code == code, error.code
+            else:
+                raise AssertionError("disconnected call succeeded")
+        assert seen == ["lost"]
+        assert log.read_text().splitlines() == ["invoked"]
+        await client.configure(config)
+        assert log.read_text().splitlines() == ["invoked"]
+        result = await client.call_tool("fixture.echo", {"value": "new"})
+        assert result["content"][0]["text"] == "new"
+        assert seen == ["lost", "new"]
+    assert log.read_text().splitlines() == ["invoked", "invoked"]
+
+
+asyncio.run(main())
+print("PASS installed stdio disconnect, no replay, fresh approval and rediscovery")
+''', encoding='utf-8')
+    subprocess.run([python, '-I', script], cwd=root, env=env, check=True, timeout=180)

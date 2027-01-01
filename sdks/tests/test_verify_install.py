@@ -64,6 +64,7 @@ class LocalOptionTests(unittest.TestCase):
                 release.verify_local = Mock()
                 smoke = types.ModuleType('mcp_smoke')
                 smoke.run_smoke = Mock()
+                smoke.run_reconnect = Mock()
                 args = ['verify_install.py', directory] + (['--local'] if local else [])
                 with patch.dict(sys.modules, {'package_release': release, 'mcp_smoke': smoke}), patch.object(sys, 'argv', args), patch.object(verify, 'host_rid', return_value='win-x64'), patch.object(verify, 'select_artifacts', side_effect=RuntimeError('verified')):
                     with self.assertRaisesRegex(RuntimeError, 'verified'):
