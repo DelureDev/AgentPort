@@ -35,9 +35,19 @@ embedded URLs are fetched. Calls return the MCP result object, preserving
 An interrupted exchange poisons the client. The runtime must drop and reconnect
 after interruption/error. Unsupported protocol versions, lost sessions and
 incomplete SSE streams fail rather than retrying or replaying a tool call.
-Optional GET listeners, SSE resumption, legacy HTTP+SSE, server ping replies and
-explicit HTTP DELETE session cleanup are not implemented. Reconnection is a
-fresh initialization, never an automatic tool-call retry.
+Reconnection starts a fresh initialization. Optional GET listeners, SSE
+resumption, legacy HTTP+SSE and server ping replies are unsupported.
+
+On reconfiguration, sign-out or normal pipe closure the runtime sends one
+best-effort DELETE per retired healthy HTTP session. It uses the original
+endpoint, protocol version, session ID and any configured MCP bearer token.
+All requests share a 500 ms cleanup budget, with no redirects or retries.
+Cleanup also covers newly discovered sessions when a configuration fails.
+A session ID still active on the same origin is protected, and multiple
+session headers on a response are rejected. Stateless servers get no DELETE.
+A 405, network loss or a crash can leave state on the server until it expires.
+An interrupted tool exchange is discarded without further traffic. Closing
+a session does not undo a tool action.
 
 After an interrupted exchange, check the service for a receipt before taking
 another action. A direct call on a known disconnected transport returns

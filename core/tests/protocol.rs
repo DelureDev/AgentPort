@@ -1,3 +1,7 @@
+#[cfg(feature = "mcp")]
+#[path = "protocol/mcp_http.rs"]
+mod mcp_http;
+
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},

@@ -264,7 +264,7 @@ async fn dispatch(
             Ok(s)
         }
         "signOut" => {
-            engine.sign_out();
+            engine.sign_out().await;
             live.auth.sign_out().await
         }
         "listModels" => engine.catalog(live, peer).await,
@@ -338,10 +338,22 @@ async fn dispatch(
     result
 }
 pub async fn serve(
+    rx: mpsc::Receiver<Result<Value>>,
+    send: impl Fn(Value) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut runtime = None;
+    let result = serve_loop(&mut runtime, rx, send).await;
+    if let Some(mut runtime) = runtime {
+        runtime.engine.disconnect().await;
+    }
+    result
+}
+
+async fn serve_loop(
+    runtime: &mut Option<Runtime>,
     mut rx: mpsc::Receiver<Result<Value>>,
     send: impl Fn(Value) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut runtime: Option<Runtime> = None;
     let mut queued = None;
     loop {
         let next = if let Some(v) = queued.take() {
@@ -374,7 +386,7 @@ pub async fn serve(
             pending: Default::default(),
         };
         let params = m.get("params").cloned().unwrap_or_else(|| json!({}));
-        let work = dispatch(&mut runtime, m["method"].as_str().unwrap(), params, &peer);
+        let work = dispatch(runtime, m["method"].as_str().unwrap(), params, &peer);
         tokio::pin!(work);
         // Keep reading while a model is streaming or awaiting a tool. Only sign-out
         // is queued, so it can retire the latest grant after cancelling a turn.

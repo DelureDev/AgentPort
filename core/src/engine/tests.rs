@@ -283,7 +283,7 @@ async fn host_permission_denies_before_dispatch_and_rejects_non_boolean_confirma
             .configure(json!({"permissions":{"local.double":permission}}), &client)
             .await
             .unwrap();
-        engine.sign_out();
+        engine.sign_out().await;
         engine.clear();
         engine.resume();
         fixture.out.push_back(turn(vec![call("one", 3)]));

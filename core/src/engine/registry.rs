@@ -77,7 +77,35 @@ pub(super) fn alias(name: &str) -> String {
 }
 
 impl Registry {
-    async fn connect(raw: Value) -> Result<Self> {
+    // Retire healthy stateful sessions in parallel within one shutdown
+    // budget. Protect sessions reused by the active registry, including
+    // rollback after a partially successful refresh.
+    #[cfg(feature = "mcp")]
+    async fn retire(mut self, active: &mut Self) {
+        let mut protected: std::collections::HashSet<_> = active
+            .clients
+            .get_mut()
+            .values()
+            .filter_map(crate::mcp::Client::session_key)
+            .collect();
+        let mut closing = tokio::task::JoinSet::new();
+        for client in std::mem::take(self.clients.get_mut()).into_values() {
+            if let Some(key) = client.session_key()
+                && protected.insert(key)
+            {
+                closing.spawn(client.close());
+            }
+        }
+        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+            while closing.join_next().await.is_some() {}
+        })
+        .await;
+    }
+
+    #[cfg(not(feature = "mcp"))]
+    async fn retire(self, _: &mut Self) {}
+
+    async fn discover(&mut self, raw: Value) -> Result<()> {
         check_json(&raw)?;
         inspect(&raw.to_string())?;
         let cfg: Config = serde_json::from_value(raw).map_err(|_| invalid())?;
@@ -112,16 +140,12 @@ impl Registry {
         if cfg.mcp_servers.keys().any(|id| !valid_id(id)) {
             return Err(invalid());
         }
-        let result = Self {
-            memory: cfg.memory,
-            permissions: cfg.permissions,
-            operation_keys: cfg.operation_keys,
-            parallel_tools: cfg.parallel_tools,
-            ..Self::default()
-        };
+        self.memory = cfg.memory;
+        self.permissions = cfg.permissions;
+        self.operation_keys = cfg.operation_keys;
+        self.parallel_tools = cfg.parallel_tools;
         #[cfg(feature = "mcp")]
-        let result = {
-            let mut result = result;
+        {
             let mut servers = Vec::new();
             for (id, config) in cfg.mcp_servers {
                 let config_id = config.clone();
@@ -138,26 +162,24 @@ impl Registry {
                         .map_err(|_| Error::new("mcp_spawn_failed"))?;
                     identity["executableHash"] = json!(format!("{:x}", sha.finalize()));
                 }
-                result.endpoints.insert(id.clone(), fingerprint(&identity));
+                self.endpoints.insert(id.clone(), fingerprint(&identity));
                 servers.push((id, info));
             }
             for (id, info) in servers {
-                let mut client = crate::mcp::Client::connect(&info).await?;
+                let client = crate::mcp::Client::connect(&info).await?;
+                let client = self.clients.get_mut().entry(id.clone()).or_insert(client);
                 let tools = client.list().await?;
-                result
-                    .catalogs
+                self.catalogs
                     .insert(id.clone(), fingerprint(&json!([client.identity, tools])));
                 for tool in tools {
-                    result.add(&id, tool)?;
+                    self.add(&id, tool)?;
                 }
-                result.clients.get_mut().insert(id, client);
             }
-            result
-        };
-        if result.describe().to_string().len() > LIMIT / 2 {
+        }
+        if self.describe().to_string().len() > LIMIT / 2 {
             return Err(Error::new("budget"));
         }
-        Ok(result)
+        Ok(())
     }
 
     #[cfg(feature = "mcp")]
@@ -436,10 +458,17 @@ impl Registry {
 }
 
 impl Engine {
-    pub fn sign_out(&mut self) {
+    pub async fn disconnect(&mut self) {
+        std::mem::take(&mut self.registry)
+            .retire(&mut self.registry)
+            .await;
+    }
+
+    pub async fn sign_out(&mut self) {
         // SDK registrations outlive a session. Never silently relax their policy.
         let mut permissions = std::mem::take(&mut self.registry.permissions);
         permissions.retain(|name, _| name.starts_with("local."));
+        self.disconnect().await;
         *self = Self::default();
         self.registry.permissions = permissions;
     }
@@ -451,16 +480,22 @@ impl Engine {
         self.registry.describe()
     }
     pub async fn configure(&mut self, params: Value, peer: &Peer<'_>) -> Result<Value> {
-        let next = within(
+        let mut next = Registry::default();
+        if let Err(error) = within(
             peer,
             Instant::now() + Duration::from_secs(30),
-            Registry::connect(params),
+            next.discover(params),
         )
-        .await?;
-        peer.check()?;
+        .await
+        .and_then(|_| peer.check())
+        {
+            next.retire(&mut self.registry).await;
+            return Err(error);
+        }
         // Never mix an existing chat with a newly authorized set of tools.
         self.clear();
-        self.registry = next;
+        std::mem::swap(&mut self.registry, &mut next);
+        next.retire(&mut self.registry).await;
         Ok(json!({"provider":"chatgpt","tools":self.list_tools()}))
     }
     pub async fn direct(&mut self, params: Value, peer: &Peer<'_>) -> Result<Value> {
