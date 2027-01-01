@@ -73,11 +73,17 @@ def run(command, cwd, env):
 
 
 def isolated_env(root):
-    env = {k:v for k,v in os.environ.items() if not k.upper().startswith(('PIP_', 'NPM_CONFIG_'))
-           and k.upper() not in ('PYTHONPATH', 'PYTHONHOME', 'NODE_OPTIONS', 'DOTNET_STARTUP_HOOKS', 'DOTNET_ADDITIONAL_DEPS', 'DOTNET_SHARED_STORE')}
+    # Allow only runtime discovery/OS essentials. In particular, do not inherit
+    # loaders, provider credentials, cloud tokens, proxy settings or user homes.
+    allowed = {'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'SYSTEMDRIVE',
+               'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432',
+               'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS',
+               'DOTNET_ROOT', 'DOTNET_ROOT_X64', 'DOTNET_ROOT_ARM64'}
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     for key, leaf in {'HOME':'home','USERPROFILE':'home','APPDATA':'home/AppData/Roaming','LOCALAPPDATA':'home/AppData/Local',
                       'XDG_DATA_HOME':'data','XDG_CONFIG_HOME':'config','XDG_CACHE_HOME':'cache',
-                      'DOTNET_CLI_HOME':'dotnet-home','NUGET_PACKAGES':'nuget','NUGET_HTTP_CACHE_PATH':'nuget-http'}.items():
+                      'DOTNET_CLI_HOME':'dotnet-home','NUGET_PACKAGES':'nuget','NUGET_HTTP_CACHE_PATH':'nuget-http',
+                      'NUGET_SCRATCH':'nuget-scratch','TMP':'temp','TEMP':'temp','TMPDIR':'temp'}.items():
         directory = root / leaf
         directory.mkdir(parents=True, exist_ok=True)
         env[key] = str(directory)
@@ -97,14 +103,15 @@ def check(legacy_root, candidates):
                  f'agentport-connector-{LEGACY}-{rid}.tgz', f'AgentPort.{rid}.{LEGACY}.nupkg']
     for leaf in ['proofs/agentport-release.json','proofs/agentport-release.sig', *['packages/'+n for n in ['SHA256SUMS', *old_names]]]:
         ordinary(legacy_root / leaf)
-    # Signature, pinned source/manifest and all required package hashes precede execution.
-    manifest = json.loads(run([node, HELPERS/'authenticate.mjs', legacy_root, *old_names], REPO, os.environ.copy()))
-    packages.verify_local(candidates, rid)
     with tempfile.TemporaryDirectory(prefix='agentport-compat-') as temporary:
         root = Path(temporary).resolve()
         if REPO == root or REPO in root.parents:
             raise ValueError('Temporary root must be outside checkout')
         env = isolated_env(root)
+        # Authentication is the FIRST subprocess and already uses the scrubbed
+        # environment. No inherited Node loader runs before signature checking.
+        manifest = json.loads(run([node, HELPERS/'authenticate.mjs', legacy_root, *old_names], REPO, env))
+        packages.verify_local(candidates, rid)
         staged = {}
         for label, source, leaves in [('old',legacy_root/'packages',old_names),('new',candidates,names)]:
             target = root / label

@@ -81,6 +81,31 @@ class CompatibilityTests(unittest.TestCase):
                     compat.check(root, root/'unused')
                 candidate.assert_not_called()
 
+    def test_authentication_subprocess_uses_scrubbed_environment_from_the_start(self):
+        captured = {}
+        inherited = {'NODE_OPTIONS':'--require=private', 'NODE_PATH':'private',
+                     'LD_PRELOAD':'private', 'DYLD_INSERT_LIBRARIES':'private',
+                     'HOME':'private-home', 'OPENAI_API_KEY':'private',
+                     'AWS_SESSION_TOKEN':'private', 'GH_TOKEN':'private',
+                     'UNRECOGNIZED_CREDENTIAL':'private'}
+        def authenticate(command, cwd, env):
+            captured.update(command=command, env=env)
+            self.assertEqual(Path(command[1]).name, 'authenticate.mjs')
+            for key in inherited:
+                if key != 'HOME':
+                    self.assertNotIn(key, env)
+            self.assertNotEqual(env['HOME'], inherited['HOME'])
+            for key in ['HOME','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','NUGET_PACKAGES']:
+                self.assertTrue(Path(env[key]).is_dir())
+                self.assertIn('agentport-compat-', str(Path(env[key]).parent))
+            raise RuntimeError('Stop after inspecting authentication environment')
+        with patch.dict('os.environ', inherited), patch.object(compat.shutil, 'which', side_effect=lambda name: 'trusted-'+name), patch.object(compat, 'ordinary', return_value=b'fixture'), patch.object(compat, 'run', side_effect=authenticate), patch.object(compat.packages, 'verify_local') as candidate:
+            with self.assertRaisesRegex(RuntimeError, 'Stop after inspecting'):
+                compat.check(Path('unused-fixture'), Path('unused-candidates'))
+            candidate.assert_not_called()
+        self.assertIn('env', captured)
+        self.assertFalse(Path(captured['env']['HOME']).exists())
+
     def test_failed_consumer_output_is_not_exposed(self):
         result = subprocess.CompletedProcess(['fixture'], 1, b'private path', b'private account')
         with patch.object(compat.subprocess, 'run', return_value=result):
