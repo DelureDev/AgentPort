@@ -23,6 +23,9 @@ class WheelTests(unittest.TestCase):
                 with zipfile.ZipFile(next(root.glob('*.whl'))) as wheel:
                     binary = 'agentport/bin/agentport-core' + ('.exe' if target == 'win_amd64' else '')
                     self.assertEqual(wheel.read(binary), core.read_bytes())
+                    self.assertEqual(wheel.read('agentport/__main__.py'), (builder.parent / 'agentport/__main__.py').read_bytes())
+                    self.assertEqual(wheel.read('agentport/_doctor.py'), (builder.parent / 'agentport/_doctor.py').read_bytes())
+                    self.assertEqual(wheel.read('agentport-0.8.1.dist-info/entry_points.txt'), b'[console_scripts]\nagentport = agentport._doctor:main\n')
                     self.assertIn(b'License-Expression: MIT', wheel.read('agentport-0.8.1.dist-info/METADATA'))
                     self.assertIn(b'Description-Content-Type: text/markdown', wheel.read('agentport-0.8.1.dist-info/METADATA'))
                     self.assertIn(b'# AgentPort Python SDK', wheel.read('agentport-0.8.1.dist-info/METADATA'))

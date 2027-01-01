@@ -60,7 +60,7 @@ class ReleaseTests(unittest.TestCase):
             if extra_nuget: archive.writestr('runtimes/other/native/agentport-core', binary)
         info = f'agentport-{release.VER}.dist-info'
         with zipfile.ZipFile(self.output / release.wheel(rid), 'w') as archive:
-            entries = {'agentport/__init__.py':b'', f'agentport/bin/{name}':binary, f'{info}/METADATA':f'Version: {release.VER}\n'.encode(),
+            entries = {'agentport/__init__.py':b'', 'agentport/__main__.py':b'', 'agentport/_doctor.py':b'', f'{info}/entry_points.txt':b'[console_scripts]\nagentport = agentport._doctor:main\n', f'agentport/bin/{name}':binary, f'{info}/METADATA':f'Version: {release.VER}\n'.encode(),
                        f'{info}/WHEEL':f'Tag: py3-none-{release.TARGETS[rid]}\n'.encode(), f'{info}/RECORD':b'',
                        f'{info}/licenses/LICENSE':self.license, f'{info}/licenses/{release.NOTICES}':self.notices}
             if extra_wheel: entries['agentport/bin/extra-core'] = binary

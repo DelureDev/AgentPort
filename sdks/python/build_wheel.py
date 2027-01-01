@@ -43,6 +43,9 @@ def main():
         metadata += "License-File: THIRD_PARTY_NOTICES.md\n"
     metadata += "\n" + (ROOT / "README.md").read_text(encoding="utf-8")
     files = {
+        "agentport/__main__.py": (ROOT / "agentport/__main__.py").read_bytes(),
+        "agentport/_doctor.py": (ROOT / "agentport/_doctor.py").read_bytes(),
+        info + "/entry_points.txt": b"[console_scripts]\nagentport = agentport._doctor:main\n",
         "agentport/__init__.py": (ROOT / "agentport/__init__.py").read_bytes(),
         "agentport/bin/agentport-core" + suffix: binary,
         info + "/METADATA": metadata.encode(),
