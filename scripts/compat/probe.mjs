@@ -15,6 +15,7 @@ try {
    await client.deleteRun(id);
  }
  if(process.argv[2]==="guard"){
+   await assert.rejects(client.getActivity(),e=>e.code==="unsupported_activity");
    await assert.rejects(client.searchWeb("test"),e=>e.code==="unsupported_web_search");
    await assert.rejects(client.inspectImage({image:new Uint8Array([255,216,255]),text:"x"}),e=>e.code==="unsupported_vision");
    await assert.rejects(client.createAgentSession("test"),e=>e.code==="unsupported_agent_sessions");

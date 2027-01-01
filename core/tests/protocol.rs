@@ -61,6 +61,29 @@ fn handshake_and_frame_errors_are_sanitized() {
     );
 }
 #[test]
+fn activity_is_negotiated_and_does_not_require_authentication() {
+    let mut pipe = Pipe::open();
+    assert_eq!(
+        pipe.call("getActivity", json!({}))["error"]["data"]["code"],
+        "not_initialized"
+    );
+    let init = pipe.call("initialize",json!({"appName":"AgentPort activity","profile":uuid::Uuid::new_v4().to_string(),"protocol":1}));
+    assert_eq!(init["result"]["capabilities"]["activity"], true);
+    assert_eq!(
+        pipe.call("getActivity", json!({"requestId":1}))["error"]["data"]["code"],
+        "invalid_params"
+    );
+    assert_eq!(
+        pipe.call("getActivity", json!({}))["result"],
+        json!({"status":"idle"})
+    );
+    assert_eq!(
+        pipe.call("getSession", json!({}))["result"]["state"],
+        "signed-out"
+    );
+}
+
+#[test]
 fn real_process_isolation_and_lock_release() {
     let args = json!({"appName":"AgentPort isolated test","profile":uuid::Uuid::new_v4().to_string(),"protocol":1});
     let mut p = Pipe::open();

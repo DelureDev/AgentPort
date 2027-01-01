@@ -90,6 +90,8 @@ class AgentPort:
         approval = self._approval if method in ('run', 'resumeRun', 'sendAgentTurn', 'resumeAgentTurn', 'callTool') else None
         if start:
             await self._start()
+        if method == 'getActivity' and self._capabilities.get('activity') is not True:
+            raise AgentPortError('unsupported_activity')
         feature = 'vision' if method == 'inspectImage' else 'webSearch' if method == 'searchWeb' else 'agentSessions' if method.endswith(('AgentSession', 'AgentSessions', 'AgentTurn')) else None
         if feature and self._capabilities.get(feature) is not True:
             raise AgentPortError({'vision': 'unsupported_vision', 'webSearch': 'unsupported_web_search', 'agentSessions': 'unsupported_agent_sessions'}[feature])
@@ -299,6 +301,9 @@ class AgentPort:
             raise AgentPortError('invalid_params') from None
         if not isinstance(config, dict): raise AgentPortError('invalid_params')
         return await self.configure(config)
+    async def get_activity(self):
+        """Snapshot of this Core's activity, independent of host callback completion."""
+        return await self._request('getActivity')
     async def list_tools(self): return await self._request('listTools')
     async def call_tool(self, name, arguments, *, timeout_ms=None):
         task = self._request('callTool', {'name': name, 'arguments': arguments})

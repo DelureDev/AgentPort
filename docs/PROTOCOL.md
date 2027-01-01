@@ -8,12 +8,12 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.8.1","capabilities":{"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"1.0.0-rc.1","capabilities":{"activity":true,"vision":true,"webSearch":true,"agentSessions":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
 ```
 
 ## Negotiated extensions
 
-See [capability decisions](CAPABILITIES.md). The optional `listModels[].capabilities` keys `text`, `vision`, `tools` and `webSearch` are booleans only when the catalog supplies corresponding metadata. Absence means unknown. A catalog entry does not override account policy. Explicit provider denials can return `vision_unavailable` or `web_search_unavailable`. Existing authentication, permission and rate-limit errors take precedence.
+Negotiate optional features by flag. The example uses a full source build. See [capability decisions](CAPABILITIES.md) and the [SDK and Core matrix](COMPATIBILITY.md). The optional `listModels[].capabilities` keys `text`, `vision`, `tools` and `webSearch` are booleans only when the catalog supplies corresponding metadata. Absence means unknown. A catalog entry does not override account policy. Explicit provider denials can return `vision_unavailable` or `web_search_unavailable`. Existing authentication, permission and rate-limit errors take precedence.
 
 - [inspectImage](VISION.md) uses `vision`. [searchWeb](WEB-SEARCH.md) uses `webSearch`. Both accept isolated inputs only and produce structured results. Neither changes the ordinary chat history. Cancel with the active request ID. The final result or error acknowledges termination.
 - Unsupported search options fail with `invalid_params`. Missing completion evidence in required mode yields `search_unconfirmed`. Image validation uses `invalid_image`, `image_too_large` or `image_estimate_unknown`. Provider payloads are never copied into error messages.
@@ -149,6 +149,23 @@ A dispatched member action with no trustworthy receipt is `unknown`. Inspect the
 Stream deltas are provisional. Treat the final result as authoritative. Do not append the final answer to the same buffer a second time. Discard partial answers on failure. Python's `on_text`, Node's `onText` and .NET's `OnText` deliver text in order. Keep handlers responsive.
 
 Send `{"jsonrpc":"2.0","method":"cancel","params":{"id":2}}` to cancel an active request. The notification has no response ID. An SDK can return local cancellation before the core settles. Token rotation is allowed to finish safely. Cancellation cannot undo a running handler or a submitted request. On shutdown close stdin, drain the pipes and wait for the process. Sign out separately when the user wants to revoke access.
+
+### Check whether the Core is free
+
+An initialized Core advertising `capabilities.activity` accepts `getActivity` with no parameters even while another request is waiting for approval, running or cancelling. The method reads only the state of this pipe. It never refreshes credentials, sends a provider request, lists tools or changes a journal.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"getActivity","params":{}}
+{"jsonrpc":"2.0","id":3,"result":{"status":"cancelling","requestId":2}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"cancelled","data":{"code":"cancelled"}}}
+{"jsonrpc":"2.0","id":4,"method":"getActivity","params":{}}
+{"jsonrpc":"2.0","id":4,"result":{"status":"idle"}}
+```
+
+- `busy` identifies the active request. `cancelling` means its cancellation token is set. Both carry `requestId`. If the operation finishes promptly, the next observation can already be `idle`.
+- `idle` means the Core has emitted its previous terminal reply and has no current operation. This snapshot does not reserve the client. Serialize submissions in the host and handle a competing `busy` response. Do not send further work during sign-out.
+- An SDK can return early on local cancellation. Stop rendering, invalidate that view's callbacks, and check `get_activity()` in Python, `getActivity()` in Node or `GetActivityAsync()` in .NET using a fresh timeout. Poll with a short delay and a deadline. The SDK reports `unsupported_activity` on an older Core. Avoid an automatic retry or a sign-out to test readiness.
+- An already running host handler can outlive the Core request. Inspect a saved turn or run, reconcile external receipts and wait for application-owned callbacks as needed. An idle snapshot cannot confirm that a provider cancelled its work, undo a write or establish final usage. A transport failure leaves the outcome unknown.
 
 ## Host tool requests
 

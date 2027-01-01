@@ -13,7 +13,7 @@ import uuid
 
 from . import AgentPort, AgentPortError, __version__
 
-_FEATURES = ('vision', 'webSearch', 'agentSessions', 'agentRuns', 'agentTeams',
+_FEATURES = ('activity', 'vision', 'webSearch', 'agentSessions', 'agentRuns', 'agentTeams',
              'agentTeamControls', 'reasoningEffort', 'longRuns', 'ultra',
              'tokenUsage', 'chatStorage', 'mcp', 'memory')
 _ERRORS = {'core_unavailable', 'protocol_error', 'protocol_mismatch', 'storage',

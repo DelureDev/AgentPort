@@ -22,5 +22,6 @@ async Task Require(Task operation, string code){
 }
 await Require(client.InspectImageAsync(new byte[]{255,216,255},"test"),"unsupported_vision");
 await Require(client.SearchWebAsync("test"),"unsupported_web_search");
+await Require(client.GetActivityAsync(),"unsupported_activity");
 await Require(client.CreateAgentSessionAsync("test"),"unsupported_agent_sessions");
 if((await client.GetSessionAsync())?["state"]?.GetValue<string>()!="signed-out")throw new Exception("session");

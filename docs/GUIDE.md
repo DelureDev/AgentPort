@@ -184,7 +184,7 @@ Add a progress callback and capture `runId` before enabling persistence. Make re
 
 ## Testing an upgrade from 0.8.1
 
-Build the SDK and Core together in a fresh directory. Use a disposable profile for development. Both versions currently advertise 0.8.1, so check the [capability flags](CAPABILITIES.md) and keep package caches separate. The [catalog examples](../examples/agent-sessions/README.md) include consent checks, bounded image reads, explicit grants, citations and reopening a turn. See [what was exercised during upgrade](CAPABILITIES.md#upgrade-rehearsal) before opening existing data. The [Russian guide](GUIDE.ru.md) covers the same workflow.
+Build the SDK and Core together in a fresh directory. Use a disposable profile for development. The source candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Review the [migration checklist](COMPATIBILITY.md), check [capability flags](CAPABILITIES.md) and keep package caches separate. After cancelling, [check for idle](PROTOCOL.md#check-whether-the-core-is-free) before starting more work. The [catalog examples](../examples/agent-sessions/README.md) include consent checks, bounded image reads, explicit grants, citations and reopening a turn. See [what was exercised during upgrade](CAPABILITIES.md#upgrade-rehearsal) before opening existing data. The [Russian guide](GUIDE.ru.md) covers the same workflow.
 
 ## Upgrade from 0.2
 

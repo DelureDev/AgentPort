@@ -21,6 +21,7 @@ export interface RunEvent extends JsonObject { requestId: number; runId: string;
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
 export interface UsageCounts { requests: number; reportedRequests: number; inputTokens: number; outputTokens: number; cachedInputTokens: number | null; totalTokens: number }
 export interface UsageReport { byModel?: (UsageCounts & {model: string})[]; model: string | null; runId: string | null; totals: UsageCounts; coordinator: UsageCounts; specialists?: (UsageCounts & {callId: string; name?: string; model?: string; stage?: number})[]; segment: UsageCounts; maxTokens: number | null; remainingTokens: number | null; context: {estimatedInputTokens: number | null; windowTokens: number | null; percent: number | null; source: 'catalog' | 'override' | 'unknown'}; compactions: number; warnings: string[] }
+export type Activity = { status: 'idle' } | { status: 'busy' | 'cancelling'; requestId: number };
 export type WebSearchMode = 'off' | 'auto' | 'required';
 export type SearchSource = { url: string; title?: string };
 export type SearchCitation = SearchSource & { startIndex: number; endIndex: number };
@@ -179,6 +180,7 @@ export class AgentPort {
       await this.abortable(this.start(), options.signal);
     }
     options.signal?.throwIfAborted();
+    if (method === 'getActivity' && this.capabilities.activity !== true) throw new AgentPortError('unsupported_activity');
     const feature = method === 'inspectImage' ? 'vision' : method === 'searchWeb' ? 'webSearch' : /Agent(Session|Sessions|Turn)$/.test(method) ? 'agentSessions' : undefined;
     if (feature && this.capabilities[feature] !== true) throw new AgentPortError({vision: 'unsupported_vision', webSearch: 'unsupported_web_search', agentSessions: 'unsupported_agent_sessions'}[feature]!);
     if (method === 'createAgentSession' && params.reasoningEffort !== undefined) {
@@ -249,6 +251,8 @@ export class AgentPort {
       return this.configure(config);
     } finally { closeSync(fd); }
   }
+  /** Snapshot of this Core's activity, independent of host callback completion. */
+  getActivity(options: { signal?: AbortSignal } = {}): Promise<Activity> { return this.request('getActivity', {}, options); }
   listTools(): Promise<ToolInfo[]> { return this.request('listTools'); }
   callTool(name: string, arguments_: JsonObject, options: ConversationOptions = {}): Promise<Json> { return this.request('callTool', { name, arguments: arguments_ }, options); }
   async remember(key: string, value: string): Promise<void> { await this.request('remember', { key, value }); }

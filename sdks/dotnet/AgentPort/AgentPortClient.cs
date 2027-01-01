@@ -145,6 +145,7 @@ public sealed class AgentPortClient : IAsyncDisposable
             parameters!["tools"] = new JsonArray(snapshot.Values.Select(t => (JsonNode)t.Schema.DeepClone()).ToArray());
         if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (method == "getActivity" && capabilities["activity"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_activity");
         var feature = method == "inspectImage" ? "vision" : method == "searchWeb" ? "webSearch" : method.EndsWith("AgentSession", StringComparison.Ordinal) || method.EndsWith("AgentSessions", StringComparison.Ordinal) || method.EndsWith("AgentTurn", StringComparison.Ordinal) ? "agentSessions" : null;
         if (feature != null && capabilities[feature]?.ToJsonString() != "true") throw new AgentPortException(feature == "vision" ? "unsupported_vision" : feature == "webSearch" ? "unsupported_web_search" : "unsupported_agent_sessions");
         if (method == "createAgentSession" && parameters?["reasoningEffort"] is JsonNode effort && (!reasoningEffortSupported || effort.GetValue<string>() == "persistent" || effort.GetValue<string>() == "ultra" && capabilities["ultra"]?.ToJsonString() != "true")) throw new AgentPortException("unsupported_reasoning_effort");
@@ -276,6 +277,8 @@ public sealed class AgentPortClient : IAsyncDisposable
         catch (JsonException) { throw new AgentPortException("invalid_params"); }
         return await ConfigureAsync(config, cancellationToken).ConfigureAwait(false);
     }
+    /// <summary>Snapshot of this Core's activity, independent of host callback completion.</summary>
+    public Task<JsonNode?> GetActivityAsync(CancellationToken cancellationToken = default) => RequestAsync("getActivity", cancellationToken: cancellationToken);
     public Task<JsonNode?> ListToolsAsync(CancellationToken cancellationToken = default) => RequestAsync("listTools", cancellationToken: cancellationToken);
     public Task<JsonNode?> CallToolAsync(string name, JsonObject arguments, CancellationToken cancellationToken = default) => RequestAsync("callTool", new() { ["name"] = name, ["arguments"] = arguments.DeepClone() }, cancellationToken);
     public Task<JsonNode?> RememberAsync(string key, string value, CancellationToken cancellationToken = default) => RequestAsync("remember", new() { ["key"] = key, ["value"] = value }, cancellationToken);

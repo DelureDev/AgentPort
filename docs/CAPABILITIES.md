@@ -8,6 +8,7 @@ The Jan 1, 2027 review used 0.8.1 at `3359c9366894f3cc478c7f761216268091bcf39a`.
 
 | Feature | SDK and Core negotiate | Provider and host boundary |
 | --- | --- | --- |
+| [Operation readiness](PROTOCOL.md#check-whether-the-core-is-free) | `activity` → `getActivity` | Observe one pipe even during cancellation. The host still owns external effects and receipt checks. |
 | One-shot inspection | `vision` → `inspectImage` | Validate locally. No tools, delegation, chat, retry, checkpoint or implicit reuse. |
 | Hosted search | `webSearch` → `searchWeb` or explicit turn option | Isolated by default in standalone operations. Only completed provider search actions count. Local permissions are separate. |
 | Persistent conversation | `agentSessions` → dedicated session and turn methods | Host-authorized tools only. Persist by opt-in. Recover from one encrypted session record containing the current journal. |
@@ -24,7 +25,9 @@ Treat image text, search pages, generated URLs and tool output as untrusted. The
 
 ## Upgrade rehearsal
 
-| Windows client | Core | Local observation |
+The [offline matrix](COMPATIBILITY.md#reproduce-the-offline-matrix) uses signed 0.8.1 artifacts and a local build. See [verification](VERIFICATION.md) for the machines and revisions exercised.
+
+| Client | Core | Local observation |
 | --- | --- | --- |
 | Published 0.8.1 SDKs | Development | Signed-out startup and a bounded legacy team preflight. Existing .NET application runs without recompilation. |
 | Development SDKs | Published 0.8.1 | All three client families reject unsupported image, search and session methods with the respective feature error. Existing signed-out methods remain usable. |

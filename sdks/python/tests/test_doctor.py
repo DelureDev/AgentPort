@@ -46,6 +46,7 @@ class DoctorTests(unittest.IsolatedAsyncioTestCase):
         result = await diagnose(_factory=lambda *a, **k: Fake())
         self.assertEqual(result['coreVersion'], 'unknown')
         self.assertIs(result['capabilities']['vision'], False)
+        self.assertIs(result['capabilities']['activity'], False)
         self.assertNotIn('private', json.dumps(result))
         class Failure(Fake):
             async def _start(self): raise AgentPortError('/secret/path private@example.test')

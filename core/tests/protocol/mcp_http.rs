@@ -209,3 +209,42 @@ async fn cleanup_is_bounded_and_never_redirects_or_retries() {
     drop(pipe);
     server.check(&["redirect", "slow", "unsupported"]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn activity_tracks_a_pending_approval_and_settled_cancellation() {
+    let server = Server::start().await;
+    let mut pipe = open();
+    assert!(pipe.call("configure", server.config(&["pending"]))["result"].is_object());
+    let approve = pipe.raw(&json!({"jsonrpc":"2.0","id":13,"method":"callTool","params":{"name":"s0.read","arguments":{}}}).to_string());
+    assert_eq!(approve["method"], "approve");
+    assert_eq!(
+        pipe.call("getActivity", json!({}))["result"],
+        json!({"status":"busy","requestId":13})
+    );
+    assert_eq!(
+        pipe.call("getActivity", json!({"extra":true}))["error"]["data"]["code"],
+        "invalid_params"
+    );
+    assert_eq!(
+        pipe.call("listTools", json!({}))["error"]["data"]["code"],
+        "busy"
+    );
+    let cancelled =
+        pipe.raw(&json!({"jsonrpc":"2.0","method":"cancel","params":{"id":13}}).to_string());
+    assert_eq!(cancelled["id"], 13);
+    assert_eq!(cancelled["error"]["data"]["code"], "cancelled");
+    // A tardy approval cannot start the tool on the next request.
+    let idle = pipe.raw(&format!(
+        "{}\n{}",
+        json!({"jsonrpc":"2.0","id":approve["id"],"result":true}),
+        json!({"jsonrpc":"2.0","id":14,"method":"getActivity"})
+    ));
+    assert_eq!(idle["id"], 14);
+    assert_eq!(idle["result"], json!({"status":"idle"}));
+    assert_eq!(
+        pipe.call("listTools", json!({}))["result"][0]["name"],
+        "s0.read"
+    );
+    drop(pipe);
+    server.check(&["pending"]);
+}

@@ -19,7 +19,7 @@ async def check():
             try: await c.search_web('unavailable')
             except AgentPortError as e: assert e.code=='unsupported_web_search',e.code
             else: raise AssertionError('legacy search accepted')
-            for call,code in [(c.inspect_image(bytes([255,216,255]),"unavailable"),"unsupported_vision"),(c.create_agent_session("private"),"unsupported_agent_sessions")]:
+            for call,code in [(c.get_activity(),"unsupported_activity"),(c.inspect_image(bytes([255,216,255]),"unavailable"),"unsupported_vision"),(c.create_agent_session("private"),"unsupported_agent_sessions")]:
                 try: await call
                 except AgentPortError as e: assert e.code==code
                 else: raise AssertionError(code)

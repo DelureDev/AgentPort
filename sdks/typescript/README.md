@@ -292,3 +292,7 @@ console.log(linked);
 ```
 
 Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.
+
+### After local cancellation
+
+Use `await client.getActivity()` to check whether this Core can accept new work. The snapshot reports `busy` or `cancelling` with a request ID, or `idle`. Stop rendering the cancelled operation immediately. Wait for `idle` with a bounded delay between checks and a deadline. An older Core reports `unsupported_activity` through the SDK. A timeout or broken pipe leaves the outcome unknown. Check the journal and any outstanding host actions separately before continuing. Never replay a request solely because the client was cancelled.

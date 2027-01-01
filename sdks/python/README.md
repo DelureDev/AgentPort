@@ -286,6 +286,10 @@ print(citation_links(research))
 
 Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.
 
+### After local cancellation
+
+Use `await client.get_activity()` to check whether this Core can accept new work. The snapshot reports `busy` or `cancelling` with a request ID, or `idle`. Stop rendering the cancelled operation immediately. Wait for `idle` with a bounded delay between checks and a deadline. An older Core reports `unsupported_activity` through the SDK. A timeout or broken pipe leaves the outcome unknown. Check the journal and any outstanding host actions separately before continuing. Never replay a request solely because the client was cancelled.
+
 ### Offline installation diagnostics
 
 Run `agentport doctor` after installing the wheel, or `python -m agentport doctor`. Both print one JSON report and exit with 0 for successful startup/Protocol 1 negotiation and a signed-out check, or 1 for failure (130 on interruption). Startup is bounded to ten seconds.

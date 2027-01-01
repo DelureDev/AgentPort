@@ -77,6 +77,12 @@ impl Peer<'_> {
             .map_err(|_| Error::new("closed"))
     }
     pub(crate) fn control(&self, msg: &Value) -> Result<Value> {
+        if msg["method"] == "getActivity" {
+            return activity(
+                msg.get("params"),
+                Some((self.id, self.token.is_cancelled())),
+            );
+        }
         let mut p = self.progress.borrow_mut();
         let session = p.view.get("sessionId").is_some();
         if msg["method"] == "getAgentSession"
@@ -215,6 +221,20 @@ fn is_request(m: &Value) -> bool {
 fn notification(m: &Value) -> bool {
     m["jsonrpc"] == "2.0" && m["method"].is_string() && m.get("id").is_none()
 }
+// Only describe this pipe's current operation. No tool catalog, profile or provider access.
+fn activity(params: Option<&Value>, active: Option<(u64, bool)>) -> Result<Value> {
+    if params.is_some_and(|p| p.as_object().is_none_or(|o| !o.is_empty())) {
+        return Err(Error::new("invalid_params"));
+    }
+    Ok(match active {
+        None => json!({"status":"idle"}),
+        Some((id, cancelling)) => json!({
+            "status": if cancelling { "cancelling" } else { "busy" },
+            "requestId":id
+        }),
+    })
+}
+
 async fn dispatch(
     runtime: &mut Option<Runtime>,
     method: &str,
@@ -248,10 +268,13 @@ async fn dispatch(
             events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"vision":true,"webSearch":true,"agentSessions":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"activity":true,"vision":true,"webSearch":true,"agentSessions":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
     let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
+    if method == "getActivity" {
+        return activity(Some(&params), None);
+    }
     engine.bind_owner(live.auth.run_owner());
     engine.files = live.auth.run_files();
     let result = match method {
@@ -386,6 +409,7 @@ async fn serve_loop(
             pending: Default::default(),
         };
         let params = m.get("params").cloned().unwrap_or_else(|| json!({}));
+        let initialized = runtime.is_some();
         let work = dispatch(runtime, m["method"].as_str().unwrap(), params, &peer);
         tokio::pin!(work);
         // Keep reading while a model is streaming or awaiting a tool. Only sign-out
@@ -404,7 +428,8 @@ async fn serve_loop(
                         if msg["method"]=="signOut" && queued.is_none() && msg["id"]!=id{
                             peer.token.cancel();
                             queued=Some(msg);
-                        }else if matches!(msg["method"].as_str(),Some("pauseRun"|"cancelRun"|"getRun"|"getAgentSession"|"getAgentTurn"|"cancelAgentTurn"|"pauseAgentTurn")) && msg["id"]!=id{
+                        }else if msg["id"] != id && ((initialized && msg["method"] == "getActivity") ||
+                            matches!(msg["method"].as_str(),Some("pauseRun"|"cancelRun"|"getRun"|"getAgentSession"|"getAgentTurn"|"cancelAgentTurn"|"pauseAgentTurn"))) {
                             let reply=match peer.control(&msg){
                                 Ok(v)=>json!({"jsonrpc":"2.0","id":msg["id"],"result":v}),
                                 Err(e)=>e.frame(msg["id"].clone()),
@@ -423,4 +448,31 @@ async fn serve_loop(
         })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_acknowledgement_is_not_idle() {
+        let peer = Peer {
+            id: 21,
+            progress: Default::default(),
+            events: false,
+            token: CancellationToken::new(),
+            send: &|_| Ok(()),
+            pending: Default::default(),
+        };
+        let request = json!({"method":"getActivity","params":{}});
+        peer.token.cancel();
+        assert_eq!(
+            peer.control(&request).unwrap(),
+            json!({"status":"cancelling","requestId":21})
+        );
+        assert!(
+            peer.control(&json!({"method":"getActivity","params":null}))
+                .is_err()
+        );
+    }
 }

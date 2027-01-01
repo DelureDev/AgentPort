@@ -23,7 +23,7 @@ The rehearsal covers an encrypted profile, notes, a saved chat and an interrupte
 | --- | --- | --- |
 | 0.8.1 | 0.8.1 | Existing chat, runs, team controls, optional MCP and memory according to build flags. |
 | 0.8.1 | 1.0 candidate | Existing requests and results stay usable. Additive capability keys require no opt-in. The older SDK has no new methods. |
-| 1.0 candidate | 0.8.1 | Existing operations remain available. Missing flags produce `unsupported_vision`, `unsupported_web_search` or `unsupported_agent_sessions` locally. |
+| 1.0 candidate | 0.8.1 | Existing operations remain available. Missing flags produce `unsupported_activity`, `unsupported_vision`, `unsupported_web_search` or `unsupported_agent_sessions` locally. |
 | 1.0 candidate | 1.0 candidate | Negotiate `vision`, `webSearch` and `agentSessions` separately. New structured events are opt-in. Account and model restrictions remain independent. |
 | Any | Incompatible protocol number | Fail initialization. Never guess a wire format or replay an operation to probe support. |
 
@@ -31,10 +31,11 @@ The supported SDK surfaces are Python, JavaScript with TypeScript declarations, 
 
 ## Candidate API freeze
 
-The proposed 1.x surface consists of documented SDK methods, public argument types, result fields, error codes, capability flags and [protocol 1](PROTOCOL.md) methods and events. It includes the three [extension contracts](CAPABILITIES.md), the existing run and team controls and the approval callback. Changes after the candidate require review, an entry in the [changelog](../CHANGELOG.md) and new verification of affected consumers. A revised candidate gets a new number and signed manifest.
+The proposed 1.x surface consists of documented SDK methods, public argument types, result fields, error codes, capability flags and [protocol 1](PROTOCOL.md) methods and events. It includes the [extension contracts](CAPABILITIES.md), the existing run and team controls and the approval callback. Changes after the candidate require review, an entry in the [changelog](../CHANGELOG.md) and new verification of affected consumers. A revised candidate gets a new number and signed manifest.
 
 | Operation | Python | JavaScript / TypeScript | C# |
 | --- | --- | --- | --- |
+| Check Core readiness | `get_activity` | `getActivity` | `GetActivityAsync` |
 | Inspect one image | `inspect_image` | `inspectImage` | `InspectImageAsync` |
 | Request hosted search | `search_web` | `searchWeb` | `SearchWebAsync` |
 | Create a session | `create_agent_session` | `createAgentSession` | `CreateAgentSessionAsync` |
