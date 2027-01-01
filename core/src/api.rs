@@ -325,12 +325,17 @@ impl Live {
                     "interrupted"
                 })
             })? {
-                if let Some(out) =
-                    parser.push(
-                        &chunk,
-                        |s| if publish { peer.text(s) } else { peer.check() },
-                    )?
-                {
+                if let Some(out) = parser.push_with_events(
+                    &chunk,
+                    |s| if publish { peer.text(s) } else { peer.check() },
+                    |kind, fields| {
+                        if publish {
+                            peer.event(kind, fields)
+                        } else {
+                            peer.check()
+                        }
+                    },
+                )? {
                     return Ok(out);
                 }
             }
