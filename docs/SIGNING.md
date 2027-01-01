@@ -16,6 +16,8 @@ The helper pins the release manifest digest and approved source revision, verifi
 
 ## Verify before installing
 
+For manual verification, use a trusted checkout of the exact **release tag**. The verifier expects the version in that checkout. Run the 0.8.1 commands below from [`v0.8.1`](https://github.com/DelureDev/AgentPort/tree/v0.8.1). On a source branch with a newer version use [the pinned helper](#download-and-verify-in-one-step) for stable downloads. For a published candidate follow the [candidate procedure](RELEASE.md#verify-an-already-published-candidate) to check the tag, signed manifest, inventory and Core digests together.
+
 1. Check the [reviewed public key](../keys/agentport-v1.pub) against a trusted copy or a fingerprint received independently. For v1 the SHA-256 of the DER SubjectPublicKeyInfo is `f5afb92f9455c325ef42c2618d002121d3f5d0bc04cf9ac0d67791a8e72bd443`. A fingerprint from the same untrusted source provides no additional assurance.
 2. From the exact version on the [official releases page](https://github.com/DelureDev/AgentPort/releases), put `agentport-release.json` and `agentport-release.sig` in `out/proofs/`. Save your chosen SDK archive and `SHA256SUMS` in `out/packages/`. Keep original filenames and bytes.
 3. With Node 22+ run the verifier from the checkout root. This example uses the Windows Python wheel. Substitute the exact filename you downloaded.

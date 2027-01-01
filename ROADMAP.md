@@ -4,7 +4,7 @@
 
 AgentPort helps developers add ChatGPT to local applications with Python, JavaScript or TypeScript, and .NET. Each user connects their own eligible plan. The path to 1.0 prioritizes control over the work an app initiates, reliable recovery and a stable integration contract.
 
-This is the working plan as of January 1, 2027. A release target describes intended scope. Check the [published packages](https://github.com/DelureDev/AgentPort/releases) for availability and the verification report for the limits of testing.
+This is the working plan as of January 2, 2027. A release target describes intended scope. Check the [published packages](https://github.com/DelureDev/AgentPort/releases) for availability and the verification report for the limits of testing.
 
 ## Through 0.7.0
 
@@ -37,7 +37,7 @@ See the [inventory team with explicit grants](examples/team-tools.json), [SDK co
 
 ## Path to 1.0 · Personal agents
 
-The [approved requirements in Russian](docs/AGENTPORT-1.0-SPEC.ru.md) extend 0.8.1. Vision, Web Search and Agent Sessions are required for 1.0. The sequence below describes development dependencies. It does not assign new package versions. The existing installation, compatibility and release milestones below remain mandatory.
+The [approved requirements in Russian](docs/AGENTPORT-1.0-SPEC.ru.md) extend 0.8.1. Vision, Web Search and Agent Sessions are required for 1.0. The sequence below describes development dependencies. The 0.9 milestones organize work incorporated into the first 1.0 candidate. The existing installation, compatibility and release milestones below remain mandatory.
 
 | Stage | Acceptance gate | Depends on |
 | --- | --- | --- |
@@ -54,11 +54,16 @@ The [approved requirements in Russian](docs/AGENTPORT-1.0-SPEC.ru.md) extend 0.8
 
 Each stage needs regression tests, an independent review of substantive changes, fixes and fresh verification. Keep account checks voluntary and separate. No stage authorizes distribution or publication. See [release controls](docs/RELEASE.md).
 
-### Development status · January 1, 2027
+### Development status · January 2, 2027
 
-Stages 0–6 have a local implementation and synthetic checks in the development branch. [Stage 7 evidence](docs/VERIFICATION.md#development-toward-10) covers Windows packages, offline diagnostics, disconnect handling, legacy clients, an encrypted upgrade rehearsal, examples and a bounded workload. See the [English](docs/GUIDE.md) and [Russian](docs/GUIDE.ru.md) guides.
+| Stage | State | Evidence or remaining work |
+| --- | --- | --- |
+| 0–6 | Implemented | [Protocol 1](docs/PROTOCOL.md), isolated image inspection and search, owner-bound sessions, journal recovery and synthetic combined scenarios across the three SDK families. |
+| 7 | Local engineering complete | [Verification results](docs/VERIFICATION.md#development-toward-10) cover diagnostics, real MCP test servers, interruption, cancellation, sustained workloads, resource samples, [upgrade checks](docs/COMPATIBILITY.md), [English](docs/GUIDE.md) and [Russian](docs/GUIDE.ru.md) guides and [host examples](examples/agent-sessions/README.md). See the external distribution prerequisites below. |
+| 8 | Candidate preparation | Source metadata `1.0.0-rc.1`, Python `1.0.0rc1`. Review the [proposed contract](docs/COMPATIBILITY.md#candidate-api-freeze) and [desktop threat model](docs/AgentPort-threat-model.md). Require all applicable [source checks](docs/RELEASE.md#source-pull-request-checks) and follow the two release decisions for signed bytes and publication. |
+| 9 | Pending | Obtain an independent security assessment, [application reports](docs/RC-TESTING.md) and verified installation evidence for every supported release package. Record open issues and retest fixes before a separate stable release. |
 
-Keep stage 7 open for independent MCP servers, longer fault and resource runs, target-platform results, distribution identities and review of the installation and migration paths. Stage 8 depends on that work, a reviewed prerelease route and authorization to distribute artifacts. Stage 9 also needs independent application feedback and a separate publication decision. Public packages and download pins remain on 0.8.1.
+The public stable download pins stay on 0.8.1. The [registry plan](docs/PACKAGING.md) keeps the GitHub distribution name `agentport` for existing downloads and proposes `deluredev-agentport` for PyPI. The import and CLI stay `agentport`. Ownership and trusted publisher evidence remain open for all three registries. Windows Authenticode, Apple Developer ID and notarization require separate identities. No source check grants distribution rights or implies that those credentials exist.
 
 ## 0.9.0 · Installation and reliability
 

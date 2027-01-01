@@ -30,6 +30,10 @@ A candidate and a later stable release each require their own source review, art
 3. Check source history, remote refs, authors, dependencies and CI logs. Confirm private vulnerability reporting, secret scanning, push protection, external contributor workflow approval and protection against force updates and deletion of main and version tags. Keep required PR checks for `sdk`, both reference jobs and `native-check`. Review audit warnings and all findings before distribution.
 4. Use a fresh, **dedicated** Windows checkout of the exact approved main commit with no `out` directory. Keep notes outside it. Use the owner's GitHub CLI login and existing Windows signing identity. Required tools include PowerShell 7.4+, Python 3.13, Node.js 24, .NET 8, Rust 1.100.1, Git, GitHub CLI with dispatch URLs, Cargo Audit, Gitleaks and OpenSSL. Install the TypeScript dev dependencies with `npm --prefix sdks/typescript ci --ignore-scripts` for standalone local verification. Draft preparation installs them automatically.
 
+## Source pull request checks
+
+For applicable pull requests, [Native](../.github/workflows/native.yml) builds and installs all three SDKs on each target before `native-check` can pass. These jobs run the signed-out examples, resource samples, MCP interoperability, Python staging, [signed 0.8.1 compatibility and storage rehearsal](COMPATIBILITY.md#reproduce-the-offline-matrix). They discard local packages with the runner. [First conversation](../.github/workflows/quickstart.yml) separately exercises the stable public pins. Review all applicable results, including the job summaries. A successful PR cannot replace the signed package checks or authorize artifact distribution.
+
 ## Control access to build artifacts
 
 Public repository artifacts are downloadable by signed-in readers before publication. Obtain explicit owner permission for that distribution. For private work, keep builds local or in a separately authorized private environment. Pull requests and ordinary pushes never upload native executables. No global upload variable needs to be set or cleared.

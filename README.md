@@ -4,7 +4,9 @@
 
 [![AgentPort 0.8.1 · MIT · Windows, macOS and Linux](docs/assets/badges.svg)](https://github.com/DelureDev/AgentPort/releases/tag/v0.8.1)
 
-**Build a desktop app that works with your ChatGPT plan.** Start with an idea and an AI coding assistant, or add ChatGPT to an app you already have. AgentPort is the library your app uses to sign people in and stream replies. Each person connects their own eligible account. No developer API key required.
+**Build a personal AI agent into a desktop app.** AgentPort handles browser sign-in, streamed replies and tool calls in Python, JavaScript, TypeScript and C#. Your app chooses the tools and asks for permission. Each person connects their own eligible ChatGPT plan. No developer API key required.
+
+The stable instructions use 0.8.1. For image analysis, web search and persistent agent sessions, see [testing the 1.0 release candidate](#testing-the-10-release-candidate).
 
 ## Get started
 
@@ -124,9 +126,9 @@ Follow real events, pause or cancel, and opt into encrypted checkpoints to resum
 
 [View usage and set budgets](docs/USAGE.md) by task, model and specialist. Read provider counts separately from estimated context fill. Get threshold warnings and opt into local history compaction. In-flight responses can exceed a budget. Save named, encrypted chat snapshots to continue after restart and delete them explicitly when no longer needed.
 
-## Development toward 1.0
+## Testing the 1.0 release candidate
 
-The [roadmap](ROADMAP.md) includes one-shot image inspection, opt-in web search and persistent agent conversations. See the [development contracts](docs/CAPABILITIES.md) and [verification scope](docs/VERIFICATION.md). These changes require a matching local build. The signed 0.8.1 downloads predate them.
+Source version `1.0.0-rc.1` adds one-shot image inspection, opt-in web search and persistent agent conversations. Use a [local build](docs/LOCAL-BUILD.md) and a disposable profile to [try the catalog examples](examples/agent-sessions/README.md) or [test your own app](docs/RC-TESTING.md). Check [compatibility with 0.8.1](docs/COMPATIBILITY.md), [verification limits](docs/VERIFICATION.md) and the [roadmap](ROADMAP.md). The signed stable downloads above still install 0.8.1.
 
 ## Account and data safety
 

@@ -1,6 +1,6 @@
 # Third-party notices
 
-AgentPort source is [MIT licensed](../LICENSE). Each 0.8.1 release package contains a generated `THIRD_PARTY_NOTICES.md`. The same file accompanies signed sets on the [releases page](https://github.com/DelureDev/AgentPort/releases) when distributed.
+AgentPort source is [MIT licensed](../LICENSE). Each AgentPort release package contains a generated `THIRD_PARTY_NOTICES.md`. The same file accompanies signed sets on the [releases page](https://github.com/DelureDev/AgentPort/releases) when distributed.
 
 The [generator](../sdks/notices.py) walks the locked normal dependency union for Windows x64, macOS ARM64, Linux x64 and Linux ARM64. It retains license, attribution and notice files, including vendored libdbus headers. Duplicate texts share one section with all source references. Development-only and build-only edges are excluded. Normal proc-macro dependencies are included conservatively.
 
@@ -12,4 +12,4 @@ Regenerate the inventory from an unchanged lockfile with the following command.
 python sdks/notices.py --manifest core/Cargo.toml --output out/cores/THIRD_PARTY_NOTICES.md
 ```
 
-The Python, Node and .NET wrappers use standard runtime libraries. The [historical package](../reference/v0.1/THIRD_PARTY_NOTICES.md) has its own dependency notices.
+The source candidate inventory covers 255 packages across the four targets. The [MCP interoperability tools](../scripts/mcp-interop/package.json) are separate, lockfile-pinned test dependencies. They are excluded from SDK distributions. The Python, Node and .NET wrappers use standard runtime libraries. The [historical package](../reference/v0.1/THIRD_PARTY_NOTICES.md) has its own dependency notices.

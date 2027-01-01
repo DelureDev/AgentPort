@@ -2,25 +2,50 @@
 
 ## Development toward 1.0
 
-January 1, 2027 · Windows x64, GNU toolchain · [Scope](../ROADMAP.md#path-to-10--personal-agents) · [Compatibility](CAPABILITIES.md) · [Owner checks](LIVE-CHECKS.md)
+January 2, 2027 · [Scope](../ROADMAP.md#path-to-10--personal-agents) · [Compatibility](COMPATIBILITY.md) · [Application test plan](RC-TESTING.md) · [Owner checks](LIVE-CHECKS.md)
 
-These are local results for development source through `e131925`, starting from `3359c93`. The binaries are unsigned and use the existing 0.8.1 version metadata. No release or account access is implied. The historical reports below belong to their own revisions.
+These are local results before the source PR. The unsigned candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Core tests and workloads used `bc1366c`. Fresh SDK builds and installation checks used the tree in `57a923a` with the same Core and the final callback fixes. Windows x64 used GNU, Linux x64 used Debian. Historical results below apply only to their own revisions.
 
 | Check | Result | Evidence and limits |
 | --- | --- | --- |
-| Release-mode Core | Passed | 120 base, 134 MCP-only, 121 memory-only and 135 full unit tests. Three protocol tests in each build. Stdio tests with MCP. Native credential vault reopen ran separately. Rustfmt and Clippy on all four configurations with warnings denied. |
-| Synthetic provider and recovery | Passed | Real Rust executor with image inspection, a selected text observation, tool dispatch, search, a later comparison and reopen. Tests include process exit after dispatch or terminal commit, missing receipts, changed permissions, identity isolation, corruption and duplicate submissions. |
-| SDKs and tools | Passed | Python 35 tests, Node 24 tests and strict TypeScript compilation, .NET 8 synthetic suite, 81 packaging/tooling tests with prior archives, 9 download helper tests. Historical TypeScript reference suite 73 tests, packed consumers and Windows Electron checks. |
-| Installed Windows packages | Passed | Clean installation of the wheel, npm tarball and NuGet package. Same embedded Core in all three. Signed-out protocol, MCP, inventory, offline catalog and redirected live refusal checks. 21 example tests. Stdio disconnect after dispatch with explicit rediscovery and no replay. Both Python doctor entry points and the offline owner walkthrough. |
-| Upgrade and interoperation | Passed | Tested both directions with signed 0.8.1 SDK/Core fixtures on Windows. Previously compiled .NET consumer ran unchanged. The [storage rehearsal](CAPABILITIES.md#upgrade-rehearsal) uses two builds and a synthetic vault. |
-| Dependencies and package contents | Passed | Cargo audit checked 328 locked dependencies. Three npm audits returned no findings. Notice generator covered 255 packages with zero missing items. These checks do not replace security review. |
-| Sustained synthetic session | Passed | 250 turns, 50 interleaved image operations, 50 pre-cancelled attempts, engine recreation every 10 turns. Final serialized record before encryption 712,239 bytes. In one local run the loop took 4.666 s and the Rust test process peaked at 47,697,920 working-set bytes. No live network latency or hard memory guarantee is implied. |
-| Binary size measurement | Passed | Full Windows GNU release executable grew from 10,365,440 to 10,877,440 bytes (+512,000, about 4.94%). |
-| Live model and account checks | Not run | No subscription inference, remote search, OAuth sign-in or paid probes. Image acceptance, search eligibility and provider-specific citation offsets need independent live confirmation. |
-| Independent applications, third-party MCP interoperability, longer soak and security assessment | Not run | Local review, test servers and a bounded workload cover only part of these requirements. |
-| Hosted builds, signing, distribution and public verification | Blocked | Protected source integration and release decisions are pending. No new signed release, hosted CI run or macOS/Linux package result. Registry identity and migration decisions remain open. |
+| Release-mode Core | Passed | On both hosts, 128 base, 142 MCP-only, 129 memory-only and 143 full unit tests, with 4, 9, 4 and 9 protocol tests respectively. Stdio tests with MCP. Native vault reopen ran separately on each host. Rustfmt and Clippy on Windows with warnings denied in all four configurations. |
+| Provider and failure fixtures | Passed | The real executor handled image inspection, a selected text observation, local tools, hosted search fixtures, comparison and reopen. Tests include exits after dispatch or terminal commit, missing receipts, identity or permission changes, corruption, duplicate submissions and provider failures without automatic replay. |
+| SDKs and tools | Passed | On both hosts, 40 Python tests, 25 Node tests, strict TypeScript compilation, the .NET 8 harness, 18 CLI tests and 10 signature helper tests. All 118 tooling tests passed on Linux. Windows passed 117 and skipped one symlink case for lack of privilege. The isolated reference suite passed 73 tests on both hosts, plus Windows Electron and synthetic flow checks. |
+| Cancellation and callbacks | Passed | Regression tests cover queued handlers, permission decisions waiting for the writer, terminal replies and readiness during an approval. A cancellation race reproduced in .NET on Linux. After the fixes the harness passed eight consecutive times on each host. Cancellation cannot undo an effect that already started. |
+| Installed SDKs | Passed | Each local wheel, npm archive and NuGet package contained the same Core for its host. Installed Python, JavaScript, TypeScript and C# examples, 21 example tests, signed-out diagnostics, redirected live refusal, the offline owner walkthrough and the separately staged PyPI identity passed. |
+| MCP interoperability | Passed | Filesystem 3.0.0 over stdio and Memory 2.2.5 over stdio and local Streamable HTTP. Each test refused a request, approved two reads with rediscovery and used disposable data. Separate disconnect tests required new consent without replay. |
+| Upgrade and downgrade | Passed | Signed 0.8.1 fixtures ran in both SDK/Core directions, including a previously compiled C# consumer. Encrypted [storage rehearsal](COMPATIBILITY.md#reproduce-the-offline-matrix) with a synthetic vault went from 0.8.1 to candidate, back to 0.8.1 and through candidate reopen on both hosts. |
+| Dependencies and package contents | Passed | Cargo audit examined 328 locked dependencies. npm audits, Actionlint and 255 generated dependency notices with zero missing items passed. Review [the license supplements](THIRD_PARTY_NOTICES.md) before distribution. |
+| Linux ARM64 emulation | Passed | Earlier `31fe10e` packages ran under QEMU including installed examples, MCP, compatibility and Python staging. This preceded the readiness and callback changes. The native ARM64 gate is separate. |
+| Hosted builds and signed candidate | Not run | Check the current [Native](https://github.com/DelureDev/AgentPort/actions/workflows/native.yml) and [Release](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) runs for the actual reviewed revisions. Hosted package checks, owner approval, signing and public verification are separate steps. |
+| Live model and account checks | Not run | No subscription inference, remote search or OAuth sign-in. Account eligibility, actual image support and provider-specific citation offsets need independent live confirmation. |
+| External security assessment and application pilots | Not run | The [internal threat model](AgentPort-threat-model.md), independent code reviews and synthetic hosts are available for the reviewers. Real application reports remain open. |
+| Registry and platform signing | Blocked | [Registry ownership and trusted publishing](PACKAGING.md) need external evidence. Authenticode, Developer ID and notarization require separate signing identities. |
 
-To repeat the workload set `AGENTPORT_EXTENDED_WORKLOAD=1` for `cargo test --manifest-path core/Cargo.toml --release --locked --bin agentport-core bounded_session_workload -- --nocapture`. Keep the flag out of ordinary development runs. See the [local build procedure](LOCAL-BUILD.md) for the installed checks.
+### Local workload measurements
+
+| Sample | Windows x64 | Linux x64 |
+| --- | ---: | ---: |
+| Full executable in local SDK, bytes | 10,950,656 | 9,826,512 |
+| 250-turn loop, ms | 6,728 | 5,076 |
+| 500-turn loop, ms | 95,782 | 95,786 |
+| Sum of 157 recovery intervals, ms | 13,734.645 | 13,656.273 |
+| Test process peak working set or maximum RSS, bytes | 65,458,176 | 36,868,096 |
+| Four installed Cores, warm / middle / final resident bytes in total | 72,945,664 / 72,962,048 / 72,970,240 | 54,202,368 / 54,202,368 / 54,202,368 |
+| Handles or file descriptors at final sample, total | 656 | 40 |
+
+The Windows GNU full executable grew by 585,216 bytes from the 10,365,440-byte 0.8.1 build. The published Linux x64 0.8.1 executable measured 9,304,152 bytes. Its build environment differed from this local Debian build.
+
+The first loop interleaved 50 image operations and 50 pre-cancelled attempts, recreating the engine every ten turns. The final serialized record measured 712,239 bytes before encryption. The mixed loop produced 571 distinct effects without duplication, 1,157 synthetic provider requests and 497 compactions. Its largest snapshot was 2,111,436 bytes. The process peaks above belong to the mixed loop.
+
+The installed test used four independent signed-out Cores. It checked 1,000 valid image refusals, 100 invalid image refusals, 1,000 session reads, four contended profile locks and four reopens. Samples were taken after 20, 125 and 250 valid requests per process. These are bounded observations on these hosts. They cannot establish production latency, long-term memory use or universal resource limits.
+
+To reproduce both loops set `AGENTPORT_EXTENDED_WORKLOAD=1` for each of the following commands, then clear it. For the four-process test and interoperability checks use the [extended local checks](LOCAL-BUILD.md#extended-checks).
+
+```sh
+cargo test --manifest-path core/Cargo.toml --release --locked --bin agentport-core bounded_session_workload -- --nocapture
+cargo test --manifest-path core/Cargo.toml --release --locked --bin agentport-core mixed_receipts_recover_without_duplicate_effects -- --nocapture
+```
 
 ## Historical 0.8.1 results
 

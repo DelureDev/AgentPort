@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased · Protocol 1 extensions
+## 1.0.0-rc.1 · Unreleased · Protocol 1 extensions
 
 - Add [bounded PNG and JPEG inspection](docs/VISION.md), optional [hosted web search](docs/WEB-SEARCH.md), [owner-bound sessions](docs/AGENT-SESSIONS.md) and SDK capability checks in Python, Node and .NET.
 - Keep an atomic, explicitly resumable journal per session. Scope host tools to the approved names and carry only selected text observations between operations.
-- Add an offline Python `agentport doctor` command, installed consumer checks and [optional account checks](docs/LIVE-CHECKS.md). Release versions and signed download pins are unchanged.
+- Add an offline Python `agentport doctor` command, installed consumer checks and [optional account checks](docs/LIVE-CHECKS.md). The [candidate procedure](docs/RELEASE.md#choose-the-release-channel) preserves signed stable download pins on 0.8.1.
 - Require explicit discovery before requesting consent again on a disconnected MCP transport. Add a [storage upgrade test](docs/CAPABILITIES.md#upgrade-rehearsal), freeze the native executable during local packaging and exercise [offline catalog examples](examples/agent-sessions/README.md).
+- Ignore late tool calls, text and approval requests after a terminal reply. Drop queued callbacks on local cancellation and deliver standalone search events to Node hosts.
+- Add [Core activity snapshots](docs/PROTOCOL.md#check-whether-the-core-is-free) to all SDKs so a host can check when a cancelled operation has settled.
+- Bound cleanup of retired HTTP sessions and disable automatic transport retries for provider requests. Add [upgrade checks](docs/COMPATIBILITY.md), local MCP interoperation and resource tests.
+- Use Python version `1.0.0rc1` for candidate wheels. The [registry rehearsal](docs/PACKAGING.md) keeps the GitHub distribution and Python import unchanged.
 
 ## 0.8.1 · Agent permissions and recovery
 

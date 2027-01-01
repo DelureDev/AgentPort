@@ -26,7 +26,17 @@ python scripts/build_local.py --sdk all
 python sdks/verify_install.py --local --agent out/local
 ```
 
-The `--agent` checks exercise progress, structured context limits, inspection, cancellation and deletion against each installed SDK without contacting a model. Keep local builds separate from the identically versioned signed packages. The Node build installs the development compiler from the lockfile. The [examples](../examples/README.md) run in temporary consumer projects. Local verification requires all three SDKs. Full release verification checks twelve archives across the four supported platforms.
+The `--agent` checks exercise progress, structured context limits, inspection, cancellation and deletion against each installed SDK without contacting a model. The source candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Keep its packages, caches and test profiles separate from stable 0.8.1. The Node build installs the development compiler from the lockfile. The [examples](../examples/README.md) run in temporary consumer projects. Local verification requires all three SDKs. Full release verification checks twelve archives across the four supported platforms.
+
+## Extended checks
+
+For signed-out stress and independent [MCP servers](MCP-TRANSPORT.md), use Node 24+ and all three local packages.
+
+```sh
+python sdks/verify_install.py --local --agent --runtime-stress --mcp-interop out/local
+```
+
+The stress check starts four temporary Cores, samples memory and handles or file descriptors, sends synthetic image requests and checks profile locking. The MCP check downloads locked test dependencies with install scripts disabled, starts local servers and exercises refusal, explicit approval and rediscovery on disposable data. Omit `--mcp-interop` when test dependency downloads are unavailable. For old-client and storage tests follow the [compatibility checklist](COMPATIBILITY.md#reproduce-the-offline-matrix).
 
 ## Output and cleanup
 
