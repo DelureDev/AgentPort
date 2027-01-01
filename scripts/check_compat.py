@@ -25,6 +25,11 @@ HELPERS = REPO / 'scripts/compat'
 LEGACY = '0.8.1'
 
 
+def legacy_names(rid):
+    return [f'agentport-{LEGACY}-py3-none-{packages.TARGETS[rid]}.whl',
+            f'agentport-connector-{LEGACY}-{rid}.tgz', f'AgentPort.{rid}.{LEGACY}.nupkg']
+
+
 def ordinary(path, limit=128 * 1024 * 1024):
     path = Path(path).absolute()
     for component in (path, *path.parents):
@@ -99,8 +104,7 @@ def check(legacy_root, candidates):
         raise ValueError('Node and .NET 8 are required')
     # Candidate naming comes from the packaging authority, never a new-version glob.
     names = [packages.wheel(rid), packages.npm_archive(rid), packages.nuget_archive(rid)]
-    old_names = [f'agentport-{LEGACY}-py3-none-{packages.TARGETS[rid]}.whl',
-                 f'agentport-connector-{LEGACY}-{rid}.tgz', f'AgentPort.{rid}.{LEGACY}.nupkg']
+    old_names = legacy_names(rid)
     for leaf in ['proofs/agentport-release.json','proofs/agentport-release.sig', *['packages/'+n for n in ['SHA256SUMS', *old_names]]]:
         ordinary(legacy_root / leaf)
     with tempfile.TemporaryDirectory(prefix='agentport-compat-') as temporary:

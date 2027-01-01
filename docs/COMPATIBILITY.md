@@ -62,4 +62,6 @@ python scripts/check_compat.py out/signed-v0.8.1 --sdk out/local
 python sdks/verify_install.py --local --agent --runtime-stress out/local
 ```
 
+For a fresh fixture download, run `python scripts/check_previous.py` instead of `check_compat.py` after building all three local SDKs. It downloads only the public 0.8.1 signature, manifest, checksums and three host packages into temporary storage. The offline verifier authenticates them against the fixed manifest digest, source commit and project public key before starting consumers. The test baseline stays on 0.8.1 when stable download links move.
+
 Keep per-platform evidence for the exact build under test. The tests use random profiles and synthetic data. Owner-operated [account checks](LIVE-CHECKS.md) are separate.
