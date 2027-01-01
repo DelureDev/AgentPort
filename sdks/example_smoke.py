@@ -66,11 +66,18 @@ def run_catalog(root, env, python, node, dotnet, js, cs):
     # Compile the actual strict app host against the installed package declarations.
     host = js / "catalog-host.mts"
     shutil.copyfile(examples / host.name, host)
+    demo = js / "catalog-host-demo.mts"
+    shutil.copyfile(examples / demo.name, demo)
     compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
     subprocess.run([node, str(compiler), "--strict", "--target", "ES2022", "--module", "NodeNext",
-                    "--moduleResolution", "NodeNext", "--outDir", str(js / "catalog-compiled"), str(host)],
+                    "--moduleResolution", "NodeNext", "--outDir", str(js / "catalog-compiled"), str(demo)],
                    cwd=js, env=env, check=True, timeout=180)
-    typed = subprocess.run([node, str(js / "catalog-compiled/catalog-host.mjs")], cwd=js, env=env,
+    imported = subprocess.run([node, "--input-type=module", "--eval", "await import('./catalog-compiled/catalog-host.mjs')"],
+                              cwd=js, env=env, input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              check=True, timeout=180)
+    if imported.stdout or imported.stderr:
+        raise RuntimeError("Importing catalog host unexpectedly ran work")
+    typed = subprocess.run([node, str(js / "catalog-compiled/catalog-host-demo.mjs")], cwd=js, env=env,
                            input=b"", stdout=subprocess.PIPE, check=True, timeout=180)
     if b"PASS typed catalog: two turns, verified reopen receipts" not in typed.stdout:
         raise RuntimeError("Typed catalog host assertions did not complete")

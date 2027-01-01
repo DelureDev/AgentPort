@@ -1,4 +1,4 @@
-/** Strict app host. Running this file exercises fixtures only: no login or inference. */
+/** Strict app host. Importing this module performs no operations. */
 import {AgentPort, AgentPortError, type CreateAgentSessionOptions, type SendAgentTurnOptions} from '@agentport/connector';
 
 export const APP = 'AgentPortTypedCatalog';
@@ -48,7 +48,14 @@ export interface SessionClient {
   getAgentTurn(sessionId: string, turnId: string): Promise<unknown>;
   sendAgentTurn(sessionId: string, turnId: string, expectedRevision: number, text: string, options: SendAgentTurnOptions): Promise<unknown>;
 }
-export function installReadTool(client: AgentPort): void {
+export interface ToolClient {
+  configure(...args: Parameters<AgentPort['configure']>): Promise<unknown>;
+  registerTool(...args: Parameters<AgentPort['registerTool']>): unknown;
+  onApproval(...args: Parameters<AgentPort['onApproval']>): unknown;
+}
+/** Await this before creating/running a session: a callback alone does not require approval. */
+export async function installReadTool(client: ToolClient): Promise<void> {
+  await client.configure({permissions: {'local.read_catalog': 'ask'}});
   client.registerTool('read_catalog', 'Read fixed synthetic catalog stock', {type: 'object', properties: {}, additionalProperties: false}, () => ({pencils: 17, pens: 9}));
   client.onApproval(p => p.name === 'local.read_catalog' && Object.keys(p.arguments).length === 0);
 }
@@ -144,7 +151,7 @@ async function rejects(action: () => unknown | Promise<unknown>): Promise<void> 
   try {await action();} catch {return;}
   throw Error('Expected rejection');
 }
-async function offline(): Promise<void> {
+export async function runOfflineDemo(): Promise<void> {
   let disk: unknown;
   const fixture = new Fixture();
   const save = async (value: Checkpoint): Promise<void> => {disk = structuredClone(value);};
@@ -182,13 +189,51 @@ async function offline(): Promise<void> {
   await rejects(() => concurrent.compare('racing-turn', 'Must refuse'));
   await inFlight;
   check(concurrentFixture.sends === 1);
+  const actions: string[] = [];
+  let approval: Parameters<AgentPort['onApproval']>[0] | undefined;
+  let tool: Parameters<AgentPort['registerTool']>[3] | undefined;
+  let releaseConfiguration!: () => void;
+  const configured = new Promise<void>(resolve => {releaseConfiguration = resolve;});
+  const tools: ToolClient = {
+    async configure(config) {
+      check(JSON.stringify(config) === JSON.stringify({permissions: {'local.read_catalog': 'ask'}}));
+      actions.push('configure');
+      await configured;
+    },
+    registerTool(name, _description, schema, handler) {
+      check(name === 'read_catalog' && schema.additionalProperties === false);
+      actions.push('register'); tool = handler;
+    },
+    onApproval(handler) {actions.push('approval'); approval = handler;}
+  };
+  const installing = installReadTool(tools);
+  check(actions.join() === 'configure' && !approval && !tool);
+  releaseConfiguration();
+  await installing;
+  check(actions.join() === 'configure,register,approval');
+  if (!approval || !tool) throw Error('Tool installation incomplete');
+  const request = {requestId: 1, server: 'local', name: 'local.read_catalog', arguments: {}, provider: 'chatgpt'};
+  check(await approval(request) === true);
+  check(await approval({...request, name: 'local.delete_catalog'}) === false);
+  check(await approval({...request, arguments: {item: 'pencil'}}) === false);
+  check(JSON.stringify(await tool({})) === JSON.stringify({pencils: 17, pens: 9}));
+  let registeredAfterFailure = false;
+  await rejects(() => installReadTool({
+    async configure() {throw Error('Synthetic configure failure');},
+    registerTool() {registeredAfterFailure = true;},
+    onApproval() {registeredAfterFailure = true;}
+  }));
+  check(!registeredAfterFailure);
   const sdk = new AgentPort(APP);
   try {
     new CatalogHost(sdk, 'synthetic', save); // Compile-check actual SDK structural compatibility.
-    installReadTool(sdk); // Registering definitions starts no Core process.
+    // Never configure the real SDK in offline mode: configure would start Core.
+    const installer: (client: ToolClient) => Promise<void> = installReadTool;
+    void installer; // Structural compatibility is checked by the SDK assignment below.
+    const actualToolClient: ToolClient = sdk;
+    void actualToolClient;
     try {await sdk.inspectImage({image: new Uint8Array([71,73,70]), text: 'Invalid fixture'}); throw Error('Expected image guard');}
     catch (error: unknown) {check(error instanceof AgentPortError && error.code === 'invalid_params');}
   } finally {await sdk.close();}
   console.log('PASS typed catalog: two turns, verified reopen receipts, malformed results and replay/pending refusals; offline fixture only.');
 }
-await offline();
