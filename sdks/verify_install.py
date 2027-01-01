@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--agent", action="store_true", help="also verify agent protocol, events and lifecycle with no model requests")
     parser.add_argument("--mcp-interop", action="store_true",
                         help="Node 24+ only. Install pinned QA servers from npm and exercise stdio and loopback HTTP")
+    parser.add_argument("--runtime-stress", action="store_true", help="opt-in offline four-Core image validation/resource probe (1000 inputs)")
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
     from package_release import verify, verify_local
@@ -385,6 +386,14 @@ Console.WriteLine("PASS installed C# SDK");
             run_reconnect(root, env, python)
             run_catalog(root, env, python, node, dotnet, js, cs)
             run([python, "-I", "-m", "unittest", "discover", "-s", REPO / "examples/tests", "-v"], root, env)
+        if args.runtime_stress:
+            shutil.copyfile(REPO / "sdks/runtime_stress.py", root / "runtime_stress.py")
+            clean = {key: value for key, value in env.items() if key.upper() in {
+                "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE",
+                "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME", "XDG_CACHE_HOME", "TMP", "TEMP", "TMPDIR",
+            }}
+            run([python, "-I", root / "runtime_stress.py"], root, clean, timeout=165)
     print("PASS all installed release SDKs; no sign-in performed")
 
 
