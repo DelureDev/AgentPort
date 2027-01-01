@@ -63,4 +63,16 @@ def run_catalog(root, env, python, node, dotnet, js, cs):
                                     stdout=subprocess.PIPE, check=True, timeout=180)
             if expected.encode() not in result.stdout or (cwd / "agentport-session-state.json").exists():
                 raise RuntimeError("Unexpected catalog output or state file")
+    # Compile the actual strict app host against the installed package declarations.
+    host = js / "catalog-host.mts"
+    shutil.copyfile(examples / host.name, host)
+    compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
+    subprocess.run([node, str(compiler), "--strict", "--target", "ES2022", "--module", "NodeNext",
+                    "--moduleResolution", "NodeNext", "--outDir", str(js / "catalog-compiled"), str(host)],
+                   cwd=js, env=env, check=True, timeout=180)
+    typed = subprocess.run([node, str(js / "catalog-compiled/catalog-host.mjs")], cwd=js, env=env,
+                           input=b"", stdout=subprocess.PIPE, check=True, timeout=180)
+    if b"PASS typed catalog: two turns, verified reopen receipts" not in typed.stdout:
+        raise RuntimeError("Typed catalog host assertions did not complete")
+    print("PASS installed strict TypeScript catalog host, receipt checks and offline refusals")
     print("PASS installed Python, JavaScript and C# catalog examples and redirected live refusal")
