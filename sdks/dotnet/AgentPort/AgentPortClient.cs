@@ -48,14 +48,16 @@ public sealed class AgentPortClient : IAsyncDisposable
     {
         public Pending() : base(TaskCreationOptions.RunContinuationsAsynchronously) { }
         public volatile bool Active = true;
+        public volatile bool Cancelled;
         public Task Text { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
         // Only the RPC reader appends. Consumer code never blocks that reader.
         public void Append<T>(Action<T> handler, T delta)
         {
+            if (!Active) return;
             var previous = Text;
             Text = System.Threading.Tasks.Task.Run(async () => {
                 await previous.ConfigureAwait(false);
-                if (!Active) return;
+                if (Cancelled) return;
                 try { handler(delta); } catch { }
             });
         }
@@ -172,6 +174,7 @@ public sealed class AgentPortClient : IAsyncDisposable
         }
         var id = Interlocked.Increment(ref nextId);
         var source = new Pending();
+        using var cancellation = cancellationToken.Register(() => { source.Active = false; source.Cancelled = true; });
         pending[id] = source;
         if (approvalSnapshot != null) approvals[id] = approvalSnapshot;
         if (snapshot != null) runs[id] = snapshot;
@@ -216,19 +219,20 @@ public sealed class AgentPortClient : IAsyncDisposable
                     else if (method == "event")
                     {
                         var p = frame["params"]!.AsObject();
-                        if (OnEvent is { } handler && pending.TryGetValue(p["requestId"]!.GetValue<long>(), out var request))
+                        if (OnEvent is { } handler && pending.TryGetValue(p["requestId"]!.GetValue<long>(), out var request) && request.Active)
                             request.Append(handler, (JsonObject)p.DeepClone());
                     }
                     else if (method == "text")
                     {
                         var requestId = frame["params"]!["requestId"]!.GetValue<long>();
-                        if (OnText is { } handler && pending.TryGetValue(requestId, out var request))
+                        if (OnText is { } handler && pending.TryGetValue(requestId, out var request) && request.Active)
                             request.Append(handler, frame["params"]!["delta"]!.GetValue<string>());
                     }
                     else if (frame["id"] is JsonValue value && value.TryGetValue<long>(out var id))
                     {
-                        if (pending.TryGetValue(id, out var source))
+                        if (pending.TryGetValue(id, out var source) && source.Active)
                         {
+                            source.Active = false;
                             if (frame["error"] != null) source.TrySetException(new AgentPortException(frame["error"]?["data"]?["code"]?.GetValue<string>() ?? "core_error", frame["error"]?["data"]));
                             else if (frame.ContainsKey("result")) source.TrySetResult(frame["result"]?.DeepClone());
                             else throw new AgentPortException("protocol_error");
@@ -242,7 +246,7 @@ public sealed class AgentPortClient : IAsyncDisposable
         finally
         {
             closed = true;
-            foreach (var source in pending.Values) source.TrySetException(new AgentPortException("core_unavailable"));
+            foreach (var source in pending.Values) { source.Active = false; source.Cancelled = true; source.TrySetException(new AgentPortException("core_unavailable")); }
             try { process?.Kill(true); } catch { }
         }
     }
@@ -257,6 +261,7 @@ public sealed class AgentPortClient : IAsyncDisposable
                 allowed = await handler((JsonObject)p.DeepClone()).ConfigureAwait(false) && source.Active && !source.Task.IsCompleted && !closed;
             }
         } catch { }
+        if (!pending.TryGetValue(frame["params"]!["requestId"]!.GetValue<long>(), out var active) || !active.Active) return;
         await SendAsync(new() { ["jsonrpc"] = "2.0", ["id"] = frame["id"]!.DeepClone(), ["result"] = allowed }).ConfigureAwait(false);
     }
     public Task<JsonNode?> ConfigureAsync(JsonObject config, CancellationToken cancellationToken = default) => RequestAsync("configure", (JsonObject)config.DeepClone(), cancellationToken);
@@ -284,8 +289,17 @@ public sealed class AgentPortClient : IAsyncDisposable
     async Task HandleToolAsync(JsonObject frame)
     {
         var response = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = frame["id"]!.DeepClone() };
-        try { var p = frame["params"]!; var result = await runs[p["requestId"]!.GetValue<long>()][p["name"]!.GetValue<string>()].Handler(p["arguments"]!.AsObject()).ConfigureAwait(false); response["result"] = result?.DeepClone(); if (Encoding.UTF8.GetByteCount(response.ToJsonString()) + 1 > Limit) throw new AgentPortException("message_too_large"); }
+        try
+        {
+            var p = frame["params"]!;
+            if (!pending.TryGetValue(p["requestId"]!.GetValue<long>(), out var source) || !source.Active || source.Task.IsCompleted) return;
+            var result = await runs[p["requestId"]!.GetValue<long>()][p["name"]!.GetValue<string>()].Handler(p["arguments"]!.AsObject()).ConfigureAwait(false);
+            if (!source.Active) return;
+            response["result"] = result?.DeepClone();
+            if (Encoding.UTF8.GetByteCount(response.ToJsonString()) + 1 > Limit) throw new AgentPortException("message_too_large");
+        }
         catch { response.Remove("result"); response["error"] = new JsonObject { ["code"] = -32000, ["message"] = "tool_failed" }; }
+        if (!pending.TryGetValue(frame["params"]!["requestId"]!.GetValue<long>(), out var active) || !active.Active) return;
         await SendAsync(response).ConfigureAwait(false);
     }
     public void RegisterTool(string name, string description, JsonObject parameters, Func<JsonObject, Task<JsonNode?>> handler) => tools[name] = (new() { ["name"] = name, ["description"] = description, ["parameters"] = parameters.DeepClone() }, handler);
@@ -433,6 +447,7 @@ public sealed class AgentPortClient : IAsyncDisposable
     async Task DisposeCoreAsync()
     {
         closed = true;
+        foreach (var source in pending.Values) { source.Active = false; source.Cancelled = true; }
         if (process != null) {
             try { process.StandardInput.Close(); } catch { }
             try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }

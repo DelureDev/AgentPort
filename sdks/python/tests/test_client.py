@@ -3,6 +3,49 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentport import AgentPort, AgentPortError
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_queued_text_cancelled_during_terminal_drain(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        seen = []
+        async def handler(delta):
+            seen.append(delta)
+            if delta == 'a':
+                entered.set()
+                await release.wait()
+        self.client.on_text(handler)
+        task = asyncio.create_task(self.client.chat('callback-text'))
+        await asyncio.wait_for(entered.wait(), 2)
+        await self.client.get_session()
+        task.cancel()
+        release.set()
+        with self.assertRaises(asyncio.CancelledError): await task
+        self.assertEqual(seen, ['a'])
+        self.assertFalse(self.client._event_queues or self.client._queues or self.client._activity)
+
+    async def test_terminal_and_cancelled_callback_lifetime(self):
+        for mode in ('terminal','cancel','drain-cancel'):
+            entered, release = asyncio.Event(), asyncio.Event()
+            events, texts, tools, approvals = [], [], [], []
+            async def event(value):
+                events.append(value['seq'])
+                if value['seq'] == 1:
+                    entered.set()
+                    await release.wait()
+            self.client.on_event(event).on_text(texts.append).on_approval(lambda p: approvals.append(p) or True)
+            self.client.register_tool('echo','Echo',{},lambda p: tools.append(p))
+            task = asyncio.create_task(self.client.run('callback-'+('terminal' if mode == 'drain-cancel' else mode)))
+            await asyncio.wait_for(entered.wait(), 2)
+            await self.client.get_session() # Reader has parsed all preceding frames.
+            if mode != 'terminal':
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError): await asyncio.wait_for(task, 2)
+                release.set()
+            else:
+                release.set()
+                self.assertEqual(await task, 'done')
+            await self.client.get_session()
+            self.assertEqual(events, [1,2] if mode == 'terminal' else [1])
+            self.assertEqual((texts,tools,approvals), ([],[],[]))
+
     async def test_oversized_buffer_is_rejected_before_copy_or_startup(self):
         class NoCopy(bytearray):
             def __bytes__(self):

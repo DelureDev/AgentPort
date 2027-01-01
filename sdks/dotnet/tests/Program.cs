@@ -8,6 +8,18 @@ if (args.Contains("--fake"))
     while (Console.ReadLine() is { } line)
     {
         var f = JsonNode.Parse(line)!;
+        if (f["method"] == null) continue;
+        if(f["method"]?.GetValue<string>()=="cancel") {
+            foreach(var kind in new[]{"event","text","tool","approve"}) Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]="cancel-"+kind,["method"]=kind,["params"]=new JsonObject {["requestId"]=f["params"]!["id"]!.DeepClone(),["seq"]=3,["type"]="late",["delta"]="late",["name"]="echo",["arguments"]=new JsonObject(),["server"]="local",["provider"]="chatgpt"}}.ToJsonString());
+            continue;
+        }
+        if (f["method"]?.GetValue<string>() is "run" or "searchWeb" && f["params"]?["text"]?.GetValue<string>() is string callbackMode && callbackMode.StartsWith("callback-")) {
+            for(var seq=1;seq<=2;seq++) Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["method"]="event",["params"]=new JsonObject {["requestId"]=f["id"]!.DeepClone(),["seq"]=seq,["type"]="test"}}.ToJsonString());
+            if(callbackMode!="callback-terminal") continue;
+            Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]=f["id"]!.DeepClone(),["result"]="done"}.ToJsonString());
+            foreach(var staleMethod in new[]{"event","text","tool","approve"}) Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]="late-"+staleMethod,["method"]=staleMethod,["params"]=new JsonObject {["requestId"]=f["id"]!.DeepClone(),["seq"]=3,["type"]="late",["delta"]="late",["name"]="echo",["arguments"]=new JsonObject(),["server"]="local",["provider"]="chatgpt"}}.ToJsonString());
+            continue;
+        }
         JsonNode? result = null;
         if (f["method"]!.GetValue<string>() == "resumeRun" || f["method"]!.GetValue<string>() == "run" && f["params"]!["text"]!.GetValue<string>() == "agent-test")
         {
@@ -339,4 +351,19 @@ await using (var noSearch = new AgentPortClient("Test", Fake(), "no-search"))
 await using (var truthy = new AgentPortClient("Test", Fake(), "truthy"))
 {
     try { await truthy.InspectImageAsync(new byte[] {255,216,255},"safe"); throw new Exception("Expected exact capability"); } catch (AgentPortException e) { Check(e.Code == "unsupported_vision"); }
+}
+
+foreach(var mode in new[]{"terminal","cancel","drain-cancel"}) {
+    await using var lifetime=new AgentPortClient("Test",Fake());
+    using var entered=new ManualResetEventSlim();using var release=new ManualResetEventSlim();using var cancelLifetime=new CancellationTokenSource();
+    var seen=new List<int>();int lateText=0,staleTools=0,staleApprovals=0;
+    lifetime.OnEvent+=e=>{seen.Add(e["seq"]!.GetValue<int>());if(e["seq"]!.GetValue<int>()==1){entered.Set();release.Wait(TimeSpan.FromSeconds(5));}};
+    lifetime.OnText+=_=>Interlocked.Increment(ref lateText);
+    lifetime.OnApproval(p=>{Interlocked.Increment(ref staleApprovals);return true;});
+    lifetime.RegisterTool("echo","Echo",new(),p=>{Interlocked.Increment(ref staleTools);return (JsonNode?)null;});
+    var task=lifetime.RunAsync("callback-"+(mode=="drain-cancel"?"terminal":mode),cancellationToken:cancelLifetime.Token);
+    Check(entered.Wait(TimeSpan.FromSeconds(5)));await lifetime.GetSessionAsync();
+    if(mode!="terminal"){cancelLifetime.Cancel();try{await task;throw new Exception("Expected cancel");}catch(OperationCanceledException){}}
+    release.Set();if(mode=="terminal")Check(await task=="done");
+    await lifetime.GetSessionAsync();Check(seen.SequenceEqual(mode=="terminal"?new[]{1,2}:new[]{1}));Check(lateText==0&&staleTools==0&&staleApprovals==0);
 }

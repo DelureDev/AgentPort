@@ -290,3 +290,21 @@ test('session search and exact boolean capability guards fail closed', async () 
     assert.equal(session.persist,true); assert.deepEqual(session.allowedTools,['local.read_status']);
   } finally {await noSearch.close(); await truthy.close();}
 });
+
+test('terminal frames drop stale work while accepted events drain; cancellation drops queued events; isolated events need no tools', async()=>{
+ for(const mode of ['terminal','cancel','drain-cancel']) {
+  const client=new AgentPort('Test'), events=[],texts=[],tools=[],approvals=[];
+  let enter,release;const entered=new Promise(r=>enter=r),gate=new Promise(r=>release=r),controller=new AbortController();
+  client.onEvent(async e=>{events.push(e.seq);if(e.seq===1){enter();await gate;}});
+  client.onApproval(p=>{approvals.push(p);return true;});client.registerTool('echo','Echo',{},p=>{tools.push(p);return null;});
+  try {
+   const task=client.run('callback-'+(mode==='drain-cancel'?'terminal':mode),{signal:controller.signal,onText:d=>texts.push(d)});
+   await entered;await client.getSession();
+   if(mode!=='terminal'){controller.abort();await assert.rejects(task,{name:'AbortError'});}
+   release();if(mode==='terminal')assert.equal(await task,'done');
+   await client.getSession();assert.deepEqual(events,mode==='terminal'?[1,2]:[1]);assert.deepEqual([texts,tools,approvals],[[],[],[]]);
+  }finally{release();await client.close();}
+ }
+ const isolated=new AgentPort('Test');const seen=[];isolated.onEvent(e=>seen.push(e.seq));
+ try{await isolated.searchWeb('callback-terminal');assert.deepEqual(seen,[1,2]);}finally{await isolated.close();}
+});
