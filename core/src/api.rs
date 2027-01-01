@@ -153,14 +153,19 @@ pub(crate) async fn limited(mut response: reqwest::Response, limit: usize) -> Re
     serde_json::from_slice(&bytes).map_err(|_| Error::new("invalid"))
 }
 impl Live {
-    pub async fn open(name: &str, profile: &str) -> Result<Self> {
-        let client = reqwest::Client::builder()
+    fn http() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
+            // One application dispatch corresponds to one transport attempt.
+            // Do not rely on the library's default retry classification.
+            .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(12))
-            .build()
-            .map_err(|_| Error::new("network"))?;
+    }
+
+    pub async fn open(name: &str, profile: &str) -> Result<Self> {
+        let client = Self::http().build().map_err(|_| Error::new("network"))?;
         let auth = Auth::new(name, profile, client.clone()).await?;
         Ok(Self { auth, client })
     }
@@ -377,6 +382,78 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn transport_fails_once_and_keeps_body_out_of_errors() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        let peer = Peer {
+            id: 1,
+            progress: Default::default(),
+            events: false,
+            token: Default::default(),
+            send: &|_| panic!("no response event for a failed dispatch"),
+            pending: Default::default(),
+        };
+        // Only this test relaxes HTTPS, for a loopback listener with a synthetic credential.
+        let client = Live::http().https_only(false).no_proxy().build().unwrap();
+        for (status, expected) in [
+            (None, "temporary"),
+            (Some(429), "limit"),
+            (Some(503), "temporary"),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/fixture", listener.local_addr().unwrap());
+            let task = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                assert!(line.starts_with("POST /fixture "));
+                let mut size = None;
+                loop {
+                    line.clear();
+                    assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(length) = line.to_ascii_lowercase().strip_prefix("content-length:")
+                    {
+                        size = Some(length.trim().parse::<usize>().unwrap());
+                    }
+                }
+                let mut bytes = vec![0; size.unwrap()];
+                socket.read_exact(&mut bytes).await.unwrap();
+                assert_eq!(bytes, b"synthetic-image");
+                if let Some(status) = status {
+                    let body = r#"{"error":{"message":"private-result"}}"#;
+                    socket.write_all(format!("HTTP/1.1 {status} Error\r\nContent-Length: {}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+                }
+                drop(socket);
+                listener
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let error = Live::authorized(
+                client.post(url).body("synthetic-image"),
+                "synthetic-token",
+                &peer,
+                deadline,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.code, expected);
+            let frame = error.frame(json!(1)).to_string();
+            for private in ["synthetic-token", "synthetic-image", "private-result"] {
+                assert!(!frame.contains(private));
+            }
+            // A retry would be queued here or have stalled until the deadline.
+            let listener = task.await.unwrap();
+            assert!(
+                tokio::time::timeout(Duration::from_millis(30), listener.accept())
+                    .await
+                    .is_err()
+            );
+        }
+    }
+
     #[test]
     fn catalog_exposes_only_valid_window_sizes() {
         for (value, expected) in [
