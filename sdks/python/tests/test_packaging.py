@@ -1,5 +1,8 @@
 import base64, csv, hashlib, io, pathlib, subprocess, sys, tempfile, unittest, zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from package_release import PY_VER
+
 class WheelTests(unittest.TestCase):
     def test_platform_wheels(self):
         builder = pathlib.Path(__file__).resolve().parents[1] / 'build_wheel.py'
@@ -21,19 +24,21 @@ class WheelTests(unittest.TestCase):
                 notices.write_text('Third party fixture notice', encoding='utf8')
                 subprocess.run([sys.executable, str(builder), '--binary', str(core), '--output', str(root), '--target', target, '--notices', str(notices)], check=True)
                 with zipfile.ZipFile(next(root.glob('*.whl'))) as wheel:
+                    self.assertEqual(pathlib.Path(wheel.filename).name, f"agentport-{PY_VER}-py3-none-{target}.whl")
+                    self.assertIn(f"Version: {PY_VER}\n".encode(), wheel.read(f"agentport-{PY_VER}.dist-info/METADATA"))
                     binary = 'agentport/bin/agentport-core' + ('.exe' if target == 'win_amd64' else '')
                     self.assertEqual(wheel.read(binary), core.read_bytes())
                     self.assertEqual(wheel.read('agentport/__main__.py'), (builder.parent / 'agentport/__main__.py').read_bytes())
                     self.assertEqual(wheel.read('agentport/_doctor.py'), (builder.parent / 'agentport/_doctor.py').read_bytes())
-                    self.assertEqual(wheel.read('agentport-0.8.1.dist-info/entry_points.txt'), b'[console_scripts]\nagentport = agentport._doctor:main\n')
-                    self.assertIn(b'License-Expression: MIT', wheel.read('agentport-0.8.1.dist-info/METADATA'))
-                    self.assertIn(b'Description-Content-Type: text/markdown', wheel.read('agentport-0.8.1.dist-info/METADATA'))
-                    self.assertIn(b'# AgentPort Python SDK', wheel.read('agentport-0.8.1.dist-info/METADATA'))
-                    self.assertIn(b'MIT License', wheel.read('agentport-0.8.1.dist-info/licenses/LICENSE'))
-                    self.assertEqual(wheel.read('agentport-0.8.1.dist-info/licenses/THIRD_PARTY_NOTICES.md'), notices.read_bytes())
+                    self.assertEqual(wheel.read(f'agentport-{PY_VER}.dist-info/entry_points.txt'), b'[console_scripts]\nagentport = agentport._doctor:main\n')
+                    self.assertIn(b'License-Expression: MIT', wheel.read(f'agentport-{PY_VER}.dist-info/METADATA'))
+                    self.assertIn(b'Description-Content-Type: text/markdown', wheel.read(f'agentport-{PY_VER}.dist-info/METADATA'))
+                    self.assertIn(b'# AgentPort Python SDK', wheel.read(f'agentport-{PY_VER}.dist-info/METADATA'))
+                    self.assertIn(b'MIT License', wheel.read(f'agentport-{PY_VER}.dist-info/licenses/LICENSE'))
+                    self.assertEqual(wheel.read(f'agentport-{PY_VER}.dist-info/licenses/THIRD_PARTY_NOTICES.md'), notices.read_bytes())
                     self.assertTrue((wheel.getinfo(binary).external_attr >> 16) & 0o100)
-                    self.assertIn(f'Tag: py3-none-{target}', wheel.read('agentport-0.8.1.dist-info/WHEEL').decode())
-                    for name, digest, length in csv.reader(io.StringIO(wheel.read('agentport-0.8.1.dist-info/RECORD').decode())):
+                    self.assertIn(f'Tag: py3-none-{target}', wheel.read(f'agentport-{PY_VER}.dist-info/WHEEL').decode())
+                    for name, digest, length in csv.reader(io.StringIO(wheel.read(f'agentport-{PY_VER}.dist-info/RECORD').decode())):
                         if digest:
                             data = wheel.read(name)
                             self.assertEqual(int(length), len(data))

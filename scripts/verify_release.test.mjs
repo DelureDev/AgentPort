@@ -4,7 +4,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { authenticate, check } from './verify_release.mjs';
+import { authenticate, check, wheelVersion } from './verify_release.mjs';
 
 const version = JSON.parse(readFileSync(new URL('../sdks/typescript/package.json', import.meta.url))).version;
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -14,7 +14,7 @@ const cores = { 'win-x64': 'win_amd64', 'osx-arm64': 'macosx_11_0_arm64',
   'linux-x64': 'manylinux_2_35_x86_64', 'linux-arm64': 'manylinux_2_35_aarch64' };
 const files = ['SHA256SUMS', 'THIRD_PARTY_NOTICES.md'];
 for (const [rid, target] of Object.entries(cores)) {
-  files.push(`agentport-${version}-py3-none-${target}.whl`, `AgentPort.${rid}.${version}.nupkg`,
+  files.push(`agentport-${version.replace('-rc.', 'rc')}-py3-none-${target}.whl`, `AgentPort.${rid}.${version}.nupkg`,
     `agentport-connector-${version}-${rid}.tgz`);
 }
 const inventory = names => Object.fromEntries(names.map(name => [name, hash(name)]));
@@ -64,4 +64,23 @@ test('checks every file, standalone SDKs and extracted native cores without exec
   assert.throws(() => check(record, out, ['--packages']), /changed file/);
   writeFileSync(join(out, 'packages/extra'), '');
   assert.throws(() => check(record, out, ['--packages']), /package set/);
+});
+
+test('stable and RC signatures use canonical Python wheel names only', () => {
+  for (const bad of [null, 1, '1.0', '01.2.3', '1.2.3rc1', '1.2.3-rc.01', '1.2.3-rc.0',
+    '1.2.3-rc.1\n', '1.2.3-alpha.1', '1.2.3+build', '1.2.٣']) {
+    assert.throws(() => wheelVersion(bad), /version/);
+  }
+  for (const [semver, wheel] of [['0.8.1', '0.8.1'], ['1.0.0-rc.1', '1.0.0rc1'], ['1.2.3-rc.12', '1.2.3rc12']]) {
+    const names = ['SHA256SUMS', 'THIRD_PARTY_NOTICES.md'];
+    for (const [rid, host] of Object.entries(cores)) {
+      names.push(`agentport-${wheel}-py3-none-${host}.whl`, `AgentPort.${rid}.${semver}.nupkg`,
+        `agentport-connector-${semver}-${rid}.tgz`);
+    }
+    const proof = Buffer.from(JSON.stringify({ ...record, version: semver, files: inventory(names) }));
+    assert.equal(authenticate(proof, sign('sha256', proof, privateKey), pem, semver).version, semver);
+    const wrong = Buffer.from(JSON.stringify({ ...record, version: semver,
+      files: inventory(names.map(name => name.replace(`agentport-${wheel}-py3`, 'agentport-1.0.0-rc.1-py3'))) }));
+    assert.throws(() => authenticate(wrong, sign('sha256', wrong, privateKey), pem, semver), /inventory/);
+  }
 });

@@ -162,7 +162,7 @@ class CliTests(unittest.TestCase):
             wheel = Path(directory) / 'agentport-test-py3-none-test.whl'
             wheel.write_bytes(b'synthetic wheel; subprocess mocked')
             (wheel.parent / 'SHA256SUMS').write_text(hashlib.sha256(wheel.read_bytes()).hexdigest() + '  ' + wheel.name + '\n', encoding='ascii')
-            modules = {'verify_install': types.SimpleNamespace(host_target=lambda: 'test'), 'package_release': types.SimpleNamespace(VER='test')}
+            modules = {'verify_install': types.SimpleNamespace(host_target=lambda: 'test'), 'package_release': types.SimpleNamespace(PY_VER='test')}
             with patch.dict(sys.modules, modules), patch.object(sys, 'argv', ['check_live.py', '--packages', directory, *flags]), patch.object(live.subprocess, 'run') as install, patch.object(live.subprocess, 'call', return_value=0) as child:
                 self.assertEqual(live.main(), 0)
             self.assertEqual(install.call_count, 2)

@@ -6,6 +6,9 @@ from unittest.mock import Mock, patch
 import sys
 import types
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import package_release as release
+
 spec = importlib.util.spec_from_file_location('verify_install', Path(__file__).parents[1] / 'verify_install.py')
 verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
@@ -58,12 +61,12 @@ class SelectionTests(unittest.TestCase):
             root = Path(temporary)
             for system, arch, rid in [('Windows','AMD64','win-x64'), ('Darwin','arm64','osx-arm64'), ('Linux','x86_64','linux-x64'), ('Linux','aarch64','linux-arm64')]:
                 target = verify.host_target(system, arch)
-                for name in [f'agentport-0.8.1-py3-none-{target}.whl', f'agentport-connector-0.8.1-{rid}.tgz', f'AgentPort.{rid}.0.8.1.nupkg']:
+                for name in [f'agentport-{release.PY_VER}-py3-none-{target}.whl', f'agentport-connector-{release.VER}-{rid}.tgz', f'AgentPort.{rid}.{release.VER}.nupkg']:
                     (root / name).touch()
             for system, arch, rid in [('Windows','AMD64','win-x64'), ('Darwin','arm64','osx-arm64'), ('Linux','x86_64','linux-x64'), ('Linux','aarch64','linux-arm64')]:
                 wheel, npm, nuget = verify.select_artifacts(root, system, arch)
-                self.assertEqual(npm.name, f'agentport-connector-0.8.1-{rid}.tgz')
-                self.assertEqual(nuget.name, f'AgentPort.{rid}.0.8.1.nupkg')
+                self.assertEqual(npm.name, f'agentport-connector-{release.VER}-{rid}.tgz')
+                self.assertEqual(nuget.name, f'AgentPort.{rid}.{release.VER}.nupkg')
                 self.assertIn(verify.host_target(system, arch), wheel.name)
 
 

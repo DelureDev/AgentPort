@@ -54,7 +54,7 @@ def verify_local(output, rid, sdks, binary):
                 release.require(read("LICENSE") == license and read(release.NOTICES) == notices, "Incorrect legal files")
         else:
             with zipfile.ZipFile(output / name) as archive:
-                prefix = f"agentport-{release.VER}.dist-info/licenses/" if sdk == "python" else ""
+                prefix = f"agentport-{release.PY_VER}.dist-info/licenses/" if sdk == "python" else ""
                 release.require(archive.read(prefix + "LICENSE") == license and archive.read(prefix + release.NOTICES) == notices, "Incorrect legal files")
                 path = f"agentport/bin/{release.executable(rid)}" if sdk == "python" else f"runtimes/{rid}/native/{release.executable(rid)}"
                 actual = archive.read(path)
@@ -64,6 +64,7 @@ def verify_local(output, rid, sdks, binary):
 
 def build(sdk):
     release.require(sys.version_info >= (3, 11), "Python 3.11+ required")
+    release.validate_source_versions()
     rid = host_rid()
     selected = ["python", "node", "dotnet"] if sdk == "all" else [sdk]
     release.require(shutil.which("cargo") and shutil.which("rustc"), "Install Rust and Cargo first")

@@ -51,10 +51,8 @@ def host_rid(system=None, machine=None):
 
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
-    target = host_target(system, machine)
-    return (single(packages, f"agentport-0.8.1-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.8.1-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.8.1.nupkg"))
+    from package_release import wheel, npm_archive, nuget_archive
+    return tuple(single(packages, name(rid)) for name in (wheel, npm_archive, nuget_archive))
 
 
 def single(directory, pattern):
@@ -309,10 +307,11 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         source.mkdir()
         shutil.copy2(nupkg, source / nupkg.name)
         write(cs / "NuGet.Config", f'''<configuration><packageSources><clear/><add key="local" value="{escape(str(source), {'"': '&quot;'})}" /></packageSources></configuration>''')
-        write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
+        from package_release import VER
+        write(cs / "Consumer.csproj", f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.8.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.{rid}" Version="[{VER}]" /></ItemGroup></Project>''')
         cs_agent = '''
     foreach (var encoded in new[] {"__PNG__", "__JPEG__"}) {
         try { await client.InspectImageAsync(Convert.FromBase64String(encoded), "test"); throw new Exception("unauthorized inspection"); }

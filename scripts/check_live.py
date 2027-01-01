@@ -370,9 +370,9 @@ def main():
         return 0
     sys.path.insert(0, str(ROOT / "sdks"))
     from verify_install import host_target
-    from package_release import VER
+    from package_release import PY_VER
     try:
-        wheel = args.packages.resolve() / f"agentport-{VER}-py3-none-{host_target()}.whl"
+        wheel = args.packages.resolve() / f"agentport-{PY_VER}-py3-none-{host_target()}.whl"
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
         lines = (wheel.parent / "SHA256SUMS").read_text(encoding="ascii").splitlines()
         if [line for line in lines if line.endswith("  " + wheel.name)] != [f"{digest}  {wheel.name}"]:
