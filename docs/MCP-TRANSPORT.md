@@ -61,6 +61,22 @@ server and checks environment isolation, discovery, approval and execution.
 Other tests cover loopback HTTP JSON and SSE, session headers, pagination,
 fragmented events, invalid IDs and unsolicited requests. See [verification](VERIFICATION.md).
 
+## Reproduce the interoperability check
+
+After a [local build](LOCAL-BUILD.md) of all SDKs, run
+`python sdks/verify_install.py --local --agent --mcp-interop out/local`.
+This optional step needs Node 24+ and downloads the [locked QA servers](../scripts/mcp-interop/package.json)
+from npm into a fresh temporary directory with package scripts disabled.
+Normal verification and the SDKs do not depend on these packages.
+
+The installed Python SDK starts the signed-out Core. It discovers Filesystem
+3.0.0 (read-only stdio) and Memory 2.2.5 (stdio and loopback Streamable HTTP).
+For each transport it refuses one read, approves one exact read, disconnects,
+rediscovers the same catalog and approves a second read. Only a synthetic
+text file and empty graphs are used. Memory serves stateless HTTP for this
+protocol version. The [stateful process tests](../core/tests/protocol/mcp_http.rs)
+cover DELETE, rollback and timeouts separately.
+
 The implementation targets the MCP [transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 and [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
 specifications dated 2025-11-25.

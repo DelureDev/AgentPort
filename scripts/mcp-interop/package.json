@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "name": "agentport-mcp-interop",
+  "version": "0.0.0",
+  "devDependencies": {
+    "@modelcontextprotocol/server-filesystem": "3.0.0",
+    "@modelcontextprotocol/server-memory": "2.2.5"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

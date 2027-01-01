@@ -77,6 +77,12 @@ def profile():
     return "sdk-verify-" + uuid.uuid4().hex
 
 
+def check_node(parser, node, interop):
+    minimum = 24 if interop else 22
+    if int(subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[0]) < minimum:
+        parser.error(f"Node {minimum}+ is required" + (" for --mcp-interop" if interop else ""))
+
+
 def main():
     if sys.version_info < (3, 11):
         raise SystemExit("Python 3.11+ is required")
@@ -84,6 +90,8 @@ def main():
     parser.add_argument("packages", type=Path)
     parser.add_argument("--local", action="store_true", help="verify a complete three-SDK build for this host")
     parser.add_argument("--agent", action="store_true", help="also verify agent protocol, events and lifecycle with no model requests")
+    parser.add_argument("--mcp-interop", action="store_true",
+                        help="Node 24+ only. Install pinned QA servers from npm and exercise stdio and loopback HTTP")
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
     from package_release import verify, verify_local
@@ -99,8 +107,7 @@ def main():
     node, dotnet = shutil.which("node"), shutil.which("dotnet")
     if not all((npm, node, dotnet)):
         parser.error("npm, Node 22+ and .NET SDK 8 must be installed")
-    if int(subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[0]) < 22:
-        parser.error("Node 22+ is required")
+    check_node(parser, node, args.mcp_interop)
     compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
     if not compiler.is_file():
         parser.error("run npm --prefix sdks/typescript ci --ignore-scripts first")
@@ -360,6 +367,19 @@ Console.WriteLine("PASS installed C# SDK");
 ''')
         run([dotnet, "restore", cs / "Consumer.csproj", "--configfile", cs / "NuGet.Config", "--packages", root / "nuget-packages"], cs, env)
         run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
+        if args.mcp_interop:
+            qa = root / "mcp-interop"
+            qa.mkdir()
+            for filename in ("package.json", "package-lock.json", "probe.py", "http.mjs"):
+                shutil.copyfile(REPO / "scripts/mcp-interop" / filename, qa / filename)
+            clean = {k: v for k, v in env.items() if k.upper() in {
+                "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
+                "TMP", "TEMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+                "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+                "NPM_CONFIG_CACHE", "NPM_CONFIG_USERCONFIG", "NPM_CONFIG_GLOBALCONFIG",
+            }}
+            run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], qa, clean)
+            run([python, "-I", qa / "probe.py", node], qa, clean)
         run_smoke(root, env, python, node, dotnet, js, cs)
         run_examples(root, env, python, node, dotnet, js, cs)
         if args.agent:

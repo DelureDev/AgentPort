@@ -12,6 +12,19 @@ spec.loader.exec_module(verify)
 
 
 class SelectionTests(unittest.TestCase):
+    def test_interop_requires_node_24_before_installing_servers(self):
+        for major, interop, allowed in ((21, False, False), (22, False, True),
+                                        (22, True, False), (23, True, False), (24, True, True)):
+            parser = Mock()
+            with self.subTest(major=major, interop=interop), patch.object(
+                    verify.subprocess, "check_output", return_value=f"v{major}.0.0"):
+                verify.check_node(parser, "node", interop)
+                if allowed:
+                    parser.error.assert_not_called()
+                else:
+                    parser.error.assert_called_once()
+                    self.assertIn("24+" if interop else "22+", parser.error.call_args.args[0])
+
     def test_supported_hosts(self):
         for system, arch, expected in [
             ('Windows', 'AMD64', 'win_amd64'),
@@ -65,8 +78,11 @@ class LocalOptionTests(unittest.TestCase):
                 smoke = types.ModuleType('mcp_smoke')
                 smoke.run_smoke = Mock()
                 smoke.run_reconnect = Mock()
+                examples = types.ModuleType('example_smoke')
+                examples.run_examples = Mock()
+                examples.run_catalog = Mock()
                 args = ['verify_install.py', directory] + (['--local'] if local else [])
-                with patch.dict(sys.modules, {'package_release': release, 'mcp_smoke': smoke}), patch.object(sys, 'argv', args), patch.object(verify, 'host_rid', return_value='win-x64'), patch.object(verify, 'select_artifacts', side_effect=RuntimeError('verified')):
+                with patch.dict(sys.modules, {'package_release': release, 'mcp_smoke': smoke, 'example_smoke': examples}), patch.object(sys, 'argv', args), patch.object(verify, 'host_rid', return_value='win-x64'), patch.object(verify, 'select_artifacts', side_effect=RuntimeError('verified')):
                     with self.assertRaisesRegex(RuntimeError, 'verified'):
                         verify.main()
                 if local:
