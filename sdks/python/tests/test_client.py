@@ -3,6 +3,15 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentport import AgentPort, AgentPortError
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_standalone_search_events_are_drained_on_success_and_failure(self):
+        events = []
+        self.client.on_event(lambda e: events.append(e["type"]))
+        await self.client.search_web("test")
+        with self.assertRaisesRegex(AgentPortError, "search_unconfirmed"):
+            await self.client.search_web("error")
+        self.assertEqual(events, ["web_search.started", "web_search.completed",
+                                  "web_search.started", "web_search.failed"])
+
     async def test_new_capabilities_and_structured_requests(self):
         import base64
         image = b'\x89PNG\r\n\x1a\nsynthetic'

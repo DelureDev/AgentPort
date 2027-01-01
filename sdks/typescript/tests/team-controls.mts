@@ -24,3 +24,14 @@ void client.resumeAgentTurn('s1', 't1', {maxTokens: 50});
 void client.updateAgentSession('s1', 0, {model: 'different'});
 // @ts-expect-error Resume cannot override session instructions.
 void client.resumeAgentTurn('s1', 't1', {instructions: 'different'});
+
+void client.listModels().then(models => models[0].capabilities?.vision);
+void client.searchWeb('research').then(r => r.searchCalls.map(c => c.action));
+void client.getUsage().then(usage => {
+  const count = usage?.context.estimatedInputTokens;
+  if (count !== undefined) {
+    // @ts-expect-error Unknown image estimates can be null.
+    count.toFixed();
+    if (count !== null) count.toFixed();
+  }
+});

@@ -136,7 +136,7 @@ class AgentPort:
             stream = self._spawn(self._text(queue, self._on_text))
             self._queues[request_id] = queue
         event_stream = None
-        if method in ('run', 'resumeRun', 'sendAgentTurn', 'resumeAgentTurn') and self._on_event:
+        if method in ('run', 'resumeRun', 'inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn') and self._on_event:
             event_queue = asyncio.Queue()
             event_stream = self._spawn(self._events(event_queue, self._on_event))
             self._event_queues[request_id] = event_queue

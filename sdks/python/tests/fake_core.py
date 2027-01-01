@@ -9,6 +9,12 @@ for line in sys.stdin:
         if method in ('inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn'):
             if result.get('text') == 'wait': continue
             print(json.dumps({'jsonrpc':'2.0','method':'text','params':{'requestId':f['id'],'delta':'new-text'}}), flush=True)
+            if method == 'searchWeb':
+                for seq, stage in enumerate(('started', 'failed' if result['text'] == 'error' else 'completed'), 1):
+                    print(json.dumps({'jsonrpc':'2.0','method':'event','params':{'requestId':f['id'],'searchId':'ws','seq':seq,'type':'web_search.'+stage}}), flush=True)
+                if result['text'] == 'error':
+                    print(json.dumps({'jsonrpc':'2.0','id':f['id'],'error':{'code':-32000,'data':{'code':'search_unconfirmed'}}}), flush=True)
+                    continue
             if method in ('sendAgentTurn', 'resumeAgentTurn'):
                 print(json.dumps({'jsonrpc':'2.0','method':'event','params':{'requestId':f['id'],'sessionId':'s1','turnId':'t1','seq':1,'type':'turn.started'}}), flush=True)
                 if result.get('text') == 'tool-test':

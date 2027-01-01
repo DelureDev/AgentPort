@@ -6,7 +6,7 @@ const LIMIT = 8 * 1024 * 1024;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
 export interface Session { state: 'connected' | 'signed-out' | 'signed-in-no-plan' | 'reauth-required'; email?: string; warning?: string }
-export interface Model { slug: string; display_name: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string; contextWindowTokens?: number }
+export interface Model { slug: string; display_name: string; capabilities?: {text?: boolean; vision?: boolean; webSearch?: boolean; tools?: boolean}; reasoningEfforts?: string[]; defaultReasoningEffort?: string; contextWindowTokens?: number }
 export interface Approval { requestId: number; callId?: string; agent?: string; server: string; name: string; arguments: JsonObject; provider: string }
 export type ApprovalHandler = (request: Approval) => boolean | Promise<boolean>;
 export interface ToolInfo { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }; name: string; server: string; tool: string; description: string; parameters: JsonObject; permission: 'ask' | 'allow' | 'deny' }
@@ -20,11 +20,11 @@ export type ResumeOptions = Omit<RunOptions, 'memoryKeys' | 'model' | 'reasoning
 export interface RunEvent extends JsonObject { requestId: number; runId: string; seq: number; type: string }
 export type EventHandler = (event: RunEvent) => void | Promise<void>;
 export interface UsageCounts { requests: number; reportedRequests: number; inputTokens: number; outputTokens: number; cachedInputTokens: number | null; totalTokens: number }
-export interface UsageReport { byModel?: (UsageCounts & {model: string})[]; model: string | null; runId: string | null; totals: UsageCounts; coordinator: UsageCounts; specialists?: (UsageCounts & {callId: string; name?: string; model?: string; stage?: number})[]; segment: UsageCounts; maxTokens: number | null; remainingTokens: number | null; context: {estimatedInputTokens: number; windowTokens: number | null; percent: number | null; source: 'catalog' | 'override' | 'unknown'}; compactions: number; warnings: string[] }
+export interface UsageReport { byModel?: (UsageCounts & {model: string})[]; model: string | null; runId: string | null; totals: UsageCounts; coordinator: UsageCounts; specialists?: (UsageCounts & {callId: string; name?: string; model?: string; stage?: number})[]; segment: UsageCounts; maxTokens: number | null; remainingTokens: number | null; context: {estimatedInputTokens: number | null; windowTokens: number | null; percent: number | null; source: 'catalog' | 'override' | 'unknown'}; compactions: number; warnings: string[] }
 export type WebSearchMode = 'off' | 'auto' | 'required';
 export type SearchSource = { url: string; title?: string };
 export type SearchCitation = SearchSource & { startIndex: number; endIndex: number };
-export interface OperationResult extends JsonObject { text: string; status: string; model: string; requestId: number; sources: SearchSource[]; citations: SearchCitation[]; searchCalls: number; searchPerformed: boolean; warnings: string[] }
+export interface OperationResult extends JsonObject { text: string; status: string; model: string; requestId: number; sources: SearchSource[]; citations: SearchCitation[]; searchCalls: {id: string; status: string; action: 'search' | 'open_page' | 'find_in_page'}[]; searchPerformed: boolean; warnings: string[] }
 export interface AgentSession extends JsonObject { sessionId: string; name: string; status: string; revision: number; persist: boolean; allowedTools: string[] }
 export interface InspectImageOptions { image: Uint8Array; text: string; detail?: 'auto' | 'low' | 'high'; model?: string; timeoutMs?: number; maxTokens?: number; contextWindowTokens?: number; signal?: AbortSignal; onText?: (delta: string) => void }
 export type SearchWebOptions = Omit<InspectImageOptions, 'image' | 'detail' | 'text'> & { webSearch?: WebSearchMode };
