@@ -5,6 +5,7 @@
 - Add [bounded PNG and JPEG inspection](docs/VISION.md), optional [hosted web search](docs/WEB-SEARCH.md), [owner-bound sessions](docs/AGENT-SESSIONS.md) and SDK capability checks in Python, Node and .NET.
 - Keep an atomic, explicitly resumable journal per session. Scope host tools to the approved names and carry only selected text observations between operations.
 - Add an offline Python `agentport doctor` command, installed consumer checks and [optional account checks](docs/LIVE-CHECKS.md). Release versions and signed download pins are unchanged.
+- Require explicit discovery before requesting consent again on a disconnected MCP transport. Add a [storage upgrade test](docs/CAPABILITIES.md#upgrade-rehearsal), freeze the native executable during local packaging and exercise [offline catalog examples](examples/agent-sessions/README.md).
 
 ## 0.8.1 · Agent permissions and recovery
 

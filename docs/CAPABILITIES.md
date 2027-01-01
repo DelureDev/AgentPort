@@ -21,3 +21,20 @@ Use the existing public OAuth endpoints and account catalog. [Plan requirements]
 A session has its own UUID, owner, configuration, revision and turn history. A caller supplies a unique turn ID and expected revision. A known identical turn returns its saved state before revision comparison. Different content conflicts. A single active journal excludes concurrent edits and further turns. A lost external result requires receipt reconciliation. Only explicit resume can continue a paused turn. Separate authenticated storage keeps session lifetimes independent of the run TTL. Never compact a recovery record to fit model context. No automatic summary calls. Applications select text observations and summaries explicitly.
 
 Treat image text, search pages, generated URLs and tool output as untrusted. They cannot change the active allowlist or grant approval. Show the user which context may reach search, allow isolated research, display citations inline, and require consent before automated work. Keep model usage, local estimates and actual subscription limits distinct.
+
+## Upgrade rehearsal
+
+| Windows client | Core | Local observation |
+| --- | --- | --- |
+| Published 0.8.1 SDKs | Development | Signed-out startup and a bounded legacy team preflight. Existing .NET application runs without recompilation. |
+| Development SDKs | Published 0.8.1 | All three client families reject unsupported image, search and session methods with the respective feature error. Existing signed-out methods remain usable. |
+| Development SDKs | Development | Installed client and protocol checks, including invalid input, denial and signed-out handling. Successful model responses use synthetic fixtures. |
+
+Run `python scripts/check_upgrade.py` from a trusted checkout containing Git revision `3359c9366894f3cc478c7f761216268091bcf39a`. Cargo must already have dependencies for both lockfiles. The script runs offline with separate temporary Rust targets. It adds test-only helpers to temporary copies of the old source and the current tracked Core files. The temporary profile uses a synthetic vault key and no OAuth grant.
+
+1. The previous Core writes an encrypted profile with a note, a saved chat and an interrupted persistent run.
+2. The current Core opens the data, checks the owner, updates the note set, restores the chat, explicitly resumes the same run using a fixture and creates a separate agent session.
+3. The previous Core reopens and rewrites the profile and checks the updated chat and completed run.
+4. The current Core reads the legacy data and confirms that the session remains separately accessible.
+
+This covers a specific storage round trip. It does not certify general downgrade safety, token rotation, other versions or every native credential store. Finish or reconcile pending operations before changing versions. Keep one runtime per profile and preserve a protected backup. A legacy Core cannot operate on new sessions. Never recreate an unresolved action as a new legacy task. Restore the matching build to resolve it.

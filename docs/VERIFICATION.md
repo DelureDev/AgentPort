@@ -1,4 +1,28 @@
-# AgentPort 0.8.1 verification
+# AgentPort verification
+
+## Development toward 1.0
+
+January 1, 2027 · Windows x64, GNU toolchain · [Scope](../ROADMAP.md#path-to-10--personal-agents) · [Compatibility](CAPABILITIES.md) · [Owner checks](LIVE-CHECKS.md)
+
+These are local results for development source through `e131925`, starting from `3359c93`. The binaries are unsigned and use the existing 0.8.1 version metadata. No release or account access is implied. The historical reports below belong to their own revisions.
+
+| Check | Result | Evidence and limits |
+| --- | --- | --- |
+| Release-mode Core | Passed | 120 base, 134 MCP-only, 121 memory-only and 135 full unit tests. Three protocol tests in each build. Stdio tests with MCP. Native credential vault reopen ran separately. Rustfmt and Clippy on all four configurations with warnings denied. |
+| Synthetic provider and recovery | Passed | Real Rust executor with image inspection, a selected text observation, tool dispatch, search, a later comparison and reopen. Tests include process exit after dispatch or terminal commit, missing receipts, changed permissions, identity isolation, corruption and duplicate submissions. |
+| SDKs and tools | Passed | Python 35 tests, Node 24 tests and strict TypeScript compilation, .NET 8 synthetic suite, 81 packaging/tooling tests with prior archives, 9 download helper tests. Historical TypeScript reference suite 73 tests, packed consumers and Windows Electron checks. |
+| Installed Windows packages | Passed | Clean installation of the wheel, npm tarball and NuGet package. Same embedded Core in all three. Signed-out protocol, MCP, inventory, offline catalog and redirected live refusal checks. 21 example tests. Stdio disconnect after dispatch with explicit rediscovery and no replay. Both Python doctor entry points and the offline owner walkthrough. |
+| Upgrade and interoperation | Passed | Tested both directions with signed 0.8.1 SDK/Core fixtures on Windows. Previously compiled .NET consumer ran unchanged. The [storage rehearsal](CAPABILITIES.md#upgrade-rehearsal) uses two builds and a synthetic vault. |
+| Dependencies and package contents | Passed | Cargo audit checked 328 locked dependencies. Three npm audits returned no findings. Notice generator covered 255 packages with zero missing items. These checks do not replace security review. |
+| Sustained synthetic session | Passed | 250 turns, 50 interleaved image operations, 50 pre-cancelled attempts, engine recreation every 10 turns. Final serialized record before encryption 712,239 bytes. In one local run the loop took 4.666 s and the Rust test process peaked at 47,697,920 working-set bytes. No live network latency or hard memory guarantee is implied. |
+| Binary size measurement | Passed | Full Windows GNU release executable grew from 10,365,440 to 10,877,440 bytes (+512,000, about 4.94%). |
+| Live model and account checks | Not run | No subscription inference, remote search, OAuth sign-in or paid probes. Image acceptance, search eligibility and provider-specific citation offsets need independent live confirmation. |
+| Independent applications, third-party MCP interoperability, longer soak and security assessment | Not run | Local review, test servers and a bounded workload cover only part of these requirements. |
+| Hosted builds, signing, distribution and public verification | Blocked | Protected source integration and release decisions are pending. No new signed release, hosted CI run or macOS/Linux package result. Registry identity and migration decisions remain open. |
+
+To repeat the workload set `AGENTPORT_EXTENDED_WORKLOAD=1` for `cargo test --manifest-path core/Cargo.toml --release --locked --bin agentport-core bounded_session_workload -- --nocapture`. Keep the flag out of ordinary development runs. See the [local build procedure](LOCAL-BUILD.md) for the installed checks.
+
+## Historical 0.8.1 results
 
 December 29, 2026 · [Release workflow](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) · [Public installs](https://github.com/DelureDev/AgentPort/actions/workflows/quickstart.yml) · [Signature instructions](SIGNING.md)
 

@@ -21,7 +21,7 @@
 
 These features require a matching source build. Published 0.8.1 packages predate them.
 
-[Capabilities and compatibility](CAPABILITIES.md) · [One-shot Vision](VISION.md) · [Search and citations](WEB-SEARCH.md) · [Agent Sessions](AGENT-SESSIONS.md) · [Requirements in Russian](AGENTPORT-1.0-SPEC.ru.md)
+[Руководство на русском](GUIDE.ru.md) · [Capabilities and compatibility](CAPABILITIES.md) · [One-shot Vision](VISION.md) · [Search and citations](WEB-SEARCH.md) · [Agent Sessions](AGENT-SESSIONS.md) · [Requirements in Russian](AGENTPORT-1.0-SPEC.ru.md)
 
 ## Usage and conversations
 

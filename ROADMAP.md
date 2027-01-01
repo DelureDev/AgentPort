@@ -54,6 +54,12 @@ The [approved requirements in Russian](docs/AGENTPORT-1.0-SPEC.ru.md) extend 0.8
 
 Each stage needs regression tests, an independent review of substantive changes, fixes and fresh verification. Keep account checks voluntary and separate. No stage authorizes distribution or publication. See [release controls](docs/RELEASE.md).
 
+### Development status · January 1, 2027
+
+Stages 0–6 have a local implementation and synthetic checks in the development branch. [Stage 7 evidence](docs/VERIFICATION.md#development-toward-10) covers Windows packages, offline diagnostics, disconnect handling, legacy clients, an encrypted upgrade rehearsal, examples and a bounded workload. See the [English](docs/GUIDE.md) and [Russian](docs/GUIDE.ru.md) guides.
+
+Keep stage 7 open for independent MCP servers, longer fault and resource runs, target-platform results, distribution identities and review of the installation and migration paths. Stage 8 depends on that work, a reviewed prerelease route and authorization to distribute artifacts. Stage 9 also needs independent application feedback and a separate publication decision. Public packages and download pins remain on 0.8.1.
+
 ## 0.9.0 · Installation and reliability
 
 - Verify ownership and trusted publishing for PyPI, npm and NuGet. Resolve the existing PyPI name collision and document migration before publishing. Until then use [verified GitHub packages](docs/PACKAGING.md).

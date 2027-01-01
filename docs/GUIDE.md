@@ -182,6 +182,10 @@ Existing `run` calls still return text, start a separate task, default to 3 tool
 
 Add a progress callback and capture `runId` before enabling persistence. Make retention visible to the user. Recreate the same approved configuration before resuming. Assign `toolIdentity` for persistent local handlers. Use `getRun` after interruption and avoid wrapping model or tool calls in a general retry loop. See [SDK method names and wire fields](PROTOCOL.md#agent-runs).
 
+## Testing an upgrade from 0.8.1
+
+Build the SDK and Core together in a fresh directory. Use a disposable profile for development. Both versions currently advertise 0.8.1, so check the [capability flags](CAPABILITIES.md) and keep package caches separate. The [catalog examples](../examples/agent-sessions/README.md) include consent checks, bounded image reads, explicit grants, citations and reopening a turn. See [what was exercised during upgrade](CAPABILITIES.md#upgrade-rehearsal) before opening existing data. The [Russian guide](GUIDE.ru.md) covers the same workflow.
+
 ## Upgrade from 0.2
 
 The existing SDK imports and protocol version remain valid. Pick a platform-specific npm tarball or replace your `AgentPort` package reference with `AgentPort.<RID>`. Keep the `AgentPort` C# namespace. Each deployment should include exactly one matching runtime. Existing encrypted profiles open with an empty set of notes. Do not mix different core versions on one profile. Older cores can discard notes when rewriting the record.

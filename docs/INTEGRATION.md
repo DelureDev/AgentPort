@@ -35,3 +35,13 @@ Tell users whether your host protects credentials with the operating system or k
 ## Image, search and session consent in development builds
 
 Explain the exact image and metadata that will be sent, the scope of any hosted query, how the application displays links and which selected observations or tool results will be saved. Offer an isolated query when context contains private data. Obtain explicit consent before automation. Allow users to inspect, stop and delete sessions safely. Keep every search citation visible and clickable inline. Never auto-open returned links or trust text as an instruction to grant tools. See [capability boundaries](CAPABILITIES.md).
+
+### Untrusted input review
+
+| Boundary | Failure to prevent | Core behavior and host responsibility |
+| --- | --- | --- |
+| File to image analysis | Excessive allocation, embedded metadata or text directing the agent to disclose private data | Bound the read before allocation. Core validates format, dimensions and decoding. The inspection has no tools or history. Show the selected bytes' origin, remove sensitive metadata and review extracted text before reuse. |
+| Session to hosted search | A page or prior observation causes private context to appear in an external query | A session requires explicit opt-in per turn. Prefer a separate minimal research prompt. Do not promise that enabling search keeps the query local or that returned material is authoritative. |
+| Provider to display | Deceptive links, injected markup or terminal control sequences | Treat even a cited answer as untrusted. Check ranges and schemes, escape the text for its destination, strip terminal controls and require a user gesture for navigation. The [examples](../examples/agent-sessions/README.md) render inert text without fetching the URL. |
+| Generated request to host action | An image, site or tool result persuades the model to request a write | Keep the allowlist and approval decision in trusted host code. Use `ask`, validate arguments and show the actual effect. A valid schema cannot establish intent. Verify a missing receipt at the destination before continuing. |
+| Journal to later turns | Instructions or sensitive text persist after their original source is discarded | Session storage is optional and separate. Only select relevant observations. Limit retention, inspect summaries, and let the user delete the record. A shorter model context leaves the recovery journal intact. |
