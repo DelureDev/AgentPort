@@ -4,23 +4,36 @@
 
 January 2, 2027 · [Scope](../ROADMAP.md#path-to-10--personal-agents) · [Compatibility](COMPATIBILITY.md) · [Application test plan](RC-TESTING.md) · [Owner checks](LIVE-CHECKS.md)
 
-These are local results before the source PR. The unsigned candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Core tests and workloads used `bc1366c`. Fresh SDK builds and installation checks used the tree in `57a923a` with the same Core and the final callback fixes. Windows x64 used GNU, Linux x64 used Debian. Historical results below apply only to their own revisions.
+The local results below cover the source revisions indicated. See the [source PR](https://github.com/DelureDev/AgentPort/pull/28) for checks on each subsequent revision. The unsigned candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Core tests and workloads used `bc1366c`. Fresh SDK builds and installation checks used the tree in `57a923a` with the same Core and the callback fixes. The additional cancellation checks in `0a1aa02` used those installed packages. Windows x64 used GNU, Linux x64 used Debian. Historical results below apply only to their own revisions.
 
 | Check | Result | Evidence and limits |
 | --- | --- | --- |
 | Release-mode Core | Passed | On both hosts, 128 base, 142 MCP-only, 129 memory-only and 143 full unit tests, with 4, 9, 4 and 9 protocol tests respectively. Stdio tests with MCP. Native vault reopen ran separately on each host. Rustfmt and Clippy on Windows with warnings denied in all four configurations. |
 | Provider and failure fixtures | Passed | The real executor handled image inspection, a selected text observation, local tools, hosted search fixtures, comparison and reopen. Tests include exits after dispatch or terminal commit, missing receipts, identity or permission changes, corruption, duplicate submissions and provider failures without automatic replay. |
-| SDKs and tools | Passed | On both hosts, 40 Python tests, 25 Node tests, strict TypeScript compilation, the .NET 8 harness, 18 CLI tests and 10 signature helper tests. All 118 tooling tests passed on Linux. Windows passed 117 and skipped one symlink case for lack of privilege. The isolated reference suite passed 73 tests on both hosts, plus Windows Electron and synthetic flow checks. |
-| Cancellation and callbacks | Passed | Regression tests cover queued handlers, permission decisions waiting for the writer, terminal replies and readiness during an approval. A cancellation race reproduced in .NET on Linux. After the fixes the harness passed eight consecutive times on each host. Cancellation cannot undo an effect that already started. |
+| SDKs and tools | Passed | On both hosts, 40 Python tests, 25 Node tests, strict TypeScript compilation, the .NET 8 harness, 18 CLI tests and 10 signature helper tests. All 120 tooling tests passed on Linux. Windows passed 119 and skipped one symlink case for lack of privilege. The isolated reference suite passed 73 tests on both hosts, plus Windows Electron and synthetic flow checks. |
+| Cancellation and callbacks | Passed | Regression tests cover queued handlers, permission decisions waiting for the writer, terminal replies and readiness during an approval. A cancellation race reproduced in .NET on Linux. After the fixes the harness passed eight consecutive times on each host. In 100 cycles per SDK per host a late approval overlapped a fresh refusal. Only the next separately approved operation reached the MCP server. Cancellation cannot undo an effect that already started. |
 | Installed SDKs | Passed | Each local wheel, npm archive and NuGet package contained the same Core for its host. Installed Python, JavaScript, TypeScript and C# examples, 21 example tests, signed-out diagnostics, redirected live refusal, the offline owner walkthrough and the separately staged PyPI identity passed. |
 | MCP interoperability | Passed | Filesystem 3.0.0 over stdio and Memory 2.2.5 over stdio and local Streamable HTTP. Each test refused a request, approved two reads with rediscovery and used disposable data. Separate disconnect tests required new consent without replay. |
 | Upgrade and downgrade | Passed | Signed 0.8.1 fixtures ran in both SDK/Core directions, including a previously compiled C# consumer. Encrypted [storage rehearsal](COMPATIBILITY.md#reproduce-the-offline-matrix) with a synthetic vault went from 0.8.1 to candidate, back to 0.8.1 and through candidate reopen on both hosts. |
 | Dependencies and package contents | Passed | Cargo audit examined 328 locked dependencies. npm audits, Actionlint and 255 generated dependency notices with zero missing items passed. Review [the license supplements](THIRD_PARTY_NOTICES.md) before distribution. |
-| Linux ARM64 emulation | Passed | Earlier `31fe10e` packages ran under QEMU including installed examples, MCP, compatibility and Python staging. This preceded the readiness and callback changes. The native ARM64 gate is separate. |
-| Hosted builds and signed candidate | Not run | Check the current [Native](https://github.com/DelureDev/AgentPort/actions/workflows/native.yml) and [Release](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) runs for the actual reviewed revisions. Hosted package checks, owner approval, signing and public verification are separate steps. |
+| Linux ARM64 emulation | Passed | The `6c59013` packages ran under QEMU including installed examples, MCP, signed-out diagnostics, compatibility and Python staging. The four-phase storage test also passed with `bc1366c`, and the `0a1aa02` cancellation checks passed 100 cycles per SDK. The native ARM64 gate is separate. |
+| Hosted SDK and reference checks | Passed | [Verify](https://github.com/DelureDev/AgentPort/actions/runs/53216409756) at `6c59013`. The [public walkthrough](https://github.com/DelureDev/AgentPort/actions/runs/53216409790) verified the signed stable 0.8.1 packages on all four targets. |
+| Native source PR | Passed | [Native on `6c59013`](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) installed and tested all three SDKs on Windows x64, macOS ARM64 and Linux x64 and ARM64. Each runner passed the native vault, prior SDK/Core checks and four storage phases. Binaries stayed on the runners. See the [PR checks](https://github.com/DelureDev/AgentPort/pull/28/checks) for the later cancellation test. |
+| Signed candidate | Not run | A [Release](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) run requires owner approval for the exact merged source. Check the release run and [public candidate workflow](https://github.com/DelureDev/AgentPort/actions/workflows/candidate.yml) separately for signed installation evidence. |
 | Live model and account checks | Not run | No subscription inference, remote search or OAuth sign-in. Account eligibility, actual image support and provider-specific citation offsets need independent live confirmation. |
 | External security assessment and application pilots | Not run | The [internal threat model](AgentPort-threat-model.md), independent code reviews and synthetic hosts are available for the reviewers. Real application reports remain open. |
 | Registry and platform signing | Blocked | [Registry ownership and trusted publishing](PACKAGING.md) need external evidence. Authenticode, Developer ID and notarization require separate signing identities. |
+
+### Hosted PR executable sizes
+
+The [four-platform build](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) recorded these byte counts for `6c59013`. Each host's local wheel, npm archive and NuGet package embedded identical Core bytes. The table covers the unsigned PR builds only.
+
+| Target | Base | Full |
+| --- | ---: | ---: |
+| Windows x64 | 8,537,088 | 8,753,664 |
+| macOS ARM64 | 8,581,264 | 8,788,736 |
+| Linux x64 | 9,675,704 | 9,844,904 |
+| Linux ARM64 | 8,815,304 | 8,979,176 |
 
 ### Local workload measurements
 

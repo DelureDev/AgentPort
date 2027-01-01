@@ -36,7 +36,11 @@ For signed-out stress and independent [MCP servers](MCP-TRANSPORT.md), use Node 
 python sdks/verify_install.py --local --agent --runtime-stress --mcp-interop out/local
 ```
 
-The stress check starts four temporary Cores, samples memory and handles or file descriptors, sends synthetic image requests and checks profile locking. The MCP check downloads locked test dependencies with install scripts disabled, starts local servers and exercises refusal, explicit approval and rediscovery on disposable data. Omit `--mcp-interop` when test dependency downloads are unavailable. For old-client and storage tests follow the [compatibility checklist](COMPATIBILITY.md#reproduce-the-offline-matrix).
+The standard verifier cancels an MCP request during approval in each SDK. The old approval returns while the host refuses the next request. Only a separate, newly approved call may reach the local server. The verifier checks the server's ordered dispatch log after each client exits.
+
+With `--runtime-stress` this check runs 100 times per SDK. The verifier also starts four temporary Cores, samples memory and handles or file descriptors, sends synthetic image requests and checks profile locking.
+
+The MCP interoperability check downloads locked test dependencies with install scripts disabled, starts local servers and exercises refusal, explicit approval and rediscovery on disposable data. Omit `--mcp-interop` when test dependency downloads are unavailable. For old-client and storage tests follow the [compatibility checklist](COMPATIBILITY.md#reproduce-the-offline-matrix).
 
 ## Output and cleanup
 
