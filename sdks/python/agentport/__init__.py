@@ -1,4 +1,4 @@
-"""AgentPort 0.8.1: local, asynchronous desktop AI client."""
+"""AgentPort 1.0.0rc1: local, asynchronous desktop AI client."""
 import re
 import base64
 import asyncio
@@ -7,7 +7,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-__version__ = '0.8.1'
+__version__ = '1.0.0rc1'
 _LIMIT = 8 * 1024 * 1024
 
 class AgentPortError(Exception):

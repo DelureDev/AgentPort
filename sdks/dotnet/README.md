@@ -4,10 +4,11 @@
 `AgentPort.linux-x64` or `AgentPort.linux-arm64` for the deployment target.
 Each package contains one native core. Linux requires glibc >= 2.35.
 
-For AgentPort 0.8.1, use a local build
+The 1.0 release candidate adds vision, web search and agent sessions.
+Use a [local build](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md)
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
-from the official GitHub release. No registry package has been published.
-[Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
+from an official GitHub release. Stable 0.8.1 supports chat and runs.
+No registry package has been published.
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
 Run the terminal example below only with an SDK built for your platform. Connecting

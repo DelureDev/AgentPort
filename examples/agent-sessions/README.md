@@ -2,7 +2,7 @@
 
 Three equivalent examples use a fixed synthetic catalog (17 pencils). Default runs are offline: no login, Core process, network or inference. They import the installed SDK, exercise its image guard and format an explicit fixture with escaped inline citations. Fixture success does **not** establish live capability/model/account support or native persistence.
 
-Use a fresh [local build](../../docs/LOCAL-BUILD.md) of all three packages. These source APIs still carry the 0.8.1 development version. Published 0.8.1 lacks them. Keep development installs and caches isolated from public packages. The .NET project selects the SDK host's runtime identifier. The following PowerShell commands assume the repository root and fresh packages under `out/local`.
+Use a fresh [local build](../../docs/LOCAL-BUILD.md) of all three packages. These examples target `1.0.0-rc.1` (Python `1.0.0rc1`). Published 0.8.1 lacks the session APIs. Keep development installs and caches isolated from public packages. The .NET project selects the SDK host's runtime identifier. The following PowerShell commands assume the repository root and fresh packages under `out/local`.
 
 ```powershell
 python -m venv .tmp/catalog-env

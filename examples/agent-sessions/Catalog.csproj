@@ -9,6 +9,6 @@
     <RestoreFallbackFolders></RestoreFallbackFolders>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="AgentPort.$(NETCoreSdkRuntimeIdentifier)" Version="[0.8.1]" />
+    <PackageReference Include="AgentPort.$(NETCoreSdkRuntimeIdentifier)" Version="[1.0.0-rc.1]" />
   </ItemGroup>
 </Project>
