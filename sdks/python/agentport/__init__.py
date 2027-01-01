@@ -1,5 +1,6 @@
 """AgentPort 0.8.1: local, asynchronous desktop AI client."""
 import re
+import base64
 import asyncio
 import inspect
 from copy import deepcopy
@@ -84,9 +85,19 @@ class AgentPort:
                 raise AgentPortError('core_unavailable') from None
 
     async def _request(self, method, params=None, *, start=True, tools=None):
-        approval = self._approval if method in ('run', 'resumeRun', 'callTool') else None
+        approval = self._approval if method in ('run', 'resumeRun', 'sendAgentTurn', 'resumeAgentTurn', 'callTool') else None
         if start:
             await self._start()
+        feature = 'vision' if method == 'inspectImage' else 'webSearch' if method == 'searchWeb' else 'agentSessions' if method.endswith(('AgentSession', 'AgentSessions', 'AgentTurn')) else None
+        if feature and self._capabilities.get(feature) is not True:
+            raise AgentPortError({'vision': 'unsupported_vision', 'webSearch': 'unsupported_web_search', 'agentSessions': 'unsupported_agent_sessions'}[feature])
+        if method == 'createAgentSession' and params and 'reasoningEffort' in params:
+            effort = params['reasoningEffort']
+            if not isinstance(effort, str): raise AgentPortError('invalid_params')
+            if not self._reasoning_effort_supported or effort == 'persistent' or effort == 'ultra' and self._capabilities.get('ultra') is not True:
+                raise AgentPortError('unsupported_reasoning_effort')
+        if params and params.get('webSearch', 'off') != 'off' and self._capabilities.get('webSearch') is not True:
+            raise AgentPortError('unsupported_web_search')
         if method == 'run' and params and 'team' in params and self._capabilities.get('agentTeams') is not True:
             raise AgentPortError('unsupported_agent_teams')
         if method == 'run' and params and isinstance(params.get('team'), dict) and self._capabilities.get('agentTeamControls') is not True:
@@ -99,13 +110,13 @@ class AgentPort:
                 raise AgentPortError('invalid_params')
             if not self._reasoning_effort_supported or params['reasoningEffort'] == 'persistent' or params['reasoningEffort'] == 'ultra' and self._capabilities.get('ultra') is not True:
                 raise AgentPortError('unsupported_reasoning_effort')
-        if method in ('chat', 'run', 'resumeRun'):
+        if method in ('chat', 'run', 'resumeRun', 'inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn'):
             for key, low, high in [('maxTokens', 1, 1000000000), ('contextWindowTokens', 256, 100000000), ('timeoutMs', 1, 86400000), ('modelTimeoutMs', 1, 86400000), ('maxToolRounds', 1, 512), ('maxToolCalls', 1, 512), ('maxStagnantRounds', 0, 512)]:
                 if key in params and (type(params[key]) is not int or not low <= params[key] <= high):
                     raise AgentPortError('invalid_params')
             if self._capabilities.get('longRuns') is not True and (any(k in params for k in ('modelTimeoutMs', 'maxStagnantRounds')) or params.get('timeoutMs', 0) > 600000 or params.get('maxToolRounds', 0) > 20 or params.get('maxToolCalls', 0) > 64):
                 raise AgentPortError('unsupported')
-        if method in ('chat', 'run', 'resumeRun'):
+        if method in ('chat', 'run', 'resumeRun', 'inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn'):
             if 'autoCompact' in params and type(params['autoCompact']) is not bool: raise AgentPortError('invalid_params')
             if any(k in params for k in ('maxTokens', 'contextWindowTokens', 'autoCompact')) and self._capabilities.get('tokenUsage') is not True: raise AgentPortError('unsupported_token_usage')
         if method == 'getUsage' and self._capabilities.get('tokenUsage') is not True: raise AgentPortError('unsupported_token_usage')
@@ -120,12 +131,12 @@ class AgentPort:
         if tools is not None:
             self._runs[request_id] = tools
         stream = None
-        if method in ('chat', 'run', 'resumeRun') and self._on_text:
+        if method in ('chat', 'run', 'resumeRun', 'inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn') and self._on_text:
             queue = asyncio.Queue()
             stream = self._spawn(self._text(queue, self._on_text))
             self._queues[request_id] = queue
         event_stream = None
-        if method in ('run', 'resumeRun') and self._on_event:
+        if method in ('run', 'resumeRun', 'sendAgentTurn', 'resumeAgentTurn') and self._on_event:
             event_queue = asyncio.Queue()
             event_stream = self._spawn(self._events(event_queue, self._on_event))
             self._event_queues[request_id] = event_queue
@@ -305,6 +316,57 @@ class AgentPort:
     async def restore_chat(self, chat_id): return await self._request('restoreChat', {'chatId': chat_id})
     async def delete_chat(self, chat_id): return await self._request('deleteChat', {'chatId': chat_id})
     async def list_chats(self): return await self._request('listChats')
+    async def inspect_image(self, image, text, *, detail=None, model=None, timeout_ms=None, max_tokens=None, context_window_tokens=None):
+        if not isinstance(image, (bytes, bytearray, memoryview)): raise AgentPortError('invalid_params')
+        image = bytes(image)
+        if not image or len(image) > 2 * 1024 * 1024: raise AgentPortError('invalid_params')
+        mime = 'image/png' if image.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg' if image.startswith(b'\xff\xd8\xff') else None
+        if mime is None or detail not in (None, 'auto', 'low', 'high'): raise AgentPortError('invalid_params')
+        params = {'text': text, 'image': base64.b64encode(image).decode('ascii'), 'mimeType': mime}
+        params.update({k: v for k, v in [('detail', detail), ('model', model), ('timeoutMs', timeout_ms), ('maxTokens', max_tokens), ('contextWindowTokens', context_window_tokens)] if v is not None})
+        return await self._request('inspectImage', params)
+    async def search_web(self, text, *, web_search='required', model=None, timeout_ms=None, max_tokens=None, context_window_tokens=None):
+        if web_search not in ('required', 'auto', 'off'): raise AgentPortError('invalid_params')
+        params = {'text': text, 'webSearch': web_search}
+        params.update({k: v for k, v in [('model', model), ('timeoutMs', timeout_ms), ('maxTokens', max_tokens), ('contextWindowTokens', context_window_tokens)] if v is not None})
+        return await self._request('searchWeb', params)
+    async def create_agent_session(self, name, *, model=None, instructions=None, reasoning_effort=None, persist=False, allowed_tools=None, summary=None):
+        params = {'name': name, 'persist': persist, 'allowedTools': [] if allowed_tools is None else list(allowed_tools)}
+        params.update({k: v for k, v in [('model', model), ('instructions', instructions), ('reasoningEffort', reasoning_effort), ('summary', summary)] if v is not None})
+        return await self._request('createAgentSession', params)
+    async def list_agent_sessions(self): return await self._request('listAgentSessions')
+    async def get_agent_session(self, session_id): return await self._request('getAgentSession', {'sessionId': session_id})
+    async def open_agent_session(self, session_id): return await self._request('openAgentSession', {'sessionId': session_id})
+    async def close_agent_session(self, session_id): return await self._request('closeAgentSession', {'sessionId': session_id})
+    async def delete_agent_session(self, session_id): return await self._request('deleteAgentSession', {'sessionId': session_id})
+    async def update_agent_session(self, session_id, expected_revision, *, instructions=None, summary=None, allowed_tools=None, name=None):
+        params = {'sessionId': session_id, 'expectedRevision': expected_revision}
+        params.update({k: v for k, v in [('instructions', instructions), ('summary', summary), ('allowedTools', allowed_tools), ('name', name)] if v is not None})
+        return await self._request('updateAgentSession', params)
+    @staticmethod
+    def _turn_options(options):
+        names = {'timeout_ms': 'timeoutMs', 'model_timeout_ms': 'modelTimeoutMs', 'max_tokens': 'maxTokens', 'context_window_tokens': 'contextWindowTokens', 'auto_compact': 'autoCompact', 'max_tool_rounds': 'maxToolRounds', 'max_tool_calls': 'maxToolCalls', 'max_context_bytes': 'maxContextBytes', 'max_tool_result_bytes': 'maxToolResultBytes', 'max_stagnant_rounds': 'maxStagnantRounds', 'compact': 'compact', 'tool_identity': 'toolIdentity'}
+        if options.keys() - names.keys(): raise AgentPortError('invalid_params')
+        return {names[k]: v for k, v in options.items() if v is not None}
+    async def send_agent_turn(self, session_id, turn_id, expected_revision, text, *, observations=None, web_search='off', **budgets):
+        if web_search not in ('off', 'auto', 'required'): raise AgentPortError('invalid_params')
+        params = self._turn_options(budgets)
+        params.update({'sessionId': session_id, 'turnId': turn_id, 'expectedRevision': expected_revision, 'text': text, 'webSearch': web_search})
+        if observations is not None: params['observations'] = list(observations)
+        snapshot = dict(self._tools)
+        params['tools'] = [deepcopy(tool[0]) for tool in snapshot.values()]
+        return await self._request('sendAgentTurn', params, tools=snapshot)
+    async def resume_agent_turn(self, session_id, turn_id, **budgets):
+        params = self._turn_options(budgets)
+        params.update({'sessionId': session_id, 'turnId': turn_id})
+        snapshot = dict(self._tools)
+        params['tools'] = [deepcopy(tool[0]) for tool in snapshot.values()]
+        return await self._request('resumeAgentTurn', params, tools=snapshot)
+    async def cancel_agent_turn(self, session_id, turn_id): return await self._request('cancelAgentTurn', {'sessionId': session_id, 'turnId': turn_id})
+    async def pause_agent_turn(self, session_id, turn_id): return await self._request('pauseAgentTurn', {'sessionId': session_id, 'turnId': turn_id})
+    async def get_agent_turn(self, session_id, turn_id): return await self._request('getAgentTurn', {'sessionId': session_id, 'turnId': turn_id})
+    async def resolve_agent_turn(self, session_id, turn_id, call_id, result):
+        return await self._request('resolveAgentTurn', {'sessionId': session_id, 'turnId': turn_id, 'callId': call_id, 'result': result})
     async def clear(self): return await self._request('clear')
     async def resume_after_limit(self): return await self._request('resumeAfterLimit')
     async def chat(self, text, *, reasoning_effort=None, model=None, instructions=None, timeout_ms=None, memory_keys=None, model_timeout_ms=None, max_tokens=None, context_window_tokens=None, auto_compact=None):

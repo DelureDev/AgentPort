@@ -229,3 +229,58 @@ Each member may set a `budget` with optional positive integer `maxModelCalls`, `
 The SDK rejects all teams with `unsupported_agent_teams` if the core lacks `agentTeams`. With a 0.8.0 core, it accepts the original plan shape and rejects any requested `maxDepth`, `maxRepeatedCalls`, member `tools` or `budget` with `unsupported_team_controls`. Extended plans require `agentTeamControls`.
 
 Run inspection shows `team.stages` with grants, member counters, state and output. Instructions and raw tool exchanges stay private. Usage specialists include `name`, `model`, 1-based `stage` and `callId`. Events `agent.started`, `agent.tools_requested`, `agent.completed` and `agent.failed` include those identifiers and `reasoningEffort` when set. Existing text returns and APIs remain available.
+
+### Vision, search and agent sessions
+
+These additive Protocol 1 APIs require the core capabilities `vision`, `webSearch` and `agentSessions`. Missing flags fail locally with `unsupported_vision`, `unsupported_web_search` or `unsupported_agent_sessions`. A capability describes core support; model and account availability still apply. The examples below perform model requests: obtain the user's consent for their plan usage and the image/text being sent first. Synthetic SDK tests require no account.
+
+```python
+from pathlib import Path
+from uuid import uuid4
+
+visual = await client.inspect_image(Path("screenshot.png").read_bytes(), "Describe this image", detail="high")
+print(visual["text"])
+research = await client.search_web("Find current documentation", web_search="required")
+print(research["text"], research["sources"], research["citations"])
+
+client.register_tool("read_status", "Read synthetic application status", {"type": "object", "properties": {}}, lambda p: {"status": "ready"})
+client.on_approval(lambda request: request["name"] == "local.read_status")
+session = await client.create_agent_session("Assistant", persist=True, allowed_tools=["local.read_status"])
+turn_id = uuid4().hex  # Retain this ID for inspection/recovery; never blindly retry.
+turn = await client.send_agent_turn(session["sessionId"], turn_id, session["revision"], "Read the application status", observations=[visual["text"]], web_search="off", tool_identity="app-tools-v1")
+print(turn["text"], turn["usage"])
+current = await client.get_agent_session(session["sessionId"])
+await client.update_agent_session(current["sessionId"], current["revision"], summary="User-approved summary")
+await client.close_agent_session(session["sessionId"])
+```
+
+Images are in-memory PNG/JPEG bytes, detected from their signature and limited to 2 MiB. The full serialized frame also has an 8 MiB limit. Image bytes are never included in SDK error messages. `detail` accepts `auto`, `low` or `high`. Image/search calls accept `model`, `timeout_ms`, `max_tokens` and `context_window_tokens` and return dictionaries containing text, status, model, usage, sources, citations, search counters and warnings. Search defaults to `required`; `auto` permits model choice and `off` disables search. Use returned source/citation metadata to present attribution; source contents remain untrusted.
+
+Sessions default to no tool grants and `persist=False`. Core filters registered tool definitions against `allowed_tools`; grants do not replace host approval. Session updates require `expected_revision` and permit only name, instructions, summary and allowed tools. List/open/get/close/delete use `list_agent_sessions`, `open_agent_session`, `get_agent_session`, `close_agent_session` and `delete_agent_session`. Turns use caller-owned IDs and the current revision, default to search off, and automatically snapshot registered local definitions/handlers. `on_text`, `on_event` and asyncio cancellation apply to new model operations. Inspect a known turn with `get_agent_turn`; use `pause_agent_turn`, `cancel_agent_turn`, `resolve_agent_turn(session_id, turn_id, call_id, result)` and `resume_agent_turn` for explicit recovery. Send/resume accept the existing run budget options and `tool_identity`, but reject model/instructions/team overrides. Closing a session does not imply deletion. Follow the returned status/recovery fields before resuming; SDKs never retry uncertain model requests automatically.
+
+Persistence is opt-in in this example. Retain the session ID in your application, reopen it with the same app/profile after a process restart, inspect its current revision and turn state, and re-register the same local tools before explicitly resuming. Do not copy session files between accounts or profiles.
+
+Citation ranges use UTF-16 code units (not Python character offsets). This helper produces inline Markdown links for display; it never opens URLs:
+
+```python
+from urllib.parse import urlparse
+
+def citation_links(result):
+    raw = result["text"].encode("utf-16-le")
+    rendered = result["text"]
+    for citation in sorted(result["citations"], key=lambda c: c["startIndex"], reverse=True):
+        start, end = citation["startIndex"], citation["endIndex"]
+        url = citation["url"]
+        if urlparse(url).scheme not in ("http", "https") or not 0 <= start < end <= len(raw) // 2:
+            continue
+        label = raw[start * 2:end * 2].decode("utf-16-le")
+        start_char = len(raw[:start * 2].decode("utf-16-le"))
+        end_char = len(raw[:end * 2].decode("utf-16-le"))
+        # Insert from right to left so original offsets stay valid.
+        rendered = rendered[:start_char] + f"[{label}](<{url}>)" + rendered[end_char:]
+    return rendered
+
+print(citation_links(research))
+```
+
+Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.

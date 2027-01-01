@@ -11,6 +11,15 @@ lines.on('line', line => {
     for (let seq = 1; seq <= 3; seq++) send({ method: 'event', params: { requestId: frame.id, runId: 'r1', seq, type: 'run.started' } });
     send({ id: frame.id, error: { code: -32000, data: { code: 'paused', runId: 'r1', resumable: true } } }); return;
   }
+  if (frame.method === 'inspectImage' || frame.method === 'searchWeb' || /Agent(Session|Sessions|Turn)$/.test(frame.method)) {
+    if (frame.params.text === 'wait') return;
+    if (['inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn'].includes(frame.method)) send({method: 'text', params: {requestId: frame.id, delta: 'new-text'}});
+    if (['sendAgentTurn', 'resumeAgentTurn'].includes(frame.method)) {
+      send({method: 'event', params: {requestId: frame.id, sessionId: 's1', turnId: 't1', seq: 1, type: 'turn.started'}});
+      if (frame.params.text === 'tool-test') {run = frame.id; send({id:'tool-new', method:'tool', params:{requestId:frame.id,name:'echo',arguments:{value:'ok'}}}); return;}
+    }
+    send({id:frame.id, result: frame.method === 'listAgentSessions' ? [] : {...frame.params, sources:[{url:'https://example.com'}],searchPerformed:frame.method === 'searchWeb'}}); return;
+  }
   switch (frame.method) {
     case 'pauseRun': case 'cancelRun': case 'getRun': case 'deleteRun': case 'resolveRun': result = frame.params; break;
     case 'getUsage': case 'saveChat': case 'restoreChat': case 'deleteChat': result = null; break;
@@ -18,7 +27,7 @@ lines.on('line', line => {
     case 'listRuns': result = []; break;
     case 'initialize':
       if (frame.params.profile === 'locked') { send({ id: frame.id, error: { code: -32000, data: { code: 'profile_locked' } } }); return; }
-      result = { protocol: 1, version: frame.params.profile === 'v080' ? '0.8.0' : '0.8.1', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { agentTeams: true, ...(frame.params.profile === 'v080' ? {} : { agentTeamControls: true }), tokenUsage: true, chatStorage: true, longRuns: true, ultra: true, reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
+      result = { protocol: 1, version: frame.params.profile === 'v080' ? '0.8.0' : '0.8.1', ...(frame.params.profile === 'legacy' ? {} : { capabilities: { vision: frame.params.profile === 'truthy' ? 1 : true, webSearch: frame.params.profile !== 'no-search', agentSessions: true, agentTeams: true, ...(frame.params.profile === 'v080' ? {} : { agentTeamControls: true }), tokenUsage: true, chatStorage: true, longRuns: true, ultra: true, reasoningEffort: frame.params.profile !== 'disabled' } }) }; break;
     case 'getSession': case 'signIn': case 'signOut': result = { state: 'signed-out' }; break;
     case 'listModels': result = [{ slug: 'fake', display_name: 'Fake', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' }, { slug: 'plain', display_name: 'Plain' }]; break;
     case 'cancel': return;
