@@ -13,9 +13,11 @@ const MAX_MS: u64 = 86_400_000;
 const fn default_stagnation() -> u32 {
     3
 }
+mod isolated;
 mod journal;
 mod modes;
 mod teams;
+mod vision;
 pub(super) use teams::Plan;
 mod usage;
 pub(super) use usage::{Counts, validate_usage_options};

@@ -15,6 +15,9 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 See [capability decisions](CAPABILITIES.md). The optional `listModels[].capabilities` keys `text`, `vision`, `tools` and `webSearch` are booleans only when the catalog supplies corresponding metadata. Absence means unknown. A catalog entry does not override account policy. Explicit provider denials can return `vision_unavailable` or `web_search_unavailable`. Existing authentication, permission and rate-limit errors take precedence.
 
+- [inspectImage](VISION.md) uses `vision`. [searchWeb](WEB-SEARCH.md) uses `webSearch`. Both accept isolated inputs only and produce structured results. Neither changes the ordinary chat history. Cancel with the active request ID. The final result or error acknowledges termination.
+- Unsupported search options fail with `invalid_params`. Missing completion evidence in required mode yields `search_unconfirmed`. Image validation uses `invalid_image`, `image_too_large` or `image_estimate_unknown`. Provider payloads are never copied into error messages.
+
 ## SDK map
 
 | Protocol / Node | Python | C# | Result |
@@ -23,6 +26,8 @@ See [capability decisions](CAPABILITIES.md). The optional `listModels[].capabili
 | `signIn` | `sign_in` | `SignInAsync` | Session after browser consent |
 | `signOut` | `sign_out` | `SignOutAsync` | Local sign-out and optional warning |
 | `listModels` | `list_models` | `ListModelsAsync` | Ordered list of models and [reasoning levels](#reasoning-effort) |
+| `inspectImage` | `inspect_image` | `InspectImageAsync` | [One-shot observation](VISION.md) |
+| `searchWeb` | `search_web` | `SearchWebAsync` | [Search results](WEB-SEARCH.md) |
 | `chat` | `chat` | `ChatAsync` | Full answer, retaining completed turns |
 | `run` | `run` | `RunAsync` | Standalone answer, with optional tools |
 | `clear` | `clear` | `ClearAsync` | Null, clears chat history |

@@ -64,6 +64,22 @@ fn real_process_isolation_and_lock_release() {
     assert_eq!(init["result"]["protocol"], 1);
     assert_eq!(init["result"]["capabilities"]["agentTeams"], true);
     assert_eq!(init["result"]["capabilities"]["agentTeamControls"], true);
+    assert_eq!(init["result"]["capabilities"]["vision"], true);
+    assert_eq!(
+        p.call(
+            "inspectImage",
+            json!({"image":"bad","mimeType":"image/png","text":"test"})
+        )["error"]["data"]["code"],
+        "invalid_image"
+    );
+    assert_eq!(init["result"]["capabilities"]["webSearch"], true);
+    assert_eq!(
+        p.call(
+            "searchWeb",
+            json!({"webSearch":"required","text":"test","filters":{}})
+        )["error"]["data"]["code"],
+        "invalid_params"
+    );
     let agent = json!({"name":"tester","instructions":"Test","tools":["local.unregistered"]});
     assert_eq!(
         p.call("run", json!({"text":"test","team":{"stages":[[agent]]}}))["error"]["data"]["code"],

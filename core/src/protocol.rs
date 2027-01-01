@@ -214,7 +214,7 @@ async fn dispatch(
             events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"vision":true,"webSearch":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
     let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
@@ -251,6 +251,7 @@ async fn dispatch(
         "getRun" | "listRuns" | "resolveRun" | "deleteRun" | "cancelRun" | "pauseRun" => {
             engine.manage(method, params)
         }
+        "inspectImage" | "searchWeb" => engine.isolated(method, params, live, peer).await,
         "chat" | "run" => {
             let mut params = params;
             let keys = params.as_object_mut().unwrap().remove("memoryKeys");

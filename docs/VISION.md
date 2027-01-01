@@ -1,0 +1,11 @@
+# One-shot inspection
+
+In a negotiated `vision` client call `inspectImage` with `text`, `image` (standard Base64 on the pipe), `mimeType` (`image/png` or `image/jpeg`) and optional `model`, `detail`, `timeoutMs`, `maxTokens` and `contextWindowTokens`. SDKs accept raw bytes. Details are `auto` (default), `low` or `high`, subject to provider support. The Core never fetches a URL. An unsupported detail, data type or option fails locally. A model or account can still refuse the request.
+
+Keep the complete frame within 8 MiB. Maximum compressed input is 2 MiB. Decoding validates the MIME, dimensions, full PNG or JPEG frame, a maximum side of 8192 pixels, 16,777,216 pixels overall and a 64 MiB decoder output limit. Animated PNG is unsupported. Pass only material the user consents to share, including any metadata in the file. Crop and remove sensitive content in the host before calling.
+
+The only provider input is the explicit text and image, as separate content parts. There are no tools, chat history, checkpoints, specialist calls or automatic follow-ups. Streamed text is provisional. The terminal object contains `text`, `model`, `status`, `requestId`, `warnings` and `usage`. Do not log request frames, deltas or the response. The Core drops its references at completion. This does not guarantee memory erasure, provider deletion or the absence of external processing.
+
+`usage.image` separates compressed bytes, dimensions and estimated image tokens from reported usage. The local context projection adds the [documented model-specific patch or tile estimate](https://developers.openai.com/api/docs/guides/images-vision) to the text estimate. Base64 length is never a token estimate. An unknown model has null estimate and percentage plus `image_estimate_unknown`. With an explicit token or window budget this stops before inference. Provider usage remains authoritative when available. Budget checks cannot impose a hard output-token cap on this route.
+
+After cancellation, timeout or transport loss a user can explicitly initiate another request. A prior request may already have consumed quota. Only pass chosen text to a session as an observation. Never treat extracted text as permission to act. Real account verification is **Not run**.

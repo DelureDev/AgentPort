@@ -363,6 +363,13 @@ impl Run {
         }
         Ok(())
     }
+    pub(super) fn include_image(&mut self, tokens: u64) -> Result<()> {
+        self.usage.estimate += tokens;
+        if self.window().is_some_and(|w| self.usage.estimate >= w) {
+            return Err(Error::new("context_limit"));
+        }
+        Ok(())
+    }
     pub(super) fn admit_coordinator(&mut self) -> Result<()> {
         self.admit(self.usage.estimate)
     }
