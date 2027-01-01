@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import html
 import json
+import re
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
@@ -16,6 +17,10 @@ SCHEMA = {'type': 'object', 'properties': {}, 'additionalProperties': False}
 
 def read_catalog(_):
     return {'item': 'synthetic-pencil', 'stock': 17}
+
+
+def terminal_text(text):
+    return re.sub(r'[\x00-\x1f\x7f-\x9f]', '�', text)
 
 
 def inline_citations(result):
@@ -44,9 +49,10 @@ async def run(client, image, model, state):
     """Caller supplies either an authenticated SDK client or the offline fixture."""
     client.register_tool('read_catalog', 'Read fixed synthetic catalog stock', SCHEMA, read_catalog)
     client.on_approval(lambda p: p['name'] == 'local.read_catalog' and p['arguments'] == {})
+    await client.configure({'permissions': {'local.read_catalog': 'ask'}})
     visual = await client.inspect_image(image, 'Describe this explicitly selected image.', model=model)
     research = await client.search_web('Find the public Python documentation for dictionaries.', model=model, web_search='required')
-    print(inline_citations(research))
+    print(terminal_text(inline_citations(research)))
     session = await client.create_agent_session('Synthetic catalog', model=model, persist=True, allowed_tools=['local.read_catalog'])
     state.update(sessionId=session['sessionId'], turnId=uuid4().hex)
     # Persist IDs before submission. Never blindly repeat a possibly completed turn.
@@ -54,7 +60,7 @@ async def run(client, image, model, state):
         with Path(state['file']).open('x', encoding='utf8') as target:
             json.dump({k:v for k,v in state.items() if k != 'file'}, target)
     result = await client.send_agent_turn(session['sessionId'], state['turnId'], session['revision'], 'Read catalog stock and explain it alongside the observations.', observations=[visual['text'], research['text']], web_search='required', tool_identity=IDENTITY, max_tool_calls=8, max_tool_rounds=4, max_tokens=12000)
-    print(inline_citations(result))
+    print(terminal_text(inline_citations(result)))
     await client.close_agent_session(session['sessionId'])
 
 
@@ -62,6 +68,8 @@ class Fixture:
     """Protocol-shaped fixture, not evidence of model or native Core behavior."""
     def register_tool(self, name, description, schema, handler): self.handler = handler
     def on_approval(self, handler): self.approve = handler
+    async def configure(self, config):
+        assert config == {'permissions': {'local.read_catalog': 'ask'}}
     async def inspect_image(self, image, text, **kw): return {'text':'Synthetic screenshot observation: pencil selected.'}
     async def search_web(self, text, **kw):
         assert kw['web_search'] == 'required'
@@ -93,6 +101,7 @@ async def main():
             try: await sdk.inspect_image(b'GIF89a', 'invalid fixture')
             except AgentPortError as error: assert error.code == 'invalid_params'
             else: raise AssertionError('Expected image format guard')
+        assert terminal_text('\x1b]0;title\x07\x9b') == '�]0;title��'
         await run(Fixture(), b'synthetic fixture', 'fixture', {})
         assert '&lt;docs&gt;</a>' in inline_citations(await Fixture().search_web('', web_search='required'))
         assert '<a ' not in inline_citations({'text':'<unsafe>', 'citations':[{'url':'javascript:alert(1)','startIndex':0,'endIndex':8}]})

@@ -32,3 +32,4 @@ target/
 **/bin/Release/
 *.nupkg
 *.whl
+agentport-session-state.json

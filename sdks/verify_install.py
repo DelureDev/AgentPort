@@ -88,7 +88,7 @@ def main():
     packages = args.packages.resolve(strict=True)
     from package_release import verify, verify_local
     from mcp_smoke import run_smoke
-    from example_smoke import run_examples
+    from example_smoke import run_examples, run_catalog
     if args.local:
         verify_local(packages, host_rid())
     else:
@@ -363,6 +363,7 @@ Console.WriteLine("PASS installed C# SDK");
         run_smoke(root, env, python, node, dotnet, js, cs)
         run_examples(root, env, python, node, dotnet, js, cs)
         if args.agent:
+            run_catalog(root, env, python, node, dotnet, js, cs)
             run([python, "-I", "-m", "unittest", "discover", "-s", REPO / "examples/tests", "-v"], root, env)
     print("PASS all installed release SDKs; no sign-in performed")
 

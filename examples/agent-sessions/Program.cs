@@ -4,6 +4,7 @@ using AgentPort;
 
 const string App = "AgentPortSessionsExample", Identity = "synthetic-catalog-v1";
 JsonObject ReadCatalog(JsonObject _) => new() {["item"]="synthetic-pencil",["stock"]=17};
+string TerminalText(string text) => new string(text.Select(c => char.IsControl(c) ? '�' : c).ToArray());
 string InlineCitations(JsonNode result) {
     var text=result["text"]!.GetValue<string>(); var cursor=0; var output="";
     foreach(var c in (result["citations"]?.AsArray() ?? new JsonArray()).OrderBy(c=>c!["startIndex"]!.GetValue<int>())) {
@@ -20,10 +21,11 @@ async Task Run(AgentPortClient? client, byte[] image, string model, JsonObject s
     if(client!=null) {
         client.RegisterTool("read_catalog","Read fixed synthetic catalog stock",new() {["type"]="object",["properties"]=new JsonObject(),["additionalProperties"]=false},p=>Task.FromResult<JsonNode?>(ReadCatalog(p)));
         client.OnApproval(p=>p["name"]?.GetValue<string>()=="local.read_catalog"&&p["arguments"] is JsonObject a&&a.Count==0);
+        await client.ConfigureAsync(new JsonObject { ["permissions"] = new JsonObject { ["local.read_catalog"] = "ask" } });
     }
     var visual=client==null ? new JsonObject {["text"]="Synthetic screenshot observation: pencil selected."} : await client.InspectImageAsync(image,"Describe this explicitly selected image.",model:model);
     var research=client==null ? ResearchFixture() : await client.SearchWebAsync("Find the public Python documentation for dictionaries.",model:model,webSearch:"required");
-    Console.WriteLine(InlineCitations(research!));
+    Console.WriteLine(TerminalText(InlineCitations(research!)));
     var session=client==null ? new JsonObject {["sessionId"]="fixture-session",["revision"]=0} : await client.CreateAgentSessionAsync("Synthetic catalog",model:model,persist:true,allowedTools:new[]{"local.read_catalog"});
     var sid=session!["sessionId"]!.GetValue<string>(); var tid=Guid.NewGuid().ToString("N");state["sessionId"]=sid;state["turnId"]=tid;
     // Record IDs before submission; never blindly repeat a possibly completed turn.
@@ -31,7 +33,7 @@ async Task Run(AgentPortClient? client, byte[] image, string model, JsonObject s
     var options=new JsonObject {["observations"]=new JsonArray(visual!["text"]!.GetValue<string>(),research!["text"]!.GetValue<string>()),["webSearch"]="required",["toolIdentity"]=Identity,["maxToolCalls"]=8,["maxToolRounds"]=4,["maxTokens"]=12000};
     if(client==null)Check(options["observations"]!.AsArray().Count==2&&ReadCatalog(new())["stock"]!.GetValue<int>()==17);
     var turn=client==null ? new JsonObject {["text"]="Synthetic catalog: 17 pencils.",["citations"]=new JsonArray()} : await client.SendAgentTurnAsync(sid,tid,session["revision"]!.GetValue<int>(),"Read catalog stock and explain it alongside the observations.",options);
-    Console.WriteLine(InlineCitations(turn!));
+    Console.WriteLine(TerminalText(InlineCitations(turn!)));
     if(client!=null) await client.CloseAgentSessionAsync(sid);
 }
 try {
@@ -45,6 +47,7 @@ try {
         await using(var sdk=new AgentPortClient(App)){
             try{await sdk.InspectImageAsync(new byte[]{71,73,70},"invalid fixture");throw new Exception("Expected format guard");}catch(AgentPortException e){Check(e.Code=="invalid_params");}
         }
+        Check(TerminalText("\u001b]0;title\u0007\u009b")=="�]0;title��");
         await Run(null,Array.Empty<byte>(),"fixture",new());
         Check(InlineCitations(ResearchFixture()).Contains("&lt;docs&gt;</a>"));
         Check(InlineCitations(new JsonObject {["text"]="<unsafe>",["citations"]=new JsonArray(new JsonObject {["url"]="javascript:alert(1)",["startIndex"]=0,["endIndex"]=8})})=="&lt;unsafe&gt;");
@@ -65,7 +68,7 @@ try {
         Console.WriteLine($"Reopened revision: {session?["revision"]}; turn status: {turn?["status"]}");Console.WriteLine("Inspect recovery instructions before explicit resume; no turn was resubmitted.");
     }else{
         if(File.Exists(file))throw new Exception("State exists; use --reopen or choose another state file.");
-        await using var source=File.OpenRead(options["--image"]);if(source.Length>2*1024*1024)throw new Exception("Image exceeds 2 MiB");var image=new byte[(int)source.Length];await source.ReadExactlyAsync(image);
+        await using var source=File.OpenRead(options["--image"]);var size=source.Length;if(size is <=0 or >2097152)throw new Exception("Invalid image size");var image=new byte[(int)size];await source.ReadExactlyAsync(image);
         await Run(client,image,options["--model"],new(){["app"]=App,["profile"]=profile},file);
     }
 }catch(AgentPortException e){Console.Error.WriteLine(e.Code);Environment.ExitCode=1;}
