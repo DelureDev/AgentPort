@@ -82,6 +82,16 @@ pub fn refusal(status: u16, body: &Value) -> Error {
         "context_unavailable"
     } else if matches!(code, "model_not_found" | "model_unavailable") {
         "model_unavailable"
+    } else if matches!(
+        code,
+        "unsupported_image" | "image_input_not_supported" | "vision_not_supported"
+    ) {
+        "vision_unavailable"
+    } else if matches!(
+        code,
+        "web_search_not_supported" | "web_search_disabled" | "unsupported_web_search"
+    ) {
+        "web_search_unavailable"
     } else if code == "unsupported_reasoning_effort"
         || (matches!(status, 200 | 400 | 422)
             && details["param"] == "reasoning.effort"
@@ -244,6 +254,26 @@ fn visible(value: &Value) -> Result<Value> {
                 {
                     model["contextWindowTokens"] = json!(window);
                 }
+                // Absence is unknown. A model name or an unrelated capability
+                // (e.g. parallel function calls) cannot establish entitlement.
+                if let Some(inputs) = entry["input_modalities"].as_array()
+                    && !inputs.is_empty()
+                    && inputs
+                        .iter()
+                        .all(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    for (key, modality) in [("text", "text"), ("vision", "image")] {
+                        model["capabilities"][key] = json!(inputs.iter().any(|v| v == modality));
+                    }
+                }
+                for (key, field) in [
+                    ("webSearch", "supports_web_search"),
+                    ("tools", "supports_tools"),
+                ] {
+                    if let Some(enabled) = entry[field].as_bool() {
+                        model["capabilities"][key] = json!(enabled);
+                    }
+                }
                 items.push(model);
             }
         }
@@ -353,6 +383,35 @@ mod tests {
             let models=visible(&json!({"models":[{"visibility":"list","slug":"demo","display_name":"Demo","context_window":value}]})).unwrap();
             assert_eq!(models[0]["contextWindowTokens"], expected);
         }
+    }
+    #[test]
+    fn catalog_only_reports_explicit_modalities_and_flags() {
+        let catalog = visible(&json!({"models":[
+            {"visibility":"list","slug":"one","display_name":"One","input_modalities":["text","image"],"supports_web_search":false,"supports_tools":true},
+            {"visibility":"list","slug":"two","display_name":"Two","input_modalities":["text"],"supports_web_search":"yes"},
+            {"visibility":"list","slug":"three","display_name":"Three","input_modalities":[null]}
+        ]})).unwrap();
+        assert_eq!(
+            catalog[0]["capabilities"],
+            json!({"text":true,"vision":true,"webSearch":false,"tools":true})
+        );
+        assert_eq!(
+            catalog[1]["capabilities"],
+            json!({"text":true,"vision":false})
+        );
+        assert!(catalog[2].get("capabilities").is_none());
+        assert_eq!(
+            refusal(400, &json!({"error":{"code":"unsupported_image"}})).code,
+            "vision_unavailable"
+        );
+        assert_eq!(
+            refusal(400, &json!({"error":{"code":"web_search_not_supported"}})).code,
+            "web_search_unavailable"
+        );
+        assert_eq!(
+            refusal(429, &json!({"error":{"code":"unsupported_image"}})).code,
+            "limit"
+        );
     }
     #[test]
     fn ordered_catalog() {

@@ -11,6 +11,10 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.8.1","capabilities":{"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
 ```
 
+## Negotiated extensions
+
+See [capability decisions](CAPABILITIES.md). The optional `listModels[].capabilities` keys `text`, `vision`, `tools` and `webSearch` are booleans only when the catalog supplies corresponding metadata. Absence means unknown. A catalog entry does not override account policy. Explicit provider denials can return `vision_unavailable` or `web_search_unavailable`. Existing authentication, permission and rate-limit errors take precedence.
+
 ## SDK map
 
 | Protocol / Node | Python | C# | Result |
