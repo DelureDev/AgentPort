@@ -80,6 +80,11 @@ fn real_process_isolation_and_lock_release() {
         )["error"]["data"]["code"],
         "invalid_params"
     );
+    assert_eq!(init["result"]["capabilities"]["agentSessions"], true);
+    assert_eq!(
+        p.call("createAgentSession", json!({"name":"test"}))["error"]["data"]["code"],
+        "reauth_required"
+    );
     let agent = json!({"name":"tester","instructions":"Test","tools":["local.unregistered"]});
     assert_eq!(
         p.call("run", json!({"text":"test","team":{"stages":[[agent]]}}))["error"]["data"]["code"],

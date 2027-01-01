@@ -18,6 +18,10 @@ See [capability decisions](CAPABILITIES.md). The optional `listModels[].capabili
 - [inspectImage](VISION.md) uses `vision`. [searchWeb](WEB-SEARCH.md) uses `webSearch`. Both accept isolated inputs only and produce structured results. Neither changes the ordinary chat history. Cancel with the active request ID. The final result or error acknowledges termination.
 - Unsupported search options fail with `invalid_params`. Missing completion evidence in required mode yields `search_unconfirmed`. Image validation uses `invalid_image`, `image_too_large` or `image_estimate_unknown`. Provider payloads are never copied into error messages.
 
+### Agent Sessions
+
+`agentSessions` enables [the session lifecycle and turn contract](AGENT-SESSIONS.md#contract). `sendAgentTurn` additionally requires `webSearch` for modes other than off. Session control uses the pair `sessionId` and `turnId`. Standalone run controls cannot target it. Open and inspect never resume execution. Host-generated approvals remain bound to the active request. See [retention and context limits](AGENT-SESSIONS.md#what-survives).
+
 ## SDK map
 
 | Protocol / Node | Python | C# | Result |
@@ -26,6 +30,19 @@ See [capability decisions](CAPABILITIES.md). The optional `listModels[].capabili
 | `signIn` | `sign_in` | `SignInAsync` | Session after browser consent |
 | `signOut` | `sign_out` | `SignOutAsync` | Local sign-out and optional warning |
 | `listModels` | `list_models` | `ListModelsAsync` | Ordered list of models and [reasoning levels](#reasoning-effort) |
+| `createAgentSession` | `create_agent_session` | `CreateAgentSessionAsync` | New agent conversation |
+| `listAgentSessions` | `list_agent_sessions` | `ListAgentSessionsAsync` | Owner-scoped inventory |
+| `getAgentSession` | `get_agent_session` | `GetAgentSessionAsync` | Session state |
+| `openAgentSession` | `open_agent_session` | `OpenAgentSessionAsync` | Reopened session |
+| `updateAgentSession` | `update_agent_session` | `UpdateAgentSessionAsync` | Revised settings |
+| `closeAgentSession` | `close_agent_session` | `CloseAgentSessionAsync` | Closed session |
+| `deleteAgentSession` | `delete_agent_session` | `DeleteAgentSessionAsync` | Null |
+| `sendAgentTurn` | `send_agent_turn` | `SendAgentTurnAsync` | Turn result |
+| `getAgentTurn` | `get_agent_turn` | `GetAgentTurnAsync` | Known turn |
+| `pauseAgentTurn` | `pause_agent_turn` | `PauseAgentTurnAsync` | Control acknowledgment |
+| `resumeAgentTurn` | `resume_agent_turn` | `ResumeAgentTurnAsync` | Explicit continuation |
+| `cancelAgentTurn` | `cancel_agent_turn` | `CancelAgentTurnAsync` | Control acknowledgment |
+| `resolveAgentTurn` | `resolve_agent_turn` | `ResolveAgentTurnAsync` | Reconciled turn |
 | `inspectImage` | `inspect_image` | `InspectImageAsync` | [One-shot observation](VISION.md) |
 | `searchWeb` | `search_web` | `SearchWebAsync` | [Search results](WEB-SEARCH.md) |
 | `chat` | `chat` | `ChatAsync` | Full answer, retaining completed turns |

@@ -78,3 +78,7 @@ The core applies schema validation, bounded tool rounds and call counts, output 
 ## Distribution
 
 Before installation, [verify the signed manifest](docs/SIGNING.md) with a trusted checkout and independently checked public key. It covers each release archive, the embedded native cores and the checksum and notice files. Each archive includes the MIT license and dependency notices. There is no Windows Authenticode signature, Apple Developer ID signature or Apple notarization. Signing the consuming app, preserving native file permissions and protecting its update chain are distributor responsibilities. There is no guarantee of immunity from credential theft or other attacks.
+
+## Development features and untrusted data
+
+The trusted host chooses which image bytes, text observations, tool results and history leave the device. Image metadata can be sensitive. Never record pipe traffic or send diagnostic dumps with user content. Indirect prompt injection can arrive in a screenshot, page, title or local result. Enforce grants and schema checks outside generated text, gate writes with fresh approval and verify receipts independently after loss of contact. Validate link schemes, escape untrusted labels and prevent automatic navigation. A search query can derive from any transmitted context. Prefer isolated research when other context is private. See [session storage boundaries](docs/AGENT-SESSIONS.md#what-survives).

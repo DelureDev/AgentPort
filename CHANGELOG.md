@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · Protocol 1 extensions
+
+- Add [bounded PNG and JPEG inspection](docs/VISION.md), optional [hosted web search](docs/WEB-SEARCH.md), [owner-bound sessions](docs/AGENT-SESSIONS.md) and SDK capability checks in Python, Node and .NET.
+- Keep an atomic, explicitly resumable journal per session. Scope host tools to the approved names and carry only selected text observations between operations.
+- Add an offline Python `agentport doctor` command, installed consumer checks and [optional account checks](docs/LIVE-CHECKS.md). Release versions and signed download pins are unchanged.
+
 ## 0.8.1 · Agent permissions and recovery
 
 - Grant each [team member](docs/TEAMS.md) specific host or MCP tools. Calls from teams with grants require per-action approval for members and coordinator. The [CLI](examples/README.md#long-running-agent-cli) checks each grant before connecting to servers.

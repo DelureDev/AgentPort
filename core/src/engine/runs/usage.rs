@@ -31,7 +31,7 @@ impl Counts {
             self.missing_cache |= t.cached.is_none();
         }
     }
-    fn add(&mut self, other: Self) {
+    pub(super) fn add(&mut self, other: Self) {
         self.requests += other.requests;
         self.reported += other.reported;
         self.input += other.input;
@@ -42,7 +42,7 @@ impl Counts {
     pub(super) fn total(&self) -> u64 {
         self.input + self.output
     }
-    fn view(&self) -> Value {
+    pub(super) fn view(&self) -> Value {
         let cached = (self.reported > 0 && !self.missing_cache && self.reported == self.requests)
             .then_some(self.cached);
         json!({"requests": self.requests, "reportedRequests":self.reported,
@@ -55,7 +55,7 @@ impl Counts {
 pub(super) struct Usage {
     #[serde(skip)]
     segment_models: BTreeMap<String, Counts>,
-    totals: Counts,
+    pub(super) totals: Counts,
     coordinator: Counts,
     segment: Counts,
     specialists: BTreeMap<String, Counts>,
@@ -279,7 +279,7 @@ impl Run {
             let input = body["input"].as_array_mut().ok_or_else(invalid)?;
             let mut size = bytes;
             let mut changed = false;
-            if self.chat {
+            if self.chat || self.session.is_some() {
                 // Remove only complete earlier turns, including any associated
                 // function pairs and opaque items. Retain the current user turn.
                 let start = usize::from(self.notes.is_some());

@@ -320,8 +320,10 @@ class AgentPort:
     async def list_chats(self): return await self._request('listChats')
     async def inspect_image(self, image, text, *, detail=None, model=None, timeout_ms=None, max_tokens=None, context_window_tokens=None):
         if not isinstance(image, (bytes, bytearray, memoryview)): raise AgentPortError('invalid_params')
-        image = bytes(image)
-        if not image or len(image) > 2 * 1024 * 1024: raise AgentPortError('invalid_params')
+        with memoryview(image) as view:
+            if not 0 < view.nbytes <= 2 * 1024 * 1024: raise AgentPortError('invalid_params')
+            if type(image) is not bytes:
+                image = view.tobytes()
         mime = 'image/png' if image.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg' if image.startswith(b'\xff\xd8\xff') else None
         if mime is None or detail not in (None, 'auto', 'low', 'high'): raise AgentPortError('invalid_params')
         params = {'text': text, 'image': base64.b64encode(image).decode('ascii'), 'mimeType': mime}

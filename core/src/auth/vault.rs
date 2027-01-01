@@ -170,6 +170,14 @@ fn storage() -> Error {
 }
 impl RunFiles {
     // Independent namespace and authenticated context; never visible as runs.
+    pub(crate) fn sessions(&self) -> Self {
+        Self {
+            key: self.key,
+            root: self.root.join("agent-sessions-v1"),
+            binding: format!("AgentPort sessions v1:{}", self.binding),
+        }
+    }
+
     pub(crate) fn chats(&self) -> Self {
         Self {
             key: self.key,

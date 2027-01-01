@@ -124,6 +124,10 @@ Follow real events, pause or cancel, and opt into encrypted checkpoints to resum
 
 [View usage and set budgets](docs/USAGE.md) by task, model and specialist. Read provider counts separately from estimated context fill. Get threshold warnings and opt into local history compaction. In-flight responses can exceed a budget. Save named, encrypted chat snapshots to continue after restart and delete them explicitly when no longer needed.
 
+## Development toward 1.0
+
+The [roadmap](ROADMAP.md) includes one-shot image inspection, opt-in web search and persistent agent conversations. See the [development contracts](docs/CAPABILITIES.md) and [verification scope](docs/VERIFICATION.md). These changes require a matching local build. The signed 0.8.1 downloads predate them.
+
 ## Account and data safety
 
 ![The app chooses what to send. AgentPort runs on the computer and connects to OpenAI, optional MCP servers and local storage.](docs/assets/architecture.svg)

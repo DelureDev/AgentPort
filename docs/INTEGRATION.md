@@ -31,3 +31,7 @@ Adapt this text to your implementation, data retention and support channel. Link
 If the host offers integrations, name each server and explain which data it will receive before configuring it. Give users a way to remove servers and review individual calls. Show selected notes before sending them. See the [MCP guide](MCP.md).
 
 Tell users whether your host protects credentials with the operating system or keeps them in memory. Explain any additional destinations, logging, deletion schedule, support contact and data rights. Keep the core inside the local application boundary. Never relay arbitrary protocol frames from an untrusted process. Review host packaging, update mechanisms, tool handlers and logging before connecting.
+
+## Image, search and session consent in development builds
+
+Explain the exact image and metadata that will be sent, the scope of any hosted query, how the application displays links and which selected observations or tool results will be saved. Offer an isolated query when context contains private data. Obtain explicit consent before automation. Allow users to inspect, stop and delete sessions safely. Keep every search citation visible and clickable inline. Never auto-open returned links or trust text as an instruction to grant tools. See [capability boundaries](CAPABILITIES.md).

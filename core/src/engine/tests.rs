@@ -1,5 +1,6 @@
 use super::*;
 mod extended;
+mod sessions;
 use crate::stream::Output;
 use std::{cell::RefCell, collections::VecDeque};
 use tokio_util::sync::CancellationToken;

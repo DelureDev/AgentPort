@@ -28,6 +28,7 @@ type ResponseSlot = Rc<RefCell<std::collections::BTreeMap<String, oneshot::Sende
 #[derive(Default)]
 pub struct Progress {
     pub view: Value,
+    pub session: Value,
     pub seq: u64,
     pub pause: bool,
     pub disconnected: bool,
@@ -58,6 +59,11 @@ impl Peer<'_> {
         for k in ["runId", "round", "budget", "status", "startedAtMs"] {
             fields[k] = view[k].clone()
         }
+        if view.get("sessionId").is_some() {
+            for k in ["sessionId", "turnId", "revision"] {
+                fields[k] = view[k].clone()
+            }
+        }
         fields["requestId"] = json!(self.id);
         fields["type"] = json!(kind);
         fields["seq"] = json!(p.seq);
@@ -72,24 +78,52 @@ impl Peer<'_> {
     }
     pub(crate) fn control(&self, msg: &Value) -> Result<Value> {
         let mut p = self.progress.borrow_mut();
+        let session = p.view.get("sessionId").is_some();
+        if msg["method"] == "getAgentSession"
+            && p.session.is_object()
+            && msg["params"].as_object().is_some_and(|o| o.len() == 1)
+            && p.session["sessionId"] == msg["params"]["sessionId"]
+        {
+            let mut state = p.session.clone();
+            if self.token.is_cancelled() {
+                state["status"] = json!("cancelling")
+            } else if p.pause {
+                state["status"] = json!("pausing")
+            }
+            return Ok(state);
+        }
+        let scoped = msg["method"]
+            .as_str()
+            .is_some_and(|s| s.ends_with("AgentTurn"));
         if !p.view.is_object()
-            || msg["params"]["runId"] != p.view["runId"]
-            || msg["params"].as_object().is_none_or(|o| o.len() != 1)
+            || session != scoped
+            || (session
+                && (msg["params"]["sessionId"] != p.view["sessionId"]
+                    || msg["params"]["turnId"] != p.view["turnId"]))
+            || (!session && msg["params"]["runId"] != p.view["runId"])
+            || msg["params"]
+                .as_object()
+                .is_none_or(|o| o.len() != if session { 2 } else { 1 })
         {
             return Err(Error::new("run_not_active"));
         }
         let status = match msg["method"].as_str() {
-            Some("getRun") => return Ok(p.view.clone()),
-            Some("pauseRun") => {
+            Some("getRun" | "getAgentTurn") => return Ok(p.view.clone()),
+            Some("pauseRun" | "pauseAgentTurn") => {
                 p.pause = true;
                 "pausing"
             }
-            Some("cancelRun") => {
+            Some("cancelRun" | "cancelAgentTurn") => {
                 self.token.cancel();
                 "cancelling"
             }
             _ => return Err(Error::new("busy")),
         };
+        if session {
+            return Ok(
+                json!({"sessionId":p.view["sessionId"],"turnId":p.view["turnId"],"status":status}),
+            );
+        }
         Ok(json!({"runId":p.view["runId"],"status":status}))
     }
     pub fn text(&self, delta: &str) -> Result<()> {
@@ -214,7 +248,7 @@ async fn dispatch(
             events: init.events,
         });
         return Ok(
-            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"vision":true,"webSearch":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
+            json!({"protocol":1,"version":env!("CARGO_PKG_VERSION"),"capabilities":{"vision":true,"webSearch":true,"agentSessions":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":cfg!(feature="mcp"),"memory":cfg!(feature="memory")}}),
         );
     }
     let Runtime { live, engine, .. } = runtime.as_mut().ok_or(Error::new("not_initialized"))?;
@@ -245,6 +279,15 @@ async fn dispatch(
         }
         "saveChat" | "listChats" | "restoreChat" | "deleteChat" => {
             engine.manage_chat(method, params)
+        }
+        "createAgentSession" | "listAgentSessions" | "getAgentSession" | "openAgentSession"
+        | "closeAgentSession" | "deleteAgentSession" | "updateAgentSession" | "sendAgentTurn"
+        | "getAgentTurn" | "resumeAgentTurn" | "pauseAgentTurn" | "cancelAgentTurn"
+        | "resolveAgentTurn" => {
+            if !live.auth.has_plan() {
+                return Err(Error::new("reauth_required"));
+            }
+            engine.session(method, params, live, peer).await
         }
         "getUsage" => engine.get_usage(params),
         "resumeRun" => engine.resume_run(params, live, peer).await,
@@ -349,7 +392,7 @@ pub async fn serve(
                         if msg["method"]=="signOut" && queued.is_none() && msg["id"]!=id{
                             peer.token.cancel();
                             queued=Some(msg);
-                        }else if matches!(msg["method"].as_str(),Some("pauseRun"|"cancelRun"|"getRun")) && msg["id"]!=id{
+                        }else if matches!(msg["method"].as_str(),Some("pauseRun"|"cancelRun"|"getRun"|"getAgentSession"|"getAgentTurn"|"cancelAgentTurn"|"pauseAgentTurn")) && msg["id"]!=id{
                             let reply=match peer.control(&msg){
                                 Ok(v)=>json!({"jsonrpc":"2.0","id":msg["id"],"result":v}),
                                 Err(e)=>e.frame(msg["id"].clone()),

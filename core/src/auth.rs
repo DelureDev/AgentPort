@@ -137,6 +137,14 @@ pub struct Auth {
     warning: Option<&'static str>,
 }
 impl Auth {
+    pub fn has_plan(&self) -> bool {
+        !self.record.reauth
+            && self
+                .record
+                .grant
+                .as_ref()
+                .is_some_and(|g| g.scopes.iter().any(|s| s == PLAN))
+    }
     pub fn run_owner(&self) -> Option<String> {
         self.record.subject.as_ref().map(|sub| {
             URL_SAFE_NO_PAD.encode(Sha256::digest(format!("{}\0{sub}", self.record.host)))

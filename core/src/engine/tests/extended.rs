@@ -3,7 +3,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAMSURBVBhXY2CgHAAAAEQAAX05j8EAAAAASUVORK5CYII=";
 
-fn picture() -> Value {
+pub(super) fn picture() -> Value {
     json!({"text":"identify the part","image":PNG,"mimeType":"image/png","detail":"high"})
 }
 
@@ -99,7 +99,7 @@ async fn reject_bad_images_before_generation_and_respect_cancellation() {
     assert!(f.sent.is_empty());
 }
 
-fn search() -> Output {
+pub(super) fn search() -> Output {
     turn(vec![
         json!({"type":"web_search_call","id":"ws_1","action":{"type":"search","sources":[{"url":"https://example.org/spec"}]},"status":"completed"}),
         json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"✅ 42","annotations":[{"type":"url_citation","url":"https://example.org/spec","start_index":2,"end_index":4}]}]}),

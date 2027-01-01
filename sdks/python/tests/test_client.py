@@ -3,6 +3,26 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentport import AgentPort, AgentPortError
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_oversized_buffer_is_rejected_before_copy_or_startup(self):
+        class NoCopy(bytearray):
+            def __bytes__(self):
+                raise AssertionError("copied oversized image")
+        import tracemalloc
+        source = NoCopy(3 * 1024 * 1024)
+        for image in (source, memoryview(source).cast('I')):
+            tracing = tracemalloc.is_tracing()
+            if not tracing:
+                tracemalloc.start()
+            try:
+                with self.assertRaisesRegex(AgentPortError, 'invalid_params'):
+                    await self.client.inspect_image(image, 'test')
+                if not tracing:
+                    self.assertLess(tracemalloc.get_traced_memory()[1], 1024 * 1024)
+            finally:
+                if not tracing:
+                    tracemalloc.stop()
+        self.assertIsNone(self.client._process)
+
     async def test_standalone_search_events_are_drained_on_success_and_failure(self):
         events = []
         self.client.on_event(lambda e: events.append(e["type"]))

@@ -140,6 +140,11 @@ def main():
         run([sys.executable, "-m", "venv", root / "python"], root, env)
         python = root / "python" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         run([python, "-m", "pip", "install", "--no-index", "--no-deps", "--disable-pip-version-check", wheel], root, env)
+        # Exercise the actual SDK encoders and real Core decoders without a
+        # model request. The signed-out profile must reject *after* validation.
+        import base64
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAMSURBVBhXY2CgHAAAAEQAAX05j8EAAAAASUVORK5CYII="
+        jpg = base64.b64encode((REPO / "core/src/engine/tests/synthetic.jpg").read_bytes()).decode()
         write(root / "python-check.py", f'''
 import asyncio
 from agentport import AgentPort, AgentPortError
@@ -154,6 +159,21 @@ async def main():
             raise AssertionError("models should require authentication")
         await client.clear()
         if {args.agent!r}:
+            import base64
+            for operation, expected in [
+                (lambda: client.inspect_image(base64.b64decode("{png}"), "test"), "reauth_required"),
+                (lambda: client.inspect_image(base64.b64decode("{jpg}"), "test"), "reauth_required"),
+                (lambda: client.inspect_image(bytes([255,216,255]), "test"), "invalid_image"),
+                (lambda: client.search_web("test"), "reauth_required"),
+                (lambda: client.create_agent_session("test"), "reauth_required"),
+            ]:
+                try:
+                    await operation()
+                except AgentPortError as error:
+                    assert error.code == expected, error.code
+                else:
+                    raise AssertionError("signed-out extension accepted")
+            assert (await client.get_session())["state"] == "signed-out"
             try:
                 await client.chat("test", model="offline", reasoning_effort="auto")
             except AgentPortError as error:
@@ -213,6 +233,17 @@ print("PASS installed Python SDK")
         write(js / "package.json", json.dumps({"private": True, "type": "module"}))
         run([npm, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", "--no-package-lock", tgz], js, env)
         node_agent = '''
+    for (const encoded of ["__PNG__", "__JPEG__"]) {
+      const image = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+      try { await client.inspectImage({image, text:"test"}); throw Error("unauthorized inspection"); }
+      catch (e) { if (!(e instanceof AgentPortError) || e.code !== "reauth_required") throw e; }
+    }
+    try { await client.inspectImage({image:new Uint8Array([255,216,255]),text:"test"}); throw Error("bad image accepted"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_image") throw e; }
+    try { await client.searchWeb("test"); throw Error("unauthorized search"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "reauth_required") throw e; }
+    try { await client.createAgentSession("test"); throw Error("unsigned session"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "reauth_required") throw e; }
     try { await client.chat("test", { model: "offline", reasoningEffort: "auto" }); throw Error("reserved effort accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "unsupported_reasoning_effort") throw e; }
     try { await client.run("test", {team: {stages: []}}); throw Error("empty team accepted"); }
@@ -240,6 +271,7 @@ print("PASS installed Python SDK")
     await client.deleteRun(rid);
     if ((await client.listRuns()).length !== 0) throw Error("agent lifecycle");
 ''' if args.agent else ''
+        node_agent = node_agent.replace("__PNG__", png).replace("__JPEG__", jpg)
         def js_check(selected_profile):
             return f'''
 import {{ AgentPort, AgentPortError }} from '@agentport/connector';
@@ -275,6 +307,16 @@ console.log('PASS installed JavaScript/TypeScript SDK');
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
 </PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.8.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
         cs_agent = '''
+    foreach (var encoded in new[] {"__PNG__", "__JPEG__"}) {
+        try { await client.InspectImageAsync(Convert.FromBase64String(encoded), "test"); throw new Exception("unauthorized inspection"); }
+        catch (AgentPortException e) when (e.Code == "reauth_required") {}
+    }
+    try { await client.InspectImageAsync(new byte[]{255,216,255}, "test"); throw new Exception("bad image accepted"); }
+    catch (AgentPortException e) when (e.Code == "invalid_image") {}
+    try { await client.SearchWebAsync("test"); throw new Exception("unauthorized search"); }
+    catch (AgentPortException e) when (e.Code == "reauth_required") {}
+    try { await client.CreateAgentSessionAsync("test"); throw new Exception("unsigned session"); }
+    catch (AgentPortException e) when (e.Code == "reauth_required") {}
     try { await client.ChatAsync("test", model: "offline", reasoningEffort: "auto"); throw new Exception("reserved effort accepted"); }
     catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
     try { await client.RunAsync("test", team: new AgentTeam(Array.Empty<TeamAgent[]>())); throw new Exception("empty team accepted"); }
@@ -301,6 +343,7 @@ console.log('PASS installed JavaScript/TypeScript SDK');
     await client.DeleteRunAsync(rid);
     if ((await client.ListRunsAsync())?.AsArray().Count != 0) throw new Exception("agent lifecycle");
 ''' if args.agent else ''
+        cs_agent = cs_agent.replace("__PNG__", png).replace("__JPEG__", jpg)
         write(cs / "Program.cs", f'''
 using AgentPort;
 await using var client = new AgentPortClient("SDK installed verification", {json.dumps(profile())});

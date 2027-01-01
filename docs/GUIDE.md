@@ -2,6 +2,10 @@
 
 [Overview](../README.md) · [FAQ](FAQ.md) · [Host checklist](INTEGRATION.md) · [Security](../SECURITY.md)
 
+## Test the development APIs
+
+Use a [local build](LOCAL-BUILD.md) in a separate environment. Check the [feature flags](CAPABILITIES.md), then pick [one-shot inspection](VISION.md), [isolated research](WEB-SEARCH.md) or an [agent conversation](AGENT-SESSIONS.md). The published 0.8.1 packages lack these optional methods. After installing the development wheel, run `python -m agentport doctor` for a signed-out check. It uses a fresh profile and does not infer account eligibility.
+
 ## Install the SDK
 
 **New here?** Follow the [quickstart](QUICKSTART.md) or one [complete language example](../examples/first-chat.md). For an existing app, install the SDK in that app as described below. Ask your coding assistant to integrate it there and follow the [host checklist](INTEGRATION.md).
