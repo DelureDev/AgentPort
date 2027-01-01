@@ -150,7 +150,7 @@ class AgentPort:
             result = await future
             if stream:
                 queue.put_nowait(None)
-                await stream
+                await asyncio.shield(stream)
             return result
         except asyncio.CancelledError:
             state['cancelled'] = True
@@ -160,18 +160,16 @@ class AgentPort:
                 pass
             raise
         finally:
+            if self._closed: state['cancelled'] = True
             try:
                 if stream and not stream.done() and not state['cancelled']:
                     queue.put_nowait(None)
-                    await stream
+                    await asyncio.shield(stream)
                 if event_stream:
                     self._event_queues.pop(request_id, None)
                     event_queue.put_nowait(None)
-                    if state['cancelled']:
-                        event_stream.cancel()
-                        await asyncio.gather(event_stream, return_exceptions=True)
-                    else:
-                        await event_stream
+                    if not state['cancelled']:
+                        await asyncio.shield(event_stream)
             except asyncio.CancelledError:
                 state['cancelled'] = True
                 try: await self._send({'jsonrpc':'2.0','method':'cancel','params':{'id':request_id}})
@@ -195,7 +193,10 @@ class AgentPort:
     def _spawn(self, coroutine):
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        def completed(done):
+            self._tasks.discard(done)
+            if not done.cancelled(): done.exception()
+        task.add_done_callback(completed)
         return task
 
     async def _read(self):
@@ -252,7 +253,7 @@ class AgentPort:
         while True:
             event = await queue.get()
             if event is None: return
-            if state['cancelled']: continue
+            if state['cancelled'] or self._closed: continue
             try:
                 if inspect.iscoroutinefunction(handler): await handler(event)
                 else:
@@ -478,6 +479,8 @@ class AgentPort:
             await asyncio.gather(reader, return_exceptions=True)
         tasks = list(self._tasks - {asyncio.current_task()})
         for task in tasks: task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # User callbacks may suppress cancellation indefinitely. They remain
+        # tracked/observed until they finish, but closing never joins their work.
+        await asyncio.sleep(0)
     async def __aenter__(self): return self
     async def __aexit__(self, *args): await self.close()
