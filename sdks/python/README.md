@@ -284,3 +284,11 @@ print(citation_links(research))
 ```
 
 Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.
+
+### Offline installation diagnostics
+
+Run `agentport doctor` after installing the wheel, or `python -m agentport doctor`. Both print one JSON report and exit with 0 for successful startup/Protocol 1 negotiation and a signed-out check, or 1 for failure (130 on interruption). Startup is bounded to ten seconds.
+
+Doctor uses a fresh, unique synthetic profile. It never signs in, opens a browser, reads your selected profile, lists models, configures tools or makes model requests. Output includes SDK/Core versions, Python/platform/architecture and a fixed set of capability booleans. It excludes paths, account details, profile IDs and raw Core output/errors. Capability availability describes the installed Core, not model/account access or a successful live test. Missing optional capabilities do not fail diagnostics.
+
+After shutdown, cleanup removes only the synthetic profile's empty lock file/directory. Links, junctions and unexpected data are retained and reported with `profileCleanup`; no account/profile data is deleted. This check does not exercise OS credential storage, sign-in or live model availability.

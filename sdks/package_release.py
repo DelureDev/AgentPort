@@ -176,9 +176,10 @@ def verify_rid(output, rid, notices, cores=None):
         require({p for p in nuget.namelist() if p.startswith("runtimes/")} == {native}, "Unexpected NuGet runtimes")
         info = f"agentport-{VER}.dist-info"
         binary = f"agentport/bin/{name}"
-        expected_wheel = {"agentport/__init__.py", binary, *[f"{info}/{p}" for p in [
+        expected_wheel = {"agentport/__init__.py", "agentport/__main__.py", "agentport/_doctor.py", f"{info}/entry_points.txt", binary, *[f"{info}/{p}" for p in [
             "METADATA", "WHEEL", "RECORD", "licenses/LICENSE", f"licenses/{NOTICES}"]]}
         require(sorted(whl.namelist()) == sorted(expected_wheel), "Unexpected wheel entries")
+        require(whl.read(info + "/entry_points.txt") == b"[console_scripts]\nagentport = agentport._doctor:main\n", "Incorrect doctor entry point")
         require(whl.read(info + "/licenses/" + NOTICES) == notices, "Incorrect wheel notices")
         require(whl.read(info + "/licenses/LICENSE") == npm_file("LICENSE"), "Incorrect wheel license")
         require(f"Version: {VER}\n".encode() in whl.read(info + "/METADATA"), "Incorrect wheel version")

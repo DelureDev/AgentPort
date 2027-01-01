@@ -30,6 +30,7 @@ class AgentPort:
         self._closed = False
         self._reasoning_effort_supported = False
         self._capabilities = {}
+        self._core_version = None
         self._on_text = None
         self._on_event = None
         self._event_queues = {}
@@ -63,6 +64,7 @@ class AgentPort:
                     self._process = await asyncio.create_subprocess_exec(*self._command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=_LIMIT + 1)
                     self._reader = asyncio.create_task(self._read())
                     result = await self._request('initialize', {'protocol': 1, 'agentEvents': True, 'appName': self._app_name, 'profile': self._profile}, start=False)
+                    self._core_version = result.get('version')
                     self._capabilities = result.get('capabilities', {})
                     self._reasoning_effort_supported = result.get('capabilities', {}).get('reasoningEffort') is True
                     if result.get('protocol') != 1:
