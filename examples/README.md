@@ -232,3 +232,5 @@ only the local source. Expected output for every consumer includes
 
 See the [MCP guide](https://github.com/DelureDev/AgentPort/blob/main/docs/MCP.md)
 for configuration, permission and lifecycle details.
+
+[Vision, hosted search and persistent sessions: offline-first Python, JavaScript and C# examples](agent-sessions/README.md).
