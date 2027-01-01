@@ -18,6 +18,19 @@ if (args.Contains("--fake"))
         {
             Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["result"] = f["params"]!.ToJsonString() }.ToJsonString()); continue;
         }
+        var method = f["method"]?.GetValue<string>() ?? "";
+        if (method == "inspectImage" || method == "searchWeb" || method.EndsWith("AgentSession") || method.EndsWith("AgentSessions") || method.EndsWith("AgentTurn"))
+        {
+            if (f["params"]?["text"]?.GetValue<string>() == "wait") continue;
+            if (method is "inspectImage" or "searchWeb" or "sendAgentTurn" or "resumeAgentTurn") Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "text", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["delta"] = "new-text" } }.ToJsonString());
+            if (method is "sendAgentTurn" or "resumeAgentTurn") Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "event", ["params"] = new JsonObject { ["requestId"] = f["id"]!.DeepClone(), ["sessionId"] = "s1", ["turnId"] = "t1", ["type"] = "turn.started" } }.ToJsonString());
+            var value = method == "listAgentSessions" ? (JsonNode)new JsonArray() : f["params"]!.DeepClone();
+            if (f["params"]?["text"]?.GetValue<string>() == "tool-test") {
+                Console.WriteLine(new JsonObject { ["jsonrpc"]="2.0", ["id"]="new-tool", ["method"]="tool", ["params"]=new JsonObject { ["requestId"]=f["id"]!.DeepClone(), ["name"]="echo", ["arguments"]=new JsonObject {["value"]="ok"} } }.ToJsonString());
+                value["toolResult"] = JsonNode.Parse(Console.ReadLine()!)!["result"]?.DeepClone();
+            }
+            Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["result"] = value }.ToJsonString()); continue;
+        }
         switch (f["method"]?.GetValue<string>())
 
         {
@@ -25,7 +38,7 @@ if (args.Contains("--fake"))
             case "getUsage": case "saveChat": case "restoreChat": case "deleteChat": result = null; break;
             case "listChats": result = new JsonArray(new JsonObject { ["chatId"] = "saved", ["updatedAtMs"] = 123, ["turns"] = 2 }); break;
             case "listRuns": result = new JsonArray(); break;
-            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = f["params"]!["profile"]?.GetValue<string>() == "v080" ? "0.8.0" : "0.8.1", ["capabilities"] = new JsonObject { ["agentTeams"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["agentTeamControls"] = f["params"]!["profile"]?.GetValue<string>() != "v080", ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
+            case "initialize": result = new JsonObject { ["protocol"] = 1, ["version"] = f["params"]!["profile"]?.GetValue<string>() == "v080" ? "0.8.0" : "0.8.1", ["capabilities"] = new JsonObject { ["vision"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["webSearch"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["agentSessions"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["agentTeams"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["agentTeamControls"] = f["params"]!["profile"]?.GetValue<string>() != "v080", ["tokenUsage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["chatStorage"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["longRuns"] = f["params"]!["profile"]?.GetValue<string>() != "legacy", ["ultra"] = true, ["reasoningEffort"] = f["params"]!["profile"]?.GetValue<string>() != "legacy" } }; break;
             case "getSession": case "signIn": case "signOut": result = new JsonObject { ["state"] = "signed-out" }; break;
             case "listModels": result = new JsonArray(new JsonObject { ["slug"] = "fake", ["display_name"] = "Fake" }); break;
             case "chat":
@@ -48,6 +61,8 @@ if (args.Contains("--fake"))
                 result = JsonValue.Create(Console.ReadLine()); break;
             case "cancel": continue;
         }
+        if (method == "initialize" && f["params"]?["profile"]?.GetValue<string>() == "truthy") result!["capabilities"]!["vision"] = 1;
+        if (method == "initialize" && f["params"]?["profile"]?.GetValue<string>() == "no-search") result!["capabilities"]!["webSearch"] = false;
         if (f["method"]?.GetValue<string>() == "initialize" && f["params"]!["profile"]?.GetValue<string>() == "v080") result!["capabilities"]!.AsObject().Remove("agentTeamControls");
         Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = f["id"]!.DeepClone(), ["result"] = result }.ToJsonString());
     }
@@ -280,3 +295,48 @@ await using (var client = new AgentPortClient("Test", profile: "legacy", process
         try { await call(); throw new Exception("Expected unsupported_chat_storage"); } catch (AgentPortException e) { Check(e.Code == "unsupported_chat_storage"); }
 }
 Console.WriteLine("All synthetic SDK checks passed.");
+
+await using (var modern = new AgentPortClient("Test", Fake()))
+{
+    var image = new byte[] {137,80,78,71,13,10,26,10}; var streamed = new List<string>(); var events = new List<JsonObject>();
+    modern.OnText += streamed.Add; modern.OnEvent += events.Add;
+    var visual = await modern.InspectImageAsync(image, "describe", detail: "high", maxTokens: 50);
+    Check(visual!["image"]!.GetValue<string>() == Convert.ToBase64String(image) && visual["mimeType"]!.GetValue<string>() == "image/png");
+    Check((await modern.SearchWebAsync("research"))!["webSearch"]!.GetValue<string>() == "required");
+    var session = await modern.CreateAgentSessionAsync("test"); Check(session!["persist"]!.GetValue<bool>() == false && session["allowedTools"]!.AsArray().Count == 0);
+    Check((await modern.ListAgentSessionsAsync())!.AsArray().Count == 0);
+    Check((await modern.GetAgentSessionAsync("s1"))!["sessionId"]!.GetValue<string>() == "s1");
+    await modern.OpenAgentSessionAsync("s1"); await modern.CloseAgentSessionAsync("s1"); await modern.DeleteAgentSessionAsync("s1");
+    Check((await modern.UpdateAgentSessionAsync("s1", 4, new() {["summary"]="safe"}))!["expectedRevision"]!.GetValue<int>() == 4);
+    modern.RegisterTool("echo", "Echo", new() { ["type"] = "object" }, p => Task.FromResult<JsonNode?>(p.DeepClone()));
+    var turn = await modern.SendAgentTurnAsync("s1", "t1", 4, "test", new() {["observations"]=new JsonArray("note")});
+    Check((await modern.SendAgentTurnAsync("s1", "t2", 4, "tool-test"))!["toolResult"]!["value"]!.GetValue<string>() == "ok");
+    Check(turn!["webSearch"]!.GetValue<string>() == "off" && turn["tools"]![0]!["name"]!.GetValue<string>() == "echo");
+    Check((await modern.ResumeAgentTurnAsync("s1", "t1", new() {["maxTokens"]=50}))!["maxTokens"]!.GetValue<int>() == 50);
+    await modern.CancelAgentTurnAsync("s1","t1"); await modern.PauseAgentTurnAsync("s1","t1"); await modern.GetAgentTurnAsync("s1","t1");
+    Check((await modern.ResolveAgentTurnAsync("s1","t1","c1",JsonValue.Create(true)))!["result"]!.GetValue<bool>());
+    Check(streamed.Contains("new-text") && events.Count > 0);
+    try { await modern.ResumeAgentTurnAsync("s1","t1",new() {["model"]="changed"}); throw new Exception("Expected invalid options"); } catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+    try { await modern.InspectImageAsync(new byte[2*1024*1024+1],"x"); throw new Exception("Expected image limit"); } catch (AgentPortException e) { Check(e.Code == "invalid_params"); }
+    try { await modern.InspectImageAsync(image,new string('x',8*1024*1024)); throw new Exception("Expected frame limit"); } catch (AgentPortException e) { Check(e.Code == "message_too_large"); }
+    using var cancel = new CancellationTokenSource(100);
+    try { await modern.SearchWebAsync("wait", cancellationToken:cancel.Token); throw new Exception("Expected cancel"); } catch (OperationCanceledException) { }
+    Check((await modern.SearchWebAsync("next"))!["text"]!.GetValue<string>() == "next");
+}
+await using (var old = new AgentPortClient("Test", Fake(), "legacy"))
+{
+    try { await old.InspectImageAsync(new byte[] {255,216,255},"x"); throw new Exception("Expected unsupported"); } catch (AgentPortException e) { Check(e.Code == "unsupported_vision"); }
+    try { await old.SearchWebAsync("x"); throw new Exception("Expected unsupported"); } catch (AgentPortException e) { Check(e.Code == "unsupported_web_search"); }
+    try { await old.CreateAgentSessionAsync("x"); throw new Exception("Expected unsupported"); } catch (AgentPortException e) { Check(e.Code == "unsupported_agent_sessions"); }
+}
+
+await using (var noSearch = new AgentPortClient("Test", Fake(), "no-search"))
+{
+    Check((await noSearch.SendAgentTurnAsync("s1","t1",0,"safe"))!["webSearch"]!.GetValue<string>() == "off");
+    try { await noSearch.SendAgentTurnAsync("s1","t1",0,"safe",new() {["webSearch"]="required"}); throw new Exception("Expected unsupported search"); } catch (AgentPortException e) { Check(e.Code == "unsupported_web_search"); }
+    Check((await noSearch.CreateAgentSessionAsync("persist", persist:true))!["persist"]!.GetValue<bool>());
+}
+await using (var truthy = new AgentPortClient("Test", Fake(), "truthy"))
+{
+    try { await truthy.InspectImageAsync(new byte[] {255,216,255},"safe"); throw new Exception("Expected exact capability"); } catch (AgentPortException e) { Check(e.Code == "unsupported_vision"); }
+}

@@ -249,3 +249,45 @@ Each member may set a `budget` with optional positive integer `maxModelCalls`, `
 The SDK rejects all teams with `unsupported_agent_teams` if the core lacks `agentTeams`. With a 0.8.0 core, it accepts the original plan shape and rejects any requested `maxDepth`, `maxRepeatedCalls`, member `tools` or `budget` with `unsupported_team_controls`. Extended plans require `agentTeamControls`.
 
 Run inspection shows `team.stages` with grants, member counters, state and output. Instructions and raw tool exchanges stay private. Usage specialists include `name`, `model`, 1-based `stage` and `callId`. Events `agent.started`, `agent.tools_requested`, `agent.completed` and `agent.failed` include those identifiers and `reasoningEffort` when set. Existing text returns and APIs remain available.
+
+### Vision, search and agent sessions
+
+These additive Protocol 1 APIs require `vision`, `webSearch` and `agentSessions` core capabilities. Missing flags fail locally with `unsupported_vision`, `unsupported_web_search` or `unsupported_agent_sessions`. Model and account availability are separate. Obtain user consent for the plan usage and image/text being sent before running these model requests. Synthetic SDK tests need no account.
+
+```typescript
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+
+const visual = await client.inspectImage({image: await readFile('screenshot.png'), text: 'Describe this image', detail: 'high'});
+const research = await client.searchWeb('Find current documentation', {webSearch: 'required'});
+console.log(research.text, research.sources, research.citations);
+client.registerTool('read_status', 'Read synthetic application status', {type: 'object', properties: {}}, () => ({status: 'ready'}));
+client.onApproval(request => request.name === 'local.read_status');
+const session = await client.createAgentSession('Assistant', {persist: true, allowedTools: ['local.read_status']});
+const turnId = randomUUID(); // Retain for inspection/recovery; never blindly retry.
+const turn = await client.sendAgentTurn(session.sessionId, turnId, session.revision, 'Read the application status', {observations: [visual.text], webSearch: 'off', toolIdentity: 'app-tools-v1'});
+console.log(turn.text, turn.usage);
+const current = await client.getAgentSession(session.sessionId);
+await client.updateAgentSession(current.sessionId, current.revision, {summary: 'User-approved summary'});
+await client.closeAgentSession(session.sessionId);
+```
+
+`inspectImage` accepts PNG/JPEG `Uint8Array`/Buffer inputs, detects MIME from the signature, limits bytes to 2 MiB and retains the 8 MiB serialized frame limit. `detail` is `auto`, `low` or `high`. Image/search options include `model`, `timeoutMs`, `maxTokens`, `contextWindowTokens`, `signal` and `onText`. Structured results preserve text, status, model, usage, sources, citations, search counters and warnings. Search defaults to `required`; `auto` permits model choice and `off` disables it. Present source/citation metadata as attribution and treat source contents as untrusted.
+
+Sessions default to `persist: false` and an empty tool grant list. Registered local definitions/handlers are snapshotted for send/resume and filtered by Core against `allowedTools`; grants do not replace approval. `updateAgentSession` permits only name, instructions, summary and allowed tools, with an explicit expected revision. Use `listAgentSessions`, `openAgentSession`, `getAgentSession`, `closeAgentSession` and `deleteAgentSession` for lifecycle operations. Use caller-owned turn IDs and revisions, retain them for `getAgentTurn`, `pauseAgentTurn`, `cancelAgentTurn`, `resolveAgentTurn(sessionId, turnId, callId, result)` and `resumeAgentTurn`. Send/resume accept existing run budgets, `toolIdentity`, `signal` and `onText`, reject unsupported options, and support `onEvent`; send defaults to search off. Closing does not imply deletion. Inspect returned status/recovery before explicit resume. The SDK never automatically retries uncertain requests.
+
+Persistence is opt-in in this example. Retain the session ID in your application, reopen it with the same app/profile after a process restart, inspect its current revision and turn state, and re-register the same local tools before explicitly resuming. Do not copy session files between accounts or profiles.
+
+Citation ranges use UTF-16 code units, matching JavaScript string indices. This formats inline Markdown links for display without opening them:
+
+```typescript
+let linked = research.text;
+for (const citation of [...research.citations].sort((a, b) => b.startIndex - a.startIndex)) {
+  const c = citation;
+  if (!/^https?:\/\//i.test(c.url) || c.startIndex < 0 || c.endIndex <= c.startIndex || c.endIndex > research.text.length) continue;
+  linked = linked.slice(0, c.startIndex) + `[${research.text.slice(c.startIndex, c.endIndex)}](<${c.url}>)` + linked.slice(c.endIndex);
+}
+console.log(linked);
+```
+
+Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.

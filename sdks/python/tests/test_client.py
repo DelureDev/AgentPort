@@ -3,6 +3,69 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentport import AgentPort, AgentPortError
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_new_capabilities_and_structured_requests(self):
+        import base64
+        image = b'\x89PNG\r\n\x1a\nsynthetic'
+        seen, events = [], []
+        self.client.on_text(seen.append).on_event(events.append)
+        result = await self.client.inspect_image(image, 'describe', detail='high', max_tokens=50)
+        self.assertEqual(base64.b64decode(result['image']), image)
+        self.assertEqual(result['mimeType'], 'image/png')
+        self.assertEqual(result['detail'], 'high')
+        self.assertTrue((await self.client.search_web('research'))['searchPerformed'])
+        self.assertEqual((await self.client.search_web('research'))['webSearch'], 'required')
+        session = await self.client.create_agent_session('test')
+        self.assertEqual(session['allowedTools'], [])
+        self.assertFalse(session['persist'])
+        self.assertEqual(await self.client.list_agent_sessions(), [])
+        for method in (self.client.get_agent_session, self.client.open_agent_session, self.client.close_agent_session, self.client.delete_agent_session):
+            self.assertEqual((await method('s1'))['sessionId'], 's1')
+        self.assertEqual((await self.client.update_agent_session('s1', 4, summary='safe'))['expectedRevision'], 4)
+        self.client.register_tool('echo', 'Echo', {'type':'object'}, lambda args: args['value'])
+        turn = await self.client.send_agent_turn('s1', 't1', 4, 'tool-test', observations=['note'])
+        self.assertEqual(turn['toolResult'], 'ok')
+        self.assertEqual(turn['webSearch'], 'off')
+        self.assertEqual(turn['tools'][0]['name'], 'echo')
+        self.assertEqual((await self.client.resume_agent_turn('s1', 't1', max_tokens=50))['maxTokens'], 50)
+        for method in (self.client.cancel_agent_turn, self.client.pause_agent_turn, self.client.get_agent_turn):
+            self.assertEqual((await method('s1', 't1'))['turnId'], 't1')
+        self.assertEqual((await self.client.resolve_agent_turn('s1', 't1', 'c1', {'ok':True}))['result'], {'ok':True})
+        self.assertIn('new-text', seen)
+        self.assertTrue(events)
+        with self.assertRaisesRegex(AgentPortError, 'invalid_params'): await self.client.resume_agent_turn('s1', 't1', model='changed')
+        with self.assertRaisesRegex(AgentPortError, 'invalid_params'): await self.client.inspect_image(b'GIF89a', 'describe')
+        with self.assertRaisesRegex(AgentPortError, 'invalid_params'): await self.client.inspect_image(b'x' * (2 * 1024 * 1024 + 1), 'describe')
+        with self.assertRaisesRegex(AgentPortError, 'message_too_large'): await self.client.inspect_image(image, 'x' * (8 * 1024 * 1024))
+        with self.assertRaisesRegex(AgentPortError, 'invalid_params'): await self.client.search_web('x', web_search='yes')
+        legacy = AgentPort('Test', profile='legacy', _command=self.client._command)
+        try:
+            for call, code in [(legacy.inspect_image(image, 'x'), 'unsupported_vision'), (legacy.search_web('x'), 'unsupported_web_search'), (legacy.create_agent_session('x'), 'unsupported_agent_sessions')]:
+                with self.assertRaisesRegex(AgentPortError, code): await call
+        finally: await legacy.close()
+
+    async def test_session_search_and_strict_capability_guards(self):
+        no_search = AgentPort('Test', profile='no-search', _command=self.client._command)
+        truthy = AgentPort('Test', profile='truthy', _command=self.client._command)
+        try:
+            self.assertEqual((await no_search.send_agent_turn('s1', 't1', 0, 'safe'))['webSearch'], 'off')
+            with self.assertRaisesRegex(AgentPortError, 'unsupported_web_search'):
+                await no_search.send_agent_turn('s1', 't1', 0, 'safe', web_search='auto')
+            with self.assertRaisesRegex(AgentPortError, 'unsupported_vision'):
+                await truthy.inspect_image(b'\xff\xd8\xff', 'safe')
+            created = await self.client.create_agent_session('persist', persist=True, allowed_tools=['local.read_status'])
+            self.assertTrue(created['persist'])
+            self.assertEqual(created['allowedTools'], ['local.read_status'])
+        finally:
+            await no_search.close()
+            await truthy.close()
+
+    async def test_new_request_cancellation(self):
+        task = asyncio.create_task(self.client.search_web('wait'))
+        await asyncio.sleep(.1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError): await task
+        self.assertEqual((await self.client.search_web('next'))['text'], 'next')
+
     async def test_team_controls_and_080_guard(self):
         import json
         basic = {'stages': [[{'name': 'analyst', 'instructions': 'Analyze'}]]}

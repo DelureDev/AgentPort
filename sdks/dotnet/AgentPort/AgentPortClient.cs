@@ -139,12 +139,16 @@ public sealed class AgentPortClient : IAsyncDisposable
     }
     async Task<JsonNode?> RequestAsync(string method, JsonObject? parameters = null, CancellationToken cancellationToken = default, bool start = true)
     {
-        var approvalSnapshot = method is "run" or "resumeRun" or "callTool" ? approval : null;
-        var snapshot = method is "run" or "resumeRun" ? tools.ToDictionary(t => t.Key, t => t.Value) : null;
+        var approvalSnapshot = method is "run" or "resumeRun" or "sendAgentTurn" or "resumeAgentTurn" or "callTool" ? approval : null;
+        var snapshot = method is "run" or "resumeRun" or "sendAgentTurn" or "resumeAgentTurn" ? tools.ToDictionary(t => t.Key, t => t.Value) : null;
         if (snapshot != null)
             parameters!["tools"] = new JsonArray(snapshot.Values.Select(t => (JsonNode)t.Schema.DeepClone()).ToArray());
         if (start) await StartAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        var feature = method == "inspectImage" ? "vision" : method == "searchWeb" ? "webSearch" : method.EndsWith("AgentSession", StringComparison.Ordinal) || method.EndsWith("AgentSessions", StringComparison.Ordinal) || method.EndsWith("AgentTurn", StringComparison.Ordinal) ? "agentSessions" : null;
+        if (feature != null && capabilities[feature]?.ToJsonString() != "true") throw new AgentPortException(feature == "vision" ? "unsupported_vision" : feature == "webSearch" ? "unsupported_web_search" : "unsupported_agent_sessions");
+        if (method == "createAgentSession" && parameters?["reasoningEffort"] is JsonNode effort && (!reasoningEffortSupported || effort.GetValue<string>() == "persistent" || effort.GetValue<string>() == "ultra" && capabilities["ultra"]?.ToJsonString() != "true")) throw new AgentPortException("unsupported_reasoning_effort");
+        if (parameters?["webSearch"] is JsonNode search && search.GetValue<string>() != "off" && capabilities["webSearch"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_web_search");
         if (method == "run" && parameters?.ContainsKey("team") == true && capabilities["agentTeams"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_agent_teams");
         if (method == "run" && parameters?["team"] is JsonObject team && capabilities["agentTeamControls"]?.ToJsonString() != "true" &&
             (team.ContainsKey("maxDepth") || team.ContainsKey("maxRepeatedCalls") || team["stages"] is JsonArray stages && stages.OfType<JsonArray>().SelectMany(stage => stage).OfType<JsonObject>().Any(member => member.ContainsKey("tools") || member.ContainsKey("budget")))) throw new AgentPortException("unsupported_team_controls");
@@ -153,13 +157,13 @@ public sealed class AgentPortClient : IAsyncDisposable
             if (parameters["model"] is not JsonValue modelValue || !modelValue.TryGetValue<string>(out _)) throw new AgentPortException("invalid_params");
             if (!reasoningEffortSupported || parameters["reasoningEffort"]?.GetValue<string>() == "persistent" || parameters["reasoningEffort"]?.GetValue<string>() == "ultra" && capabilities["ultra"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_reasoning_effort");
         }
-        if (method is "chat" or "run" or "resumeRun")
+        if (method is "chat" or "run" or "resumeRun" or "inspectImage" or "searchWeb" or "sendAgentTurn" or "resumeAgentTurn")
         {
             foreach (var (key, low, high) in new[] { ("maxTokens", 1, 1000000000), ("contextWindowTokens", 256, 100000000), ("timeoutMs", 1, 86400000), ("modelTimeoutMs", 1, 86400000), ("maxToolRounds", 1, 512), ("maxToolCalls", 1, 512), ("maxStagnantRounds", 0, 512) })
                 if (parameters?[key] is JsonNode value && (value.GetValue<int>() < low || value.GetValue<int>() > high)) throw new AgentPortException("invalid_params");
             if (capabilities["longRuns"]?.ToJsonString() != "true" && (parameters!.ContainsKey("modelTimeoutMs") || parameters.ContainsKey("maxStagnantRounds") || parameters["timeoutMs"]?.GetValue<int>() > 600000 || parameters["maxToolRounds"]?.GetValue<int>() > 20 || parameters["maxToolCalls"]?.GetValue<int>() > 64)) throw new AgentPortException("unsupported");
         }
-        if ((method is "chat" or "run" or "resumeRun") && new[] { "maxTokens", "contextWindowTokens", "autoCompact" }.Any(k => parameters?.ContainsKey(k) == true) || method == "getUsage")
+        if ((method is "chat" or "run" or "resumeRun" or "inspectImage" or "searchWeb" or "sendAgentTurn" or "resumeAgentTurn") && new[] { "maxTokens", "contextWindowTokens", "autoCompact" }.Any(k => parameters?.ContainsKey(k) == true) || method == "getUsage")
             if (capabilities["tokenUsage"]?.ToJsonString() != "true") throw new AgentPortException("unsupported_token_usage");
         if (method is "saveChat" or "restoreChat" or "deleteChat" or "listChats")
         {
@@ -352,6 +356,65 @@ public sealed class AgentPortClient : IAsyncDisposable
         if (autoCompact != null) p["autoCompact"] = autoCompact;
         return p;
     }
+    static JsonObject NewOptions(JsonObject? options, params string[] allowed)
+    {
+        if (options != null && options.Any(pair => !allowed.Contains(pair.Key))) throw new AgentPortException("invalid_params");
+        return options == null ? new() : (JsonObject)options.DeepClone();
+    }
+    public Task<JsonNode?> InspectImageAsync(byte[] image, string text, string? detail = null, string? model = null, int? timeoutMs = null, int? maxTokens = null, int? contextWindowTokens = null, CancellationToken cancellationToken = default)
+    {
+        if (image == null || image.Length == 0 || image.Length > 2 * 1024 * 1024) throw new AgentPortException("invalid_params");
+        var mime = image.AsSpan().StartsWith(new byte[] {137,80,78,71,13,10,26,10}) ? "image/png" : image.AsSpan().StartsWith(new byte[] {255,216,255}) ? "image/jpeg" : null;
+        if (mime == null || detail is not (null or "auto" or "low" or "high")) throw new AgentPortException("invalid_params");
+        var p = TokenOptions(new() { ["text"] = text, ["image"] = Convert.ToBase64String(image), ["mimeType"] = mime }, maxTokens, contextWindowTokens, null);
+        if (detail != null) p["detail"] = detail; if (model != null) p["model"] = model; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
+        return RequestAsync("inspectImage", p, cancellationToken);
+    }
+    public Task<JsonNode?> SearchWebAsync(string text, string webSearch = "required", string? model = null, int? timeoutMs = null, int? maxTokens = null, int? contextWindowTokens = null, CancellationToken cancellationToken = default)
+    {
+        if (webSearch is not ("off" or "auto" or "required")) throw new AgentPortException("invalid_params");
+        var p = TokenOptions(new() { ["text"] = text, ["webSearch"] = webSearch }, maxTokens, contextWindowTokens, null);
+        if (model != null) p["model"] = model; if (timeoutMs != null) p["timeoutMs"] = timeoutMs;
+        return RequestAsync("searchWeb", p, cancellationToken);
+    }
+    public Task<JsonNode?> CreateAgentSessionAsync(string name, string? model = null, string? instructions = null, string? reasoningEffort = null, bool persist = false, IReadOnlyList<string>? allowedTools = null, string? summary = null, CancellationToken cancellationToken = default)
+    {
+        var p = new JsonObject { ["name"] = name, ["persist"] = persist, ["allowedTools"] = new JsonArray((allowedTools ?? Array.Empty<string>()).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()) };
+        if (model != null) p["model"] = model; if (instructions != null) p["instructions"] = instructions; if (reasoningEffort != null) p["reasoningEffort"] = reasoningEffort; if (summary != null) p["summary"] = summary;
+        return RequestAsync("createAgentSession", p, cancellationToken);
+    }
+    public Task<JsonNode?> ListAgentSessionsAsync(CancellationToken cancellationToken = default) => RequestAsync("listAgentSessions", cancellationToken: cancellationToken);
+    public Task<JsonNode?> GetAgentSessionAsync(string sessionId, CancellationToken cancellationToken = default) => RequestAsync("getAgentSession", new() { ["sessionId"] = sessionId }, cancellationToken);
+    public Task<JsonNode?> OpenAgentSessionAsync(string sessionId, CancellationToken cancellationToken = default) => RequestAsync("openAgentSession", new() { ["sessionId"] = sessionId }, cancellationToken);
+    public Task<JsonNode?> CloseAgentSessionAsync(string sessionId, CancellationToken cancellationToken = default) => RequestAsync("closeAgentSession", new() { ["sessionId"] = sessionId }, cancellationToken);
+    public Task<JsonNode?> DeleteAgentSessionAsync(string sessionId, CancellationToken cancellationToken = default) => RequestAsync("deleteAgentSession", new() { ["sessionId"] = sessionId }, cancellationToken);
+    public Task<JsonNode?> UpdateAgentSessionAsync(string sessionId, int expectedRevision, JsonObject changes, CancellationToken cancellationToken = default)
+    {
+        var p = NewOptions(changes, "instructions", "summary", "allowedTools", "name"); p["sessionId"] = sessionId; p["expectedRevision"] = expectedRevision;
+        return RequestAsync("updateAgentSession", p, cancellationToken);
+    }
+    static JsonObject TurnOptions(JsonObject? options, bool send)
+    {
+        var allowed = new[] {"timeoutMs", "modelTimeoutMs", "maxTokens", "contextWindowTokens", "autoCompact", "maxToolRounds", "maxToolCalls", "maxContextBytes", "maxToolResultBytes", "maxStagnantRounds", "compact", "toolIdentity"};
+        var p = NewOptions(options, send ? allowed.Concat(new[] {"observations", "webSearch"}).ToArray() : allowed);
+        if (p["webSearch"] is JsonNode search && search.GetValue<string>() is not ("off" or "auto" or "required")) throw new AgentPortException("invalid_params");
+        return p;
+    }
+    public Task<JsonNode?> SendAgentTurnAsync(string sessionId, string turnId, int expectedRevision, string text, JsonObject? options = null, CancellationToken cancellationToken = default)
+    {
+        var p = TurnOptions(options, true); p["sessionId"] = sessionId; p["turnId"] = turnId; p["expectedRevision"] = expectedRevision; p["text"] = text;
+        if (!p.ContainsKey("webSearch")) p["webSearch"] = "off";
+        return RequestAsync("sendAgentTurn", p, cancellationToken);
+    }
+    public Task<JsonNode?> ResumeAgentTurnAsync(string sessionId, string turnId, JsonObject? options = null, CancellationToken cancellationToken = default)
+    {
+        var p = TurnOptions(options, false); p["sessionId"] = sessionId; p["turnId"] = turnId;
+        return RequestAsync("resumeAgentTurn", p, cancellationToken);
+    }
+    public Task<JsonNode?> CancelAgentTurnAsync(string sessionId, string turnId, CancellationToken cancellationToken = default) => RequestAsync("cancelAgentTurn", new() { ["sessionId"] = sessionId, ["turnId"] = turnId }, cancellationToken);
+    public Task<JsonNode?> PauseAgentTurnAsync(string sessionId, string turnId, CancellationToken cancellationToken = default) => RequestAsync("pauseAgentTurn", new() { ["sessionId"] = sessionId, ["turnId"] = turnId }, cancellationToken);
+    public Task<JsonNode?> GetAgentTurnAsync(string sessionId, string turnId, CancellationToken cancellationToken = default) => RequestAsync("getAgentTurn", new() { ["sessionId"] = sessionId, ["turnId"] = turnId }, cancellationToken);
+    public Task<JsonNode?> ResolveAgentTurnAsync(string sessionId, string turnId, string callId, JsonNode? result, CancellationToken cancellationToken = default) => RequestAsync("resolveAgentTurn", new() { ["sessionId"] = sessionId, ["turnId"] = turnId, ["callId"] = callId, ["result"] = result?.DeepClone() }, cancellationToken);
     public Task<JsonNode?> GetUsageAsync(CancellationToken cancellationToken = default) => RequestAsync("getUsage", cancellationToken: cancellationToken);
     public Task<JsonNode?> SaveChatAsync(string chatId, CancellationToken cancellationToken = default) => RequestAsync("saveChat", new() { ["chatId"] = chatId }, cancellationToken);
     public Task<JsonNode?> RestoreChatAsync(string chatId, CancellationToken cancellationToken = default) => RequestAsync("restoreChat", new() { ["chatId"] = chatId }, cancellationToken);

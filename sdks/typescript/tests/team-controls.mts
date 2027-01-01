@@ -12,3 +12,15 @@ client.onApproval(request => {
 client.onEvent(event => { const agent: string | undefined = typeof event.agent === 'string' ? event.agent : undefined; void agent; });
 // Type checking only: never execute this fixture or make model requests.
 void client.run('test', { team });
+
+// Additive 1.0 APIs preserve typed structured results and reject unsupported overrides.
+const image = new Uint8Array([255, 216, 255]);
+void client.inspectImage({image, text: 'describe', detail: 'high'}).then(r => r.text);
+void client.searchWeb('research', {webSearch: 'required'}).then(r => r.citations.map(c => c.startIndex));
+void client.createAgentSession('assistant', {persist: true, allowedTools: ['local.read_status']}).then(r => r.revision);
+void client.sendAgentTurn('s1', 't1', 0, 'task', {observations: ['screenshot summary'], toolIdentity: 'v1'});
+void client.resumeAgentTurn('s1', 't1', {maxTokens: 50});
+// @ts-expect-error Session mutation cannot replace model.
+void client.updateAgentSession('s1', 0, {model: 'different'});
+// @ts-expect-error Resume cannot override session instructions.
+void client.resumeAgentTurn('s1', 't1', {instructions: 'different'});
