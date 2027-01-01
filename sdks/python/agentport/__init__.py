@@ -34,6 +34,7 @@ class AgentPort:
         self._on_text = None
         self._on_event = None
         self._event_queues = {}
+        self._activity = {}
         self._approval = None
         self._approvals = {}
 
@@ -73,13 +74,17 @@ class AgentPort:
                     await self.close()
                     raise
 
-    async def _send(self, frame):
+    async def _send(self, frame, *, reply_to=None):
         if self._closed:
             raise AgentPortError('client_closed')
         data = (json.dumps(frame, separators=(',', ':'), ensure_ascii=False, allow_nan=False) + '\n').encode()
         if len(data) > _LIMIT:
             raise AgentPortError('message_too_large')
         async with self._write_lock:
+            # Approval or tool replies can wait behind a different write. A
+            # terminal response or local cancellation may retire them meanwhile.
+            if reply_to is not None and not self._active(reply_to):
+                return
             try:
                 self._process.stdin.write(data)
                 await self._process.stdin.drain()
@@ -130,6 +135,8 @@ class AgentPort:
         self._next_id += 1
         request_id = self._next_id
         future = asyncio.get_running_loop().create_future()
+        state = {'cancelled': False}
+        self._activity[request_id] = state
         self._pending[request_id] = future
         self._approvals[request_id] = approval
         if tools is not None:
@@ -137,43 +144,65 @@ class AgentPort:
         stream = None
         if method in ('chat', 'run', 'resumeRun', 'inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn') and self._on_text:
             queue = asyncio.Queue()
-            stream = self._spawn(self._text(queue, self._on_text))
+            stream = self._spawn(self._text(queue, self._on_text, state))
             self._queues[request_id] = queue
         event_stream = None
         if method in ('run', 'resumeRun', 'inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn') and self._on_event:
             event_queue = asyncio.Queue()
-            event_stream = self._spawn(self._events(event_queue, self._on_event))
+            event_stream = self._spawn(self._events(event_queue, self._on_event, state))
             self._event_queues[request_id] = event_queue
         try:
             await self._send({'jsonrpc': '2.0', 'id': request_id, 'method': method, 'params': params or {}})
             result = await future
             if stream:
                 queue.put_nowait(None)
-                await stream
+                await asyncio.shield(stream)
             return result
         except asyncio.CancelledError:
+            state['cancelled'] = True
             try:
                 await self._send({'jsonrpc': '2.0', 'method': 'cancel', 'params': {'id': request_id}})
             except Exception:
                 pass
             raise
         finally:
-            if event_stream:
+            if self._closed: state['cancelled'] = True
+            try:
+                if stream and not stream.done() and not state['cancelled']:
+                    queue.put_nowait(None)
+                    await asyncio.shield(stream)
+                if event_stream:
+                    self._event_queues.pop(request_id, None)
+                    event_queue.put_nowait(None)
+                    if not state['cancelled']:
+                        await asyncio.shield(event_stream)
+            except asyncio.CancelledError:
+                state['cancelled'] = True
+                try: await self._send({'jsonrpc':'2.0','method':'cancel','params':{'id':request_id}})
+                except Exception: pass
+                raise
+            finally:
                 self._event_queues.pop(request_id, None)
-                event_queue.put_nowait(None)
-                await event_stream
-            self._approvals.pop(request_id, None)
-            self._pending.pop(request_id, None)
-            self._runs.pop(request_id, None)
-            if stream:
-                self._queues.pop(request_id, None)
-                if not stream.done() and not self._closed:
-                    stream.cancel()
+                if event_stream and not event_stream.done(): event_stream.cancel()
+                self._activity.pop(request_id, None)
+                self._approvals.pop(request_id, None)
+                self._pending.pop(request_id, None)
+                self._runs.pop(request_id, None)
+                if stream:
+                    self._queues.pop(request_id, None)
+                    if not stream.done(): stream.cancel()
+
+    def _active(self, request_id):
+        future = self._pending.get(request_id)
+        return not self._closed and future is not None and not future.done() and not self._activity.get(request_id, {}).get('cancelled', True)
 
     def _spawn(self, coroutine):
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        def completed(done):
+            self._tasks.discard(done)
+            if not done.cancelled(): done.exception()
+        task.add_done_callback(completed)
         return task
 
     async def _read(self):
@@ -187,6 +216,8 @@ class AgentPort:
                 frame = json.loads(line.decode('utf-8'))
                 if not isinstance(frame, dict) or frame.get('jsonrpc') != '2.0':
                     raise ValueError()
+                if frame.get('method') in ('approve', 'tool', 'event', 'text') and not self._active(frame.get('params', {}).get('requestId')):
+                    continue
                 if frame.get('method') == 'approve' and isinstance(frame.get('id'), str):
                     self._spawn(self._approve(frame))
                 elif frame.get('method') == 'tool' and isinstance(frame.get('id'), str):
@@ -224,22 +255,27 @@ class AgentPort:
             for queue in self._queues.values():
                 queue.put_nowait(None)
 
-    async def _events(self, queue, handler):
+    async def _events(self, queue, handler, state):
         while True:
             event = await queue.get()
             if event is None: return
+            if state['cancelled'] or self._closed: continue
             try:
                 if inspect.iscoroutinefunction(handler): await handler(event)
                 else:
-                    result = await asyncio.to_thread(handler, event)
-                    if inspect.isawaitable(result): await result
+                    result = await asyncio.to_thread(lambda: handler(event) if not state['cancelled'] and not self._closed else None)
+                    if inspect.isawaitable(result):
+                        if state['cancelled'] or self._closed:
+                            if inspect.iscoroutine(result): result.close()
+                        else: await result
             except Exception: pass
 
-    async def _text(self, queue, handler):
+    async def _text(self, queue, handler, state):
         while not self._closed:
             delta = await queue.get()
             if delta is None:
                 return
+            if state['cancelled']: continue
             try:
                 result = handler(delta)
                 if inspect.isawaitable(result):
@@ -251,15 +287,20 @@ class AgentPort:
         response = {'jsonrpc': '2.0', 'id': frame['id']}
         try:
             params = frame['params']
+            if not self._active(params['requestId']): return
             handler = self._runs[params['requestId']][params['name']][1]
             if not isinstance(params['arguments'], dict):
                 raise ValueError()
             if inspect.iscoroutinefunction(handler):
                 result = await handler(params['arguments'])
             else:
-                result = await asyncio.to_thread(handler, params['arguments'])
+                result = await asyncio.to_thread(lambda: handler(params['arguments']) if self._active(params['requestId']) else None)
                 if inspect.isawaitable(result):
+                    if not self._active(params['requestId']):
+                        if inspect.iscoroutine(result): result.close()
+                        return
                     result = await result
+            if not self._active(params['requestId']): return
             json.dumps(result, allow_nan=False)
             response['result'] = result
             if len((json.dumps(response, separators=(',', ':'), ensure_ascii=False) + '\n').encode()) > _LIMIT:
@@ -268,8 +309,9 @@ class AgentPort:
         except Exception:
             response.pop('result', None)
             response['error'] = {'code': -32000, 'message': 'tool_failed'}
+        if not self._active(frame.get('params', {}).get('requestId')): return
         try:
-            await self._send(response)
+            await self._send(response, reply_to=params['requestId'])
         except Exception:
             pass
 
@@ -280,13 +322,20 @@ class AgentPort:
         future = self._pending.get(request_id)
         handler = self._approvals.get(request_id)
         try:
-            if future and not future.done() and handler and all(isinstance(params.get(k), str) for k in ('server', 'name', 'provider')) and isinstance(params.get('arguments'), dict):
-                result = await asyncio.to_thread(handler, deepcopy(params))
-                if inspect.isawaitable(result): result = await result
+            if self._active(request_id) and handler and all(isinstance(params.get(k), str) for k in ('server', 'name', 'provider')) and isinstance(params.get('arguments'), dict):
+                if inspect.iscoroutinefunction(handler): result = await handler(deepcopy(params))
+                else:
+                    result = await asyncio.to_thread(lambda: handler(deepcopy(params)) if self._active(request_id) else False)
+                    if inspect.isawaitable(result):
+                        if not self._active(request_id):
+                            if inspect.iscoroutine(result): result.close()
+                            return
+                        result = await result
                 allowed = result is True and not future.done() and self._pending.get(request_id) is future
         except Exception:
             pass
-        try: await self._send({'jsonrpc': '2.0', 'id': frame['id'], 'result': allowed})
+        if not self._active(request_id): return
+        try: await self._send({'jsonrpc': '2.0', 'id': frame['id'], 'result': allowed}, reply_to=request_id)
         except Exception: pass
 
     async def configure(self, config):
@@ -439,6 +488,8 @@ class AgentPort:
             await asyncio.gather(reader, return_exceptions=True)
         tasks = list(self._tasks - {asyncio.current_task()})
         for task in tasks: task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # User callbacks may suppress cancellation indefinitely. They remain
+        # tracked/observed until they finish, but closing never joins their work.
+        await asyncio.sleep(0)
     async def __aenter__(self): return self
     async def __aexit__(self, *args): await self.close()

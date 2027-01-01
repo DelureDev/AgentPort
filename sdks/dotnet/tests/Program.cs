@@ -5,9 +5,29 @@ using AgentPort;
 // This executable is both the test harness and its synthetic subprocess.
 if (args.Contains("--fake"))
 {
+    int staleWrites = 0;
     while (Console.ReadLine() is { } line)
     {
         var f = JsonNode.Parse(line)!;
+        if (f["method"] == null) {
+            if (f["id"]?.GetValue<string>() is "held-approval" or "held-tool") staleWrites++;
+            continue;
+        }
+        if(f["method"]?.GetValue<string>()=="cancel") {
+            foreach(var kind in new[]{"event","text","tool","approve"}) Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]="cancel-"+kind,["method"]=kind,["params"]=new JsonObject {["requestId"]=f["params"]!["id"]!.DeepClone(),["seq"]=3,["type"]="late",["delta"]="late",["name"]="echo",["arguments"]=new JsonObject(),["server"]="local",["provider"]="chatgpt"}}.ToJsonString());
+            continue;
+        }
+        if (f["method"]?.GetValue<string>() is "run" or "searchWeb" && f["params"]?["text"]?.GetValue<string>() is string callbackMode && callbackMode.StartsWith("callback-")) {
+            for(var seq=1;seq<=2;seq++) Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["method"]="event",["params"]=new JsonObject {["requestId"]=f["id"]!.DeepClone(),["seq"]=seq,["type"]="test"}}.ToJsonString());
+            if (callbackMode == "callback-error") {
+                Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]=f["id"]!.DeepClone(),["error"]=new JsonObject {["code"]=-32000,["data"]=new JsonObject {["code"]="cancelled"}}}.ToJsonString());
+                continue;
+            }
+            if(callbackMode!="callback-terminal") continue;
+            Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]=f["id"]!.DeepClone(),["result"]="done"}.ToJsonString());
+            foreach(var staleMethod in new[]{"event","text","tool","approve"}) Console.WriteLine(new JsonObject {["jsonrpc"]="2.0",["id"]="late-"+staleMethod,["method"]=staleMethod,["params"]=new JsonObject {["requestId"]=f["id"]!.DeepClone(),["seq"]=3,["type"]="late",["delta"]="late",["name"]="echo",["arguments"]=new JsonObject(),["server"]="local",["provider"]="chatgpt"}}.ToJsonString());
+            continue;
+        }
         JsonNode? result = null;
         if (f["method"]!.GetValue<string>() == "resumeRun" || f["method"]!.GetValue<string>() == "run" && f["params"]!["text"]!.GetValue<string>() == "agent-test")
         {
@@ -61,6 +81,7 @@ if (args.Contains("--fake"))
                 result = JsonValue.Create(Console.ReadLine()); break;
             case "cancel": continue;
         }
+        if (method == "getSession" && staleWrites != 0) result!["staleWrites"] = staleWrites;
         if (method == "initialize" && f["params"]?["profile"]?.GetValue<string>() == "truthy") result!["capabilities"]!["vision"] = 1;
         if (method == "initialize" && f["params"]?["profile"]?.GetValue<string>() == "no-search") result!["capabilities"]!["webSearch"] = false;
         if (f["method"]?.GetValue<string>() == "initialize" && f["params"]!["profile"]?.GetValue<string>() == "v080") result!["capabilities"]!.AsObject().Remove("agentTeamControls");
@@ -74,6 +95,17 @@ ProcessStartInfo Fake()
     if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet") info.ArgumentList.Add(typeof(Program).Assembly.Location);
     info.ArgumentList.Add("--fake"); return info;
 }
+// A successful second RPC on this synthetic client is a reader barrier.
+// Await the blocked request's actual queue tail instead of sleeping.
+static Task PendingCallbacks(AgentPortClient client)
+{
+    var field = typeof(AgentPortClient).GetField("pending",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+    var pending = (System.Collections.IDictionary)field.GetValue(client)!;
+    var request = pending.Values.Cast<object>().Single();
+    return (Task)request.GetType().GetProperty("Text")!.GetValue(request)!;
+}
+
 void Check(bool ok) { if (!ok) throw new Exception("Assertion failed"); }
 // These exact CLR signatures remain available to already compiled callers.
 Check(typeof(AgentPortClient).GetMethod("ChatAsync", new[] { typeof(string), typeof(string), typeof(string), typeof(int?), typeof(CancellationToken), typeof(IReadOnlyList<string>) }) != null);
@@ -211,14 +243,21 @@ await using (var client = new AgentPortClient("Test", processStartInfo: Fake()))
     var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var gate = new ManualResetEventSlim();
     using var cancel = new CancellationTokenSource();
-    client.OnText += delta => { received.Enqueue(delta); started.TrySetResult(); gate.Wait(5000); };
+    client.OnText += delta => { received.Enqueue(delta); started.TrySetResult(); gate.Wait(); };
     var chat = client.ChatAsync("queued", cancellationToken: cancel.Token);
-    await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-    cancel.Cancel();
-    try { await chat; throw new Exception("Expected cancellation"); } catch (OperationCanceledException) { }
-    gate.Set();
-    await Task.Delay(150);
-    Check(string.Concat(received) == "a");
+    Task drained;
+    try
+    {
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await client.GetSessionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        drained = PendingCallbacks(client);
+        cancel.Cancel();
+        try { await chat.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Expected cancellation"); }
+        catch (OperationCanceledException) { }
+    }
+    finally { gate.Set(); }
+    await drained.WaitAsync(TimeSpan.FromSeconds(5));
+    if (string.Concat(received) != "a") throw new Exception("Delivered after cancellation: " + string.Concat(received));
 }
 foreach (var text in new[] { "bad", "exit" })
 {
@@ -294,7 +333,6 @@ await using (var client = new AgentPortClient("Test", profile: "legacy", process
         async () => { await client.DeleteChatAsync("valid-id"); }, async () => { await client.ListChatsAsync(); } })
         try { await call(); throw new Exception("Expected unsupported_chat_storage"); } catch (AgentPortException e) { Check(e.Code == "unsupported_chat_storage"); }
 }
-Console.WriteLine("All synthetic SDK checks passed.");
 
 await using (var modern = new AgentPortClient("Test", Fake()))
 {
@@ -340,3 +378,71 @@ await using (var truthy = new AgentPortClient("Test", Fake(), "truthy"))
 {
     try { await truthy.InspectImageAsync(new byte[] {255,216,255},"safe"); throw new Exception("Expected exact capability"); } catch (AgentPortException e) { Check(e.Code == "unsupported_vision"); }
 }
+
+foreach(var mode in new[]{"terminal","cancel","drain-cancel","error-cancel"}) {
+    await using var lifetime=new AgentPortClient("Test",Fake());
+    using var entered=new ManualResetEventSlim();using var release=new ManualResetEventSlim();using var cancelLifetime=new CancellationTokenSource();
+    var seen=new List<int>();int lateText=0,staleTools=0,staleApprovals=0;
+    lifetime.OnEvent+=e=>{seen.Add(e["seq"]!.GetValue<int>());if(e["seq"]!.GetValue<int>()==1){entered.Set();release.Wait();}};
+    lifetime.OnText+=_=>Interlocked.Increment(ref lateText);
+    lifetime.OnApproval(p=>{Interlocked.Increment(ref staleApprovals);return true;});
+    lifetime.RegisterTool("echo","Echo",new(),p=>{Interlocked.Increment(ref staleTools);return (JsonNode?)null;});
+    var action = mode switch { "drain-cancel" => "terminal", "error-cancel" => "error", _ => mode };
+    var task = lifetime.RunAsync("callback-" + action, cancellationToken: cancelLifetime.Token);
+    Task drained;
+    try
+    {
+        Check(entered.Wait(TimeSpan.FromSeconds(5)));
+        await lifetime.GetSessionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        drained = PendingCallbacks(lifetime);
+        if (mode != "terminal")
+        {
+            cancelLifetime.Cancel();
+            try { await task.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Expected cancel"); }
+            catch (OperationCanceledException) { }
+        }
+    }
+    finally { release.Set(); }
+    await drained.WaitAsync(TimeSpan.FromSeconds(5));
+    if (mode == "terminal") Check(await task == "done");
+    await lifetime.GetSessionAsync();Check(seen.SequenceEqual(mode=="terminal"?new[]{1,2}:new[]{1}));Check(lateText==0&&staleTools==0&&staleApprovals==0);
+}
+// Block the serialized writer after approval and tool execution, then cancel.
+// No positive reply may overtake the cancellation notification in the pipe.
+await using (var client = new AgentPortClient("Test", Fake()))
+{
+    using var cancel = new CancellationTokenSource();
+    var ready = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+    client.OnEvent += e => ready.TrySetResult(e["requestId"]!.GetValue<long>());
+    int handled = 0;
+    client.OnApproval(_ => { handled++; return true; });
+    client.RegisterTool("echo", "Echo", new(), _ => { handled++; return JsonValue.Create("ok"); });
+    var operation = client.RunAsync("callback-cancel", cancellationToken: cancel.Token);
+    var id = await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+    var type = typeof(AgentPortClient);
+    var writer = (SemaphoreSlim)type.GetField("writeLock", flags)!.GetValue(client)!;
+    Task Reply(string method, string key)
+    {
+        var frame = new JsonObject { ["id"] = key, ["params"] = new JsonObject {
+            ["requestId"] = id, ["server"] = "fixture", ["name"] = "echo",
+            ["provider"] = "chatgpt", ["arguments"] = new JsonObject() } };
+        return (Task)type.GetMethod(method, flags)!.Invoke(client, new object[] { frame })!;
+    }
+    await writer.WaitAsync();
+    Task approval, tool;
+    try
+    {
+        approval = Reply("HandleApprovalAsync", "held-approval");
+        tool = Reply("HandleToolAsync", "held-tool");
+        Check(handled == 2 && !approval.IsCompleted && !tool.IsCompleted);
+        cancel.Cancel();
+    }
+    finally { writer.Release(); }
+    try { await operation.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Expected cancellation"); }
+    catch (OperationCanceledException) { }
+    await Task.WhenAll(approval, tool).WaitAsync(TimeSpan.FromSeconds(5));
+    var state = await client.GetSessionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    if (state?["staleWrites"] != null) throw new Exception("Reverse replies sent after cancellation");
+}
+Console.WriteLine("All synthetic SDK checks passed.");

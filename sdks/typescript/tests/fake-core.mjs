@@ -5,6 +5,17 @@ const send = frame => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...f
 lines.on('line', line => {
   const frame = JSON.parse(line);
   if (typeof frame.id === 'string') { send({ id: run, result: JSON.stringify(frame.result ?? frame.error) }); return; }
+  if(frame.method==='cancel') {
+    for (const [method,params] of [['event',{seq:3,type:'late'}],['text',{delta:'late'}],['tool',{name:'echo',arguments:{}}],['approve',{server:'local',name:'echo',provider:'chatgpt',arguments:{}}]]) send({id:'cancel-'+method,method,params:{requestId:frame.params.id,...params}});
+    return;
+  }
+  if (['run','searchWeb'].includes(frame.method) && frame.params.text?.startsWith('callback-')) {
+    for (const seq of [1,2]) send({method:'event',params:{requestId:frame.id,seq,type:'test'}});
+    if (frame.params.text !== 'callback-terminal') return;
+    send({id:frame.id,result:'done'});
+    for (const [method,params] of [['event',{seq:3,type:'late'}],['text',{delta:'late'}],['tool',{name:'echo',arguments:{}}],['approve',{server:'local',name:'echo',provider:'chatgpt',arguments:{}}]]) send({id:'late-'+method,method,params:{requestId:frame.id,...params}});
+    return;
+  }
   let result = null;
   if (['chat', 'run'].includes(frame.method) && frame.params.text === 'effort-echo') { send({ id: frame.id, result: JSON.stringify(frame.params) }); return; }
   if (frame.method === 'resumeRun' || frame.method === 'run' && frame.params.text === 'agent-test') {

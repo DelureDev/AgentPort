@@ -35,7 +35,7 @@ export type AgentTurnOptions = Pick<RunOptions, 'timeoutMs' | 'modelTimeoutMs' |
 export type SendAgentTurnOptions = AgentTurnOptions & { observations?: string[]; webSearch?: WebSearchMode };
 type ToolHandler = (arguments_: JsonObject) => Json | Promise<Json>;
 type Tool = { schema: JsonObject; handler: ToolHandler };
-type Pending = { active: boolean; events?: Promise<void>; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
+type Pending = { active: boolean; cancelled: boolean; eventsEnabled: boolean; events?: Promise<void>; approval?: ApprovalHandler; resolve: (value: any) => void; reject: (error: Error) => void; onText?: (delta: string) => void; tools?: Map<string, Tool> };
 export class AgentPortError extends Error {
   constructor(public readonly code: string, public readonly data: JsonObject = {}) { super(code); this.name = 'AgentPortError'; }
 }
@@ -107,7 +107,7 @@ export class AgentPort {
   }
   private fail(): void {
     this.closed = true;
-    for (const entry of this.pending.values()) entry.reject(new AgentPortError('core_unavailable'));
+    for (const entry of this.pending.values()) { entry.active = false; entry.cancelled = true; entry.reject(new AgentPortError('core_unavailable')); }
     this.pending.clear();
     this.child?.kill('SIGKILL');
   }
@@ -121,23 +121,25 @@ export class AgentPort {
     if (!frame || typeof frame !== 'object' || frame.jsonrpc !== '2.0') throw new Error();
     if (frame.method === 'event') {
       const entry = this.pending.get(frame.params?.requestId);
-      const handler = entry?.active && entry.tools ? this.eventHandler : undefined;
+      const handler = entry?.active && entry.eventsEnabled ? this.eventHandler : undefined;
       // Each request drains its own callbacks. A callback can await another
       // request, including a resume authorized from a terminal event.
       if (entry && handler) entry.events = (entry.events ?? Promise.resolve()).then(async () => {
+        if (entry.cancelled || this.closed) return;
         try { await handler(frame.params); } catch { /* isolate user callbacks */ }
       });
     } else if (frame.method === 'text') {
       if (!Number.isSafeInteger(frame.params?.requestId) || typeof frame.params?.delta !== 'string') throw new Error();
-      const callback = this.pending.get(frame.params.requestId)?.onText;
+      const entry = this.pending.get(frame.params.requestId);
+      const callback = entry?.active ? entry.onText : undefined;
       if (callback) { try { callback(frame.params.delta); } catch { /* User callback errors never terminate RPC. */ } }
     } else if (frame.method === 'approve' && typeof frame.id === 'string') {
-      void this.approve(frame);
+      if (this.pending.get(frame.params?.requestId)?.active) void this.approve(frame);
     } else if (frame.method === 'tool' && typeof frame.id === 'string') {
-      void this.tool(frame);
+      if (this.pending.get(frame.params?.requestId)?.active) void this.tool(frame);
     } else if (Number.isSafeInteger(frame.id)) {
       const pending = this.pending.get(frame.id);
-      if (!pending) return;
+      if (!pending?.active) return;
       pending.active = false;
       if (frame.error) void (pending.events ?? Promise.resolve()).then(() => pending.reject(new AgentPortError(typeof frame.error.data?.code === 'string' ? frame.error.data.code : 'core_error', frame.error.data ?? {})));
       else if (Object.hasOwn(frame, 'result')) void (pending.events ?? Promise.resolve()).then(() => pending.resolve(frame.result));
@@ -153,15 +155,19 @@ export class AgentPort {
         allowed = await entry.approval(structuredClone(p)) === true && entry.active && this.pending.get(p.requestId) === entry;
       }
     } catch { }
+    if (!this.pending.get(p?.requestId)?.active) return;
     try { this.send({ jsonrpc: '2.0', id: frame.id, result: allowed }); } catch { }
   }
   private async tool(frame: any): Promise<void> {
     const response: JsonObject = { jsonrpc: '2.0', id: frame.id };
     try {
       const params = frame.params;
-      const tool = this.pending.get(params.requestId)?.tools?.get(params.name);
+      const entry = this.pending.get(params.requestId);
+      if (!entry?.active) return;
+      const tool = entry.tools?.get(params.name);
       if (!tool || !params.arguments || typeof params.arguments !== 'object' || Array.isArray(params.arguments)) throw new Error();
       response.result = await tool.handler(params.arguments);
+      if (!entry.active) return;
       // Reject undefined, cycles, BigInts, non-finite numbers and oversized results.
       const serialized = JSON.stringify(response, (_key, value) => {
         if (value === undefined || typeof value === 'bigint' || typeof value === 'number' && !Number.isFinite(value)) throw new Error();
@@ -169,6 +175,7 @@ export class AgentPort {
       });
       if (Buffer.byteLength(serialized) + 1 > LIMIT) throw new Error();
     } catch { delete response.result; response.error = { code: -32000, message: 'tool_failed' }; }
+    if (!this.pending.get(frame.params?.requestId)?.active) return;
     try { this.send(response); } catch { /* Closing cancels outstanding callbacks. */ }
   }
   private async request(method: string, params: JsonObject = {}, options: ConversationOptions = {}, initialize = true, runTools?: Map<string, Tool>): Promise<any> {
@@ -217,8 +224,10 @@ export class AgentPort {
     let abort: (() => void) | undefined;
     try {
       return await new Promise((resolve, reject) => {
-        this.pending.set(id, { resolve, reject, active: true, approval, onText: options.onText, tools: runTools });
+        const entry: Pending = { resolve, reject, active: true, cancelled: false, eventsEnabled: ['run','resumeRun','sendAgentTurn','resumeAgentTurn','inspectImage','searchWeb'].includes(method), approval, onText: options.onText, tools: runTools };
+        this.pending.set(id, entry);
         abort = () => {
+          entry.active = false; entry.cancelled = true;
           try { this.send({ jsonrpc: '2.0', method: 'cancel', params: { id } }); } catch { }
           this.pending.delete(id);
           reject(options.signal!.reason ?? new DOMException('Aborted', 'AbortError'));

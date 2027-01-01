@@ -3,6 +3,104 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentport import AgentPort, AgentPortError
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_handler_cannot_swallow_public_cancellation_or_block_close(self):
+        for kind in ('event', 'text'):
+            for hold_cleanup in (False, True):
+                entered, caught, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+                seen = []
+                async def handler(value):
+                    seen.append(value['seq'] if kind == 'event' else value)
+                    if len(seen) == 1:
+                        entered.set()
+                        try: await asyncio.Event().wait()
+                        except asyncio.CancelledError:
+                            caught.set()
+                            if hold_cleanup: await release.wait()
+                self.client.on_event(handler if kind == 'event' else None)
+                self.client.on_text(handler if kind == 'text' else None)
+                task = asyncio.create_task(self.client.run('callback-terminal') if kind == 'event' else self.client.chat('callback-text'))
+                try:
+                    await asyncio.wait_for(entered.wait(), 2)
+                    await self.client.get_session() # Terminal response parsed while #1 is held.
+                    task.cancel()
+                    done, _ = await asyncio.wait([task], timeout=.5)
+                    self.assertIn(task, done, 'Public cancellation waited on application cleanup')
+                    with self.assertRaises(asyncio.CancelledError): await task
+                    await asyncio.wait_for(caught.wait(), 2)
+                    self.assertEqual(seen, [1] if kind == 'event' else ['a'])
+                    self.assertFalse(self.client._event_queues or self.client._queues or self.client._activity)
+                finally:
+                    release.set()
+                    if not task.done(): task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    await asyncio.sleep(0)
+
+    async def test_close_does_not_join_cancellation_resistant_application_callback(self):
+        entered, caught, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        async def handler(value):
+            entered.set()
+            try: await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                caught.set()
+                await release.wait()
+        self.client.on_event(handler)
+        task = asyncio.create_task(self.client.run('callback-cancel'))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            closing = asyncio.create_task(self.client.close())
+            await asyncio.wait_for(caught.wait(), 2)
+            done, _ = await asyncio.wait([closing], timeout=.5)
+            self.assertIn(closing, done, 'Close joined application callback cleanup')
+            await closing
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            if 'closing' in locals(): await asyncio.gather(closing, return_exceptions=True)
+
+    async def test_queued_text_cancelled_during_terminal_drain(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        seen = []
+        async def handler(delta):
+            seen.append(delta)
+            if delta == 'a':
+                entered.set()
+                await release.wait()
+        self.client.on_text(handler)
+        task = asyncio.create_task(self.client.chat('callback-text'))
+        await asyncio.wait_for(entered.wait(), 2)
+        await self.client.get_session()
+        task.cancel()
+        release.set()
+        with self.assertRaises(asyncio.CancelledError): await task
+        self.assertEqual(seen, ['a'])
+        self.assertFalse(self.client._event_queues or self.client._queues or self.client._activity)
+
+    async def test_terminal_and_cancelled_callback_lifetime(self):
+        for mode in ('terminal','cancel','drain-cancel'):
+            entered, release = asyncio.Event(), asyncio.Event()
+            events, texts, tools, approvals = [], [], [], []
+            async def event(value):
+                events.append(value['seq'])
+                if value['seq'] == 1:
+                    entered.set()
+                    await release.wait()
+            self.client.on_event(event).on_text(texts.append).on_approval(lambda p: approvals.append(p) or True)
+            self.client.register_tool('echo','Echo',{},lambda p: tools.append(p))
+            task = asyncio.create_task(self.client.run('callback-'+('terminal' if mode == 'drain-cancel' else mode)))
+            await asyncio.wait_for(entered.wait(), 2)
+            await self.client.get_session() # Reader has parsed all preceding frames.
+            if mode != 'terminal':
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError): await asyncio.wait_for(task, 2)
+                release.set()
+            else:
+                release.set()
+                self.assertEqual(await task, 'done')
+            await self.client.get_session()
+            self.assertEqual(events, [1,2] if mode == 'terminal' else [1])
+            self.assertEqual((texts,tools,approvals), ([],[],[]))
+
     async def test_oversized_buffer_is_rejected_before_copy_or_startup(self):
         class NoCopy(bytearray):
             def __bytes__(self):
@@ -110,6 +208,33 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(AgentPortError, '^unsupported_team_controls$'):
                     await older.run('effort-echo', team=team)
         finally: await older.close()
+
+    async def test_reverse_replies_recheck_request_after_writer_contention(self):
+        from types import SimpleNamespace
+        for finish in ('cancel', 'terminal'):
+            client = AgentPort('Test')
+            sent, reached = [], asyncio.Event()
+            async def drain(): pass
+            client._process = SimpleNamespace(stdin=SimpleNamespace(write=sent.append, drain=drain))
+            pending = client._pending[42] = asyncio.get_running_loop().create_future()
+            client._activity[42] = {'cancelled': False}
+            async def allow(_):
+                reached.set()
+                return True
+            client._approvals[42] = allow
+            client._runs[42] = {'echo': ({}, allow)}
+            params = {'name':'echo', 'server':'fixture', 'arguments':{}, 'provider':'chatgpt', 'requestId':42}
+            tasks = []
+            async with client._write_lock:
+                for method, handler in [('approve',client._approve), ('tool',client._tool)]:
+                    reached.clear()
+                    tasks.append(asyncio.create_task(handler({'id':method+'-held', 'params':params})))
+                    await asyncio.wait_for(reached.wait(), 2)
+                    self.assertFalse(tasks[-1].done())
+                if finish == 'cancel': pending.cancel()
+                else: pending.set_result(None)
+            await asyncio.wait_for(asyncio.gather(*tasks), 2)
+            self.assertEqual(sent, [], finish)
 
     async def test_approval_preserves_member_identity_and_denies(self):
         seen = []
