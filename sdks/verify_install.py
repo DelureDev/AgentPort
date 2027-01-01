@@ -90,7 +90,7 @@ def main():
     parser.add_argument("--agent", action="store_true", help="also verify agent protocol, events and lifecycle with no model requests")
     parser.add_argument("--mcp-interop", action="store_true",
                         help="Node 24+ only. Install pinned QA servers from npm and exercise stdio and loopback HTTP")
-    parser.add_argument("--runtime-stress", action="store_true", help="opt-in offline four-Core image validation/resource probe (1000 inputs)")
+    parser.add_argument("--runtime-stress", action="store_true", help="100 late approvals per SDK plus four-Core image and resource checks (1000 inputs)")
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
     from package_release import verify, verify_local
@@ -380,7 +380,7 @@ Console.WriteLine("PASS installed C# SDK");
             }}
             run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], qa, clean)
             run([python, "-I", qa / "probe.py", node], qa, clean)
-        run_smoke(root, env, python, node, dotnet, js, cs)
+        run_smoke(root, env, python, node, dotnet, js, cs, stress=args.runtime_stress)
         run_examples(root, env, python, node, dotnet, js, cs)
         if args.agent:
             run_reconnect(root, env, python)
