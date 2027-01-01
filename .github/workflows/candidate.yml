@@ -1,0 +1,56 @@
+name: Public release candidate
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-22.04
+            rid: linux-x64
+          - os: ubuntu-22.04-arm
+            rid: linux-arm64
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require an owner-dispatched candidate tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          OWNER: ${{ github.repository_owner }}
+          STARTED_BY: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "DelureDev/AgentPort" && "$REF_TYPE" == tag ]]
+          [[ "$GITHUB_ACTOR" == "$OWNER" && "$STARTED_BY" == "$OWNER" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm --prefix sdks/typescript ci --ignore-scripts
+      - name: Authenticate candidate downloads and test installed consumers
+        run: python scripts/verify_candidate.py --public

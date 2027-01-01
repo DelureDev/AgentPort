@@ -102,6 +102,18 @@ class ReleaseTests(unittest.TestCase):
         (self.output / 'extra').write_bytes(b'')
         with self.assertRaisesRegex(ValueError, 'file set'): release.verify(self.output)
 
+    def test_embedded_cores_match_every_signed_digest_before_installation(self):
+        import hashlib
+        signed = {rid: hashlib.sha256(machine(rid)).hexdigest() for rid in release.TARGETS}
+        release.verify(self.output, expected_cores=signed)
+        with self.assertRaisesRegex(ValueError, "signed Core inventory"):
+            release.verify(self.output, expected_cores={})
+        with self.assertRaisesRegex(ValueError, "signed Core inventory"):
+            release.verify(self.output, expected_cores={**signed, "win-x64": None})
+        for rid in signed:
+            with self.subTest(rid=rid), self.assertRaisesRegex(ValueError, "Signed Core mismatch"):
+                release.verify(self.output, expected_cores={**signed, rid: "a" * 64})
+
     def test_source_binary_must_match(self):
         core = self.cores / 'win-x64/agentport-core.exe'; core.write_bytes(core.read_bytes() + b'changed')
         (self.output / 'SHA256SUMS').unlink()

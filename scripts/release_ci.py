@@ -159,7 +159,7 @@ def quickstart():
     # A missing proof, fork, API failure or a different merge tree runs the full matrix.
     checked = False
     try:
-        if os.environ["GITHUB_REPOSITORY"] == REPO:
+        if packages.python_version(packages.VER) == packages.VER and os.environ["GITHUB_REPOSITORY"] == REPO:
             head = os.environ["PR_HEAD"]
             require(re.fullmatch("[0-9a-f]{40}", head), "Invalid PR head")
             tree = git("rev-parse", "HEAD^{tree}")

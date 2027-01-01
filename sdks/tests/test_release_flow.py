@@ -110,6 +110,8 @@ class TrustTests(unittest.TestCase):
                         dict(head_repository={"full_name": "fork/repo"})):
             self.assertFalse(ci.public_installation_checked(SHA, OTHER, "v1.2.3", [{**quick, **changes}]))
 
+    @patch.object(ci.packages, "VER", "1.2.3")
+    @patch.object(controller, "TAG", "v1.2.3")
     def test_changed_tree_fallback_and_immutable_release_proof(self):
         quick = workflow(path=".github/workflows/quickstart.yml", head_branch=controller.TAG,
                          head_commit={"tree_id": OTHER})
@@ -160,6 +162,7 @@ class CoordinatorTests(unittest.TestCase):
         self.assertNotIn("sign_release.ps1", str(run.call_args_list))
         self.assertNotIn("release', 'edit", str(run.call_args_list))
 
+    @patch.object(controller, "IS_RC", False)
     def test_draft_runs_only_offline_checks_before_publication(self):
         def fake_git(*args):
             if args[0] == "rev-parse":
@@ -187,11 +190,13 @@ class CoordinatorTests(unittest.TestCase):
             self.assertFalse(any("--draft=false" in c or "--inference" in c or "--connect" in c for c in commands))
             self.assertEqual(json.loads((controller.OUT / "draft.json").read_bytes())["verify_run"], 67)
 
+    @patch.multiple(ci.packages, VER="1.2.3", PY_VER="1.2.3")
+    @patch.object(controller, "VERSION", "1.2.3")
     def test_signed_pins_cover_all_platforms_and_are_idempotent(self):
         old = {name: (ROOT / name).read_text(encoding="utf-8") for name in controller.PINS}
         proof = json.dumps(dict(version=ci.packages.VER, source=SHA,
                            files={ci.packages.wheel(rid): str(i) * 64 for i, rid in enumerate(ci.TARGETS)})).encode()
-        previous = {k: v.replace(ci.packages.VER, "0.0.1") for k, v in old.items()}
+        previous = {k: v.replace("0.8.1", "0.0.1") for k, v in old.items()}
         pins = controller.pin_text(previous, proof)
         self.assertTrue(all("0.0.1" not in text for text in pins.values()))
         self.assertEqual(pins, controller.pin_text(pins, proof))
@@ -212,6 +217,7 @@ class CoordinatorTests(unittest.TestCase):
                 controller.push_tag(SHA)
             git.assert_called_once()
 
+    @patch.object(controller, "IS_RC", False)
     def test_resume_after_tag_push_and_after_publication(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(controller, "OUT", Path(tmp)), \
                 patch.object(controller, "inventory", return_value={}), \
@@ -249,9 +255,9 @@ class CoordinatorTests(unittest.TestCase):
             files = {file.name: (file, sha)}
             item = dict(name=file.name, size=7, state="uploaded", digest="sha256:" + sha)
             info = dict(target_commitish=SHA, tag_name=controller.TAG, draft=True,
-                        prerelease=False, published_at=None, assets=[item])
+                        prerelease=controller.IS_RC, published_at=None, assets=[item])
             controller.remote_assets(info, SHA, True, files)
-            for bad in (dict(assets=[item, item]), dict(assets=[dict(item, size=8)]),
+            for bad in (dict(prerelease=not controller.IS_RC), dict(assets=[item, item]), dict(assets=[dict(item, size=8)]),
                         dict(assets=[dict(item, digest="other")]), dict(draft=False), dict(target_commitish=OTHER)):
                 with self.assertRaises(ValueError):
                     controller.remote_assets({**info, **bad}, SHA, True, files)

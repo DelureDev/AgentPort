@@ -155,7 +155,11 @@ def checksums(output):
                    if p.name != "SHA256SUMS")
 
 
-def verify(output, cores=None):
+def verify(output, cores=None, *, expected_cores=None):
+    if expected_cores is not None:
+        require(set(expected_cores) == set(TARGETS) and all(
+            isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
+            for digest in expected_cores.values()), "Unexpected signed Core inventory")
     files = {name for rid in TARGETS for name in (wheel(rid), npm_archive(rid), nuget_archive(rid))} | {NOTICES}
     if cores is None:
         files.add("SHA256SUMS")
@@ -167,7 +171,8 @@ def verify(output, cores=None):
     notices = (output / NOTICES).read_bytes()
     require(b"No uncovered license/notice sources detected" in notices, "Missing license sources")
     for rid in TARGETS:
-        verify_rid(output, rid, notices, cores)
+        verify_rid(output, rid, notices, cores,
+                   expected_cores[rid] if expected_cores is not None else None)
 
 
 def verify_local(output, rid):
@@ -183,7 +188,7 @@ def verify_local(output, rid):
     verify_rid(output, rid, notices)
 
 
-def verify_rid(output, rid, notices, cores=None):
+def verify_rid(output, rid, notices, cores=None, expected_digest=None):
     """Shared strict archive, metadata, legal-file and native-core checks."""
     name = executable(rid)
     with tarfile.open(output / npm_archive(rid), "r:gz") as tgz, zipfile.ZipFile(output / nuget_archive(rid)) as nuget, zipfile.ZipFile(output / wheel(rid)) as whl:
@@ -227,6 +232,8 @@ def verify_rid(output, rid, notices, cores=None):
         data = whl.read(binary)
         check_machine(rid, data)
         require(data == nuget.read(native) == npm_file(f"native/{rid}/{name}"), f"Core mismatch for {rid}")
+        if expected_digest is not None:
+            require(sha256(data).hexdigest() == expected_digest, f"Signed Core mismatch for {rid}")
         if cores is not None:
             require(data == (cores / rid / name).read_bytes(), f"Source mismatch for {rid}")
         print(f"PASS {rid} identical in three SDKs, SHA256 {sha256(data).hexdigest()}")
