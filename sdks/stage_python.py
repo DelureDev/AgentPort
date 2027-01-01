@@ -34,11 +34,16 @@ def require(value, message):
 
 def safe_path(path):
     path = Path(path).absolute()
+    # Inspect the original spelling first: normalizing '..' must never hide
+    # an existing symlink or Windows junction in a traversed ancestor.
     for component in (path, *path.parents):
-        if component.exists() or component.is_symlink():
+        try:
             info = component.lstat()
-            require(not stat.S_ISLNK(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 0x400, 'Linked path refused')
-    return path
+        except FileNotFoundError:
+            continue
+        require(not stat.S_ISLNK(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 0x400, 'Linked path refused')
+    # Containment is meaningful only on canonical paths, including missing leaves.
+    return path.resolve(strict=False)
 
 
 def record(entries, record_name):

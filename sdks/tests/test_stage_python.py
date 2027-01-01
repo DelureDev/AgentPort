@@ -19,7 +19,7 @@ import stage_python as stage
 class StagePythonTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name); self.packages = self.root/'packages'; self.packages.mkdir()
+        self.root = Path(self.temp.name).resolve(); self.packages = self.root/'packages'; self.packages.mkdir()
         self.output = self.root/'staged'
         self.fixture()
 
@@ -90,6 +90,28 @@ class StagePythonTests(unittest.TestCase):
         self.assertEqual(marker.read_bytes(),b'owner file')
         with self.assertRaisesRegex(ValueError,'outside input'):
             stage.stage(self.packages,self.packages/'nested')
+
+    def test_dotdot_aliases_cannot_stage_inside_verified_input(self):
+        elsewhere=self.root/'elsewhere'; elsewhere.mkdir()
+        before={p.name:p.read_bytes() for p in self.packages.iterdir()}
+        aliases=[(self.packages,elsewhere/'..'/'packages'/'staged'),
+                 (elsewhere/'..'/'packages',self.packages/'staged')]
+        for packages,output in aliases:
+            with self.subTest(packages=packages,output=output), patch.object(stage.release,'verify') as verify:
+                with self.assertRaisesRegex(ValueError,'outside input'):
+                    stage.stage(packages,output)
+                verify.assert_not_called()
+            self.assertEqual(before,{p.name:p.read_bytes() for p in self.packages.iterdir()})
+            self.assertFalse((self.packages/'staged').exists())
+
+    def test_original_link_ancestor_is_checked_before_normalization(self):
+        target=self.root/'elsewhere'; target.mkdir()
+        link=self.root/'alias'
+        try: link.symlink_to(target,target_is_directory=True)
+        except (OSError,NotImplementedError): self.skipTest('Host cannot create test symlinks')
+        with self.assertRaisesRegex(ValueError,'Linked path'):
+            stage.safe_path(link/'..'/'packages'/'staged')
+        self.assertFalse((self.packages/'staged').exists())
 
     def test_tamper_and_unexpected_metadata_rejected_before_output(self):
         rid='win-x64';original=self.originals[rid]
