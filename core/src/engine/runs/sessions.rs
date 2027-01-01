@@ -6,6 +6,7 @@ use isolated::Search;
 const MAX_SESSIONS: usize = 64;
 const MAX_TURNS: usize = 2048;
 const MAX_SNAPSHOT: usize = 31 * 1024 * 1024;
+const MAX_MEMORY: usize = 128 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -214,6 +215,32 @@ impl Session {
         }
         v
     }
+    pub(super) fn reserve_receipts(&self, r: &Run, count: usize) -> Result<()> {
+        // Compact input may hide duplicate results, but receipts stay in the
+        // journal. Each 1 MiB JSON result can double in size when quoted in
+        // function_call_output. Include room for escaped IDs and state changes.
+        let reserve = count * (2 * RESULTS + 16 * 1024);
+        if r.result_bytes + count * RESULTS > LIMIT
+            || self.encode(Some(r))?.len() + reserve > MAX_SNAPSHOT
+        {
+            return Err(limit());
+        }
+        Ok(())
+    }
+    pub(super) fn validate_reply(&self, r: &Run, text: &str) -> Result<()> {
+        // A completed answer must fit both the durable snapshot and any later
+        // getAgentTurn frame. The raw provider frame has different overhead.
+        let mut result = self.result(r);
+        result["text"] = json!(text);
+        result["status"] = json!("completed");
+        check_result_size(&result)?;
+        let answer_bytes = serde_json::to_vec(text).map_err(|_| corrupt())?.len();
+        // Allow for changes to the status, sequence number and timestamp.
+        if self.encode(Some(r))?.len() + answer_bytes + 128 > MAX_SNAPSHOT {
+            return Err(limit());
+        }
+        Ok(())
+    }
     fn view(&self, r: Option<&Run>, full: bool) -> Value {
         let mut usage = self.usage;
         if let Some(run) = r {
@@ -272,7 +299,8 @@ impl Engine {
         Ok(self.files.as_ref().ok_or_else(unavailable)?.sessions())
     }
     fn snapshot(&self, id: &str) -> Result<Snapshot> {
-        let memory = self.sessions.get(id);
+        let records = self.sessions.borrow();
+        let memory = records.get(id);
         let disk;
         let bytes = if let Some(b) = memory {
             b
@@ -306,31 +334,37 @@ impl Engine {
         }
         Ok(stored)
     }
-    pub(super) fn store_session(&mut self, s: &Session, r: Option<&Run>) -> Result<()> {
+    fn reserve_session(&self, s: &Session, bytes: usize) -> Result<()> {
+        if !s.settings.persist {
+            let others: usize = self
+                .sessions
+                .borrow()
+                .iter()
+                .filter(|(k, _)| **k != s.id)
+                .map(|(_, b)| b.len())
+                .sum();
+            if others + bytes > MAX_MEMORY {
+                return Err(limit());
+            }
+        }
+        Ok(())
+    }
+    // The engine serializes turns. Reserve on every segment because another
+    // session can consume capacity while a checkpoint is paused.
+    pub(super) fn reserve_segment(&self, s: &Session) -> Result<()> {
+        self.reserve_session(s, MAX_SNAPSHOT)
+    }
+    pub(super) fn store_session(&self, s: &Session, r: Option<&Run>) -> Result<()> {
         let data = s.encode(r)?;
         if s.settings.persist {
             self.session_disk()?
                 .save(&s.id, &data)
                 .map_err(|_| corrupt())
         } else {
-            let others: usize = self
-                .sessions
-                .iter()
-                .filter(|(k, _)| **k != s.id)
-                .map(|(_, b)| b.len())
-                .sum();
-            if others + data.len() > 128 * 1024 * 1024 {
-                return Err(limit());
-            }
-            self.sessions.insert(s.id.clone(), data);
+            self.reserve_session(s, data.len())?;
+            self.sessions.borrow_mut().insert(s.id.clone(), data);
             Ok(())
         }
-    }
-    pub(super) fn checkpoint_session(&self, s: &Session, r: &Run) -> Result<()> {
-        let data = s.encode(Some(r))?;
-        self.session_disk()?
-            .save(&s.id, &data)
-            .map_err(|_| corrupt())
     }
     pub async fn session(
         &mut self,
@@ -347,7 +381,7 @@ impl Engine {
             let count = if settings.persist {
                 self.session_disk()?.ids()?.len()
             } else {
-                self.sessions.len()
+                self.sessions.borrow().len()
             };
             if count >= MAX_SESSIONS {
                 return Err(limit());
@@ -368,7 +402,7 @@ impl Engine {
         }
         if method == "listAgentSessions" {
             check_empty(&params)?;
-            let mut ids: Vec<_> = self.sessions.keys().cloned().collect();
+            let mut ids: Vec<_> = self.sessions.borrow().keys().cloned().collect();
             if self.files.is_some() {
                 ids.extend(self.session_disk()?.ids()?)
             }
@@ -404,7 +438,7 @@ impl Engine {
                     if s.settings.persist {
                         self.session_disk()?.delete(&id)?
                     } else {
-                        self.sessions.remove(&id);
+                        self.sessions.get_mut().remove(&id);
                     }
                     return Ok(Value::Null);
                 }
@@ -550,18 +584,6 @@ impl Engine {
                 None,
                 Value::Null,
             );
-            if !s.settings.persist {
-                let others: usize = self
-                    .sessions
-                    .iter()
-                    .filter(|(k, _)| **k != s.id)
-                    .map(|(_, b)| b.len())
-                    .sum();
-                // Reserve the entire record before any possible external action.
-                if others + MAX_SNAPSHOT > 128 * 1024 * 1024 {
-                    return Err(limit());
-                }
-            }
             if s.encode(Some(&r))?.len() > 16 * 1024 * 1024 {
                 return Err(limit());
             }

@@ -112,6 +112,10 @@ The model decides whether to delegate. Each specialist costs one additional gene
 
 The core checks the current profile catalog before inference and again on resume. It returns stable errors in `error.data.code` and never retries a refused generation at a different effort. A failure to fetch the catalog is reported as a provider or connection error. `model.started`, `getRun` and `listRuns` include `reasoningEffort` only for explicit choices. They expose no private reasoning. An older checkpoint has no selected effort. If access changes while paused, restore access before resuming or start a new task. Resume rejects overrides of both fields and cannot execute pending tools after a failed access check.
 
+## Bounds for structured results
+
+For `inspectImage`, `searchWeb` and session answers, reserve 128 bytes of the frame limit for the RPC envelope and final metadata changes. A larger result returns `message_too_large`. Accepted session turns retain a queryable failure and usage instead of committing an answer the client cannot retrieve. A full record or insufficient room to journal a pending group returns `session_limit`. Resolve earlier uncertain actions before starting more work.
+
 ## Agent teams
 
 Protocol 1 adds `capabilities.agentTeams` in 0.8.0. When a host requests `team` without this capability, the SDK rejects the request locally with `unsupported_agent_teams`. The [schema, examples and validation rules](TEAMS.md) apply to all SDKs. Send the object on `run` only. Explicit null, unknown fields, a team on `chat` or `resumeRun`, and an Ultra coordinator with a team are invalid.

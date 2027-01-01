@@ -200,6 +200,7 @@ impl Engine {
         result["warnings"] = usage["warnings"].clone();
         result["requestId"] = json!(peer.id);
         result["status"] = json!("completed");
+        check_result_size(&result)?;
         Ok(result)
     }
 }

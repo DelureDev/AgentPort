@@ -157,3 +157,33 @@ async fn isolated_search_requires_proof_and_rejects_local_calls() {
         .unwrap();
     assert!(!f.sent.last().unwrap().to_string().contains("public"));
 }
+
+#[tokio::test]
+async fn isolated_result_limit_includes_metadata_and_leaves_the_client_available() {
+    let mut engine = Engine::default();
+    let mut fixture = Fixture::default();
+    let client = peer(&|_| Ok(()));
+    fixture
+        .out
+        .push_back(turn(vec![json!({"type":"message","role":"assistant",
+        "content":[{"type":"output_text","text":"z".repeat(LIMIT - 512)}]})]));
+    let result = engine
+        .isolated("inspectImage", picture(), &mut fixture, &client)
+        .await;
+    assert!(matches!(
+        result,
+        Err(Error {
+            code: "message_too_large",
+            ..
+        })
+    ));
+    fixture.out.push_back(reply("small"));
+    assert_eq!(
+        engine
+            .isolated("inspectImage", picture(), &mut fixture, &client)
+            .await
+            .unwrap()["text"],
+        "small"
+    );
+    assert_eq!(fixture.sent.len(), 2);
+}

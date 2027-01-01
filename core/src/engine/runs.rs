@@ -631,6 +631,15 @@ impl Run {
     }
 }
 
+fn check_result_size(result: &Value) -> Result<()> {
+    // Includes room for the JSON-RPC envelope, largest allowed request ID,
+    // timestamp width and trailing LF on clients with bounded line readers.
+    if serde_json::to_vec(result).map_err(|_| invalid())?.len() + 128 > LIMIT {
+        return Err(Error::new("message_too_large"));
+    }
+    Ok(())
+}
+
 fn failure(mut err: Error, r: &Run) -> Error {
     err.details = Some(Box::new(r.details()));
     if matches!(
@@ -691,9 +700,9 @@ impl Engine {
         r.recover();
         Ok(r)
     }
-    fn save_disk(&self, r: &Run) -> Result<()> {
+    fn save_checkpoint(&self, r: &Run) -> Result<()> {
         if let Some(s) = &r.session {
-            return self.checkpoint_session(s, r);
+            return self.store_session(s, Some(r));
         }
         let data = r.encode()?;
         if data.len() > 31 * 1024 * 1024 {
@@ -702,11 +711,8 @@ impl Engine {
         self.disk()?.save(&r.id, &data)
     }
     fn save(&mut self, r: &Run) -> Result<()> {
-        if let Some(s) = &r.session {
-            return self.store_session(s, Some(r));
-        }
-        if r.persist {
-            self.save_disk(r)
+        if r.persist || r.session.is_some() {
+            self.save_checkpoint(r)
         } else {
             if r.status != "running" {
                 self.memory_runs.insert(r.id.clone(), r.clone());
@@ -863,8 +869,8 @@ impl Engine {
         if let Some(s) = &r.session {
             peer.progress.borrow_mut().session = s.active_view(r);
         }
-        if r.persist {
-            self.save_disk(r)?
+        if r.persist || r.session.is_some() {
+            self.save_checkpoint(r)?
         }
         Ok(())
     }
@@ -878,6 +884,9 @@ impl Engine {
         mode: Mode,
     ) -> Result<Value> {
         r.chat = mode == Mode::Chat;
+        if let Some(s) = &r.session {
+            self.reserve_segment(s)?;
+        }
         let end = Instant::now() + Duration::from_millis(r.limits.millis);
         if let Some(s) = &identity {
             if s.trim().is_empty() || s.len() > 256 {
@@ -1050,9 +1059,14 @@ impl Engine {
                     if let Some(s) = &r.session {
                         s.confirm()?;
                         inspect(&reply)?;
+                        let previous = r.input.len();
                         r.input.extend(output.items.into_iter().filter(replayable));
                         if !r.input.last().is_some_and(|v| v["role"] == "assistant") {
                             r.input.push(json!({"role":"assistant","content":reply}));
+                        }
+                        if let Err(error) = s.validate_reply(&r, &reply) {
+                            r.input.truncate(previous);
+                            return Err(error);
                         }
                         return Ok(reply);
                     }
@@ -1074,7 +1088,17 @@ impl Engine {
                     r.emit_usage(peer)?;
                 }
                 let first = r.calls.len();
+                let previous = r.input.len();
                 r.plan_batch(&self.registry, None, output.items, &calls)?;
+                if let Some(s) = &r.session
+                    && let Err(error) = s.reserve_receipts(&r, 1)
+                {
+                    // The new batch never reached the host. Keep all earlier
+                    // receipts and a small failed turn for duplicate recovery.
+                    r.calls.truncate(first);
+                    r.input.truncate(previous);
+                    return Err(error);
+                }
                 self.checkpoint(&mut r, peer)?;
                 for e in &r.calls[first..] {
                     peer.event("tool.requested", e.fields())?
@@ -1229,6 +1253,9 @@ impl Engine {
             });
             let count = if paired { 2 } else { 1 };
             let group = &queue[..count];
+            if let Some(s) = &r.session {
+                s.reserve_receipts(r, count)?;
+            }
             for (idx, call) in group {
                 let e = &mut r.calls[*idx];
                 if e.ask {
