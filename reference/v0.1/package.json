@@ -46,7 +46,7 @@
     "verify": "npm run typecheck && npm run build && npm test && npm run test:package"
   },
   "dependencies": {
-    "eventsource-parser": "4.1.3",
+    "eventsource-parser": "4.1.4",
     "jose": "6.3.1",
     "oauth4webapi": "3.8.9",
     "zod": "4.6.7"
