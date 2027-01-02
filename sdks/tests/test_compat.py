@@ -19,6 +19,26 @@ spec.loader.exec_module(compat)
 
 
 class CompatibilityTests(unittest.TestCase):
+    def test_dotnet_first_use_cannot_register_temporary_tools_or_certificates(self):
+        inherited = {'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': '1',
+                     'DOTNET_GENERATE_ASPNET_CERTIFICATE': 'true'}
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', inherited):
+            env = compat.isolated_env(Path(temporary))
+            self.assertEqual(env.get('DOTNET_ADD_GLOBAL_TOOLS_TO_PATH'), '0')
+            self.assertEqual(env.get('DOTNET_GENERATE_ASPNET_CERTIFICATE'), '0')
+            self.assertEqual(Path(env['DOTNET_CLI_HOME']), Path(temporary) / 'dotnet-home')
+            self.assertTrue(Path(env['DOTNET_CLI_HOME']).is_dir())
+            for name, value in inherited.items():
+                self.assertEqual(compat.os.environ[name], value)
+
+    def test_dotnet_build_does_not_share_a_compiler_that_can_lock_temp_files(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'UseSharedCompilation': 'true'}):
+            root = Path(temporary)
+            env = compat.isolated_env(root)
+            self.assertTrue(Path(env['TEMP']).is_relative_to(root))
+            self.assertEqual(env.get('UseSharedCompilation'), 'false')
+            self.assertEqual(compat.os.environ['UseSharedCompilation'], 'true')
+
     def test_selected_archive_members_only_and_duplicate_rejection(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

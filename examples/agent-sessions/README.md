@@ -2,7 +2,12 @@
 
 Three equivalent examples use a fixed synthetic catalog (17 pencils). Default runs are offline: no login, Core process, network or inference. They import the installed SDK, exercise its image guard and format an explicit fixture with escaped inline citations. Fixture success does **not** establish live capability/model/account support or native persistence.
 
-Use a fresh [local build](../../docs/LOCAL-BUILD.md) of all three packages. These examples target `1.0.0-rc.1` (Python `1.0.0rc1`). Published 0.8.1 lacks the session APIs. Keep development installs and caches isolated from public packages. The .NET project selects the SDK host's runtime identifier. The following PowerShell commands assume the repository root and fresh packages under `out/local`.
+These examples use `1.0.0-rc.1` (Python `1.0.0rc1`). Stable 0.8.1 lacks the session APIs. Choose one package source in a fresh checkout.
+
+- **Published candidate**. [Download, keep and verify the release assets](../../docs/RC-TESTING.md#verify-the-published-candidate) at the annotated tag. After verification, copy just the three archives for [your platform](../../docs/GUIDE.md#install-the-sdk) from `out/packages/` into a new `out/local/`. The wheel uses the Python suffix, while npm and NuGet use the runtime identifier. For Windows x64, choose the `win_amd64` wheel and both `win-x64` archives.
+- **Local development**. [Build all three SDKs](../../docs/LOCAL-BUILD.md#choose-a-build) in a separate checkout and use its `out/local/`.
+
+Keep package caches and profiles separate. The .NET project selects the SDK host's runtime identifier. Run the following PowerShell commands from the checkout root with one wheel, one npm archive and one NuGet package in `out/local/`.
 
 ```powershell
 python -m venv .tmp/catalog-env

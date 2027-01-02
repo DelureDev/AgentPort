@@ -71,6 +71,35 @@ class SelectionTests(unittest.TestCase):
 
 
 class LocalOptionTests(unittest.TestCase):
+    def test_dotnet_discovery_and_consumers_disable_first_use_writes(self):
+        import tempfile
+        inherited = {'USESHAREDCOMPILATION': 'true',
+                     'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': '1',
+                     'DOTNET_GENERATE_ASPNET_CERTIFICATE': 'true'}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(verify.os.environ, inherited):
+            root = Path(directory)
+            with (patch.object(sys, 'argv', ['verify_install.py', directory]),
+                  patch.object(release, 'verify'),
+                  patch.object(verify, 'select_artifacts', return_value=(root,) * 3),
+                  patch.object(verify, 'host_rid', return_value='win-x64'),
+                  patch.object(verify.shutil, 'which', side_effect=lambda name: name),
+                  patch.object(verify, 'check_node'),
+                  patch.object(Path, 'is_file', return_value=True),
+                  patch.object(verify.subprocess, 'check_output', return_value='8.0.428 [sdk]') as discovery,
+                  patch.object(verify, 'run', side_effect=RuntimeError('before install')) as consumer):
+                with self.assertRaisesRegex(RuntimeError, 'before install'):
+                    verify.main()
+            self.assertEqual(discovery.call_args.args[0], ['dotnet', '--list-sdks'])
+            env = consumer.call_args.args[2]
+            self.assertEqual(env.get('DOTNET_ADD_GLOBAL_TOOLS_TO_PATH'), '0')
+            self.assertEqual(env.get('DOTNET_GENERATE_ASPNET_CERTIFICATE'), '0')
+            self.assertEqual([v for k, v in env.items() if k.upper() == 'USESHAREDCOMPILATION'], ['false'])
+            self.assertEqual(Path(env['DOTNET_CLI_HOME']), consumer.call_args.args[1] / 'dotnet-home')
+            self.assertEqual(discovery.call_args.kwargs['env'], env)
+            self.assertFalse(Path(env['DOTNET_CLI_HOME']).exists())
+            for name, value in inherited.items():
+                self.assertEqual(verify.os.environ[name], value)
+
     def test_explicit_local_option_dispatch(self):
         import tempfile
         for local in [False, True]:

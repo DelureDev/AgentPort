@@ -128,7 +128,9 @@ Follow real events, pause or cancel, and opt into encrypted checkpoints to resum
 
 ## Testing the 1.0 release candidate
 
-Source version `1.0.0-rc.1` adds one-shot image inspection, opt-in web search and persistent agent conversations. Use a [local build](docs/LOCAL-BUILD.md) and a disposable profile to [try the catalog examples](examples/agent-sessions/README.md) or [test your own app](docs/RC-TESTING.md). Check [compatibility with 0.8.1](docs/COMPATIBILITY.md), [verification limits](docs/VERIFICATION.md) and the [roadmap](ROADMAP.md). The signed stable downloads above still install 0.8.1.
+[AgentPort 1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) adds one-shot image inspection, opt-in web search and persistent agent conversations. [Verify the candidate packages](docs/RC-TESTING.md#verify-the-published-candidate) or [build locally](docs/LOCAL-BUILD.md). Use a disposable profile to [try the catalog examples](examples/agent-sessions/README.md) or [test your own app](docs/RC-TESTING.md#exercise-an-application).
+
+The stable downloads above still install 0.8.1. Check [upgrade compatibility](docs/COMPATIBILITY.md), [verification results and limits](docs/VERIFICATION.md#published-release-candidate) and the [roadmap](ROADMAP.md).
 
 ## Account and data safety
 

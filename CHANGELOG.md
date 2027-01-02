@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.0.0-rc.1 · Unreleased · Protocol 1 extensions
+## Unreleased · Verification tools
+
+- Keep temporary .NET tools out of the user's Windows `PATH` and disable development certificate generation during installation and compatibility tests. Compile the test projects without a shared compiler so Windows can remove the temporary files. For the original 1.0.0-rc.1 verification scripts, use the [tagged checkout instructions](docs/RC-TESTING.md#verify-the-published-candidate).
+
+## [1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) · January 2, 2027 · Protocol 1 extensions
+
+[Verify and try the prerelease](docs/RC-TESTING.md#verify-the-published-candidate) · [Results on all four platforms](docs/VERIFICATION.md#published-release-candidate) · Stable downloads remain on 0.8.1.
 
 - Add [bounded PNG and JPEG inspection](docs/VISION.md), optional [hosted web search](docs/WEB-SEARCH.md), [owner-bound sessions](docs/AGENT-SESSIONS.md) and SDK capability checks in Python, Node and .NET.
 - Keep an atomic, explicitly resumable journal per session. Scope host tools to the approved names and carry only selected text observations between operations.

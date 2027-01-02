@@ -19,7 +19,7 @@
 
 ## Testing AgentPort 1.0
 
-The `1.0.0-rc.1` source tree adds three features to 0.8.1. Read the [migration and compatibility guide](COMPATIBILITY.md) and [build locally](LOCAL-BUILD.md) before trying the [catalog examples](../examples/agent-sessions/README.md).
+[Verify the 1.0.0-rc.1 packages](RC-TESTING.md#verify-the-published-candidate) or [build locally](LOCAL-BUILD.md). Check [compatibility with 0.8.1](COMPATIBILITY.md) and [what passed on the four platforms](VERIFICATION.md#published-release-candidate) before trying the [catalog examples](../examples/agent-sessions/README.md).
 
 [Application test plan](RC-TESTING.md) · [Руководство на русском](GUIDE.ru.md) · [Capabilities and compatibility](CAPABILITIES.md) · [One-shot Vision](VISION.md) · [Search and citations](WEB-SEARCH.md) · [Agent Sessions](AGENT-SESSIONS.md) · [Requirements in Russian](AGENTPORT-1.0-SPEC.ru.md)
 

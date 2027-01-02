@@ -4,7 +4,25 @@
 
 January 2, 2027 · [Scope](../ROADMAP.md#path-to-10--personal-agents) · [Compatibility](COMPATIBILITY.md) · [Application test plan](RC-TESTING.md) · [Owner checks](LIVE-CHECKS.md)
 
-The local results below cover the source revisions indicated. See the [source PR](https://github.com/DelureDev/AgentPort/pull/28) for checks on each subsequent revision. The unsigned candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Core tests and workloads used `bc1366c`. Fresh SDK builds and installation checks used the tree in `57a923a` with the same Core and the callback fixes. The additional cancellation checks in `0a1aa02` used those installed packages. Windows x64 used GNU, Linux x64 used Debian. Historical results below apply only to their own revisions.
+### Published release candidate
+
+[AgentPort 1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) is an immutable prerelease for application testing. Python uses `1.0.0rc1`. The stable helper still downloads 0.8.1. [Reproduce the candidate checks](RC-TESTING.md#verify-the-published-candidate) from the annotated tag.
+
+| Check | Result | Evidence and limits |
+| --- | --- | --- |
+| Source and compatibility | Passed | [PR #28](https://github.com/DelureDev/AgentPort/pull/28) passed [SDK and reference checks](https://github.com/DelureDev/AgentPort/actions/runs/53218813055), the [0.8.1 walkthrough](https://github.com/DelureDev/AgentPort/actions/runs/53218812934) and [native tests](https://github.com/DelureDev/AgentPort/actions/runs/53218812979) on the final head. The four targets covered vault reopen, signed 0.8.1 compatibility, storage upgrades and 100 delayed approvals per SDK. [Verify](https://github.com/DelureDev/AgentPort/actions/runs/53220507335) and [Native](https://github.com/DelureDev/AgentPort/actions/runs/53220507317) passed on the merged source. |
+| Build and installation | Passed | [Release](https://github.com/DelureDev/AgentPort/actions/runs/53221415737/attempts/2) completed all 16 jobs on [`f6fe7a5`](https://github.com/DelureDev/AgentPort/commit/f6fe7a52c7002d1a903e673b3a54ce2bbab6a685). The first attempt timed out waiting for a macOS runner. The same run resumed with that job. Four runners installed the approved package bytes before signing. |
+| Signed manifest | Passed | [The reviewed commit](https://github.com/DelureDev/AgentPort/commit/e0e4a828ea35da170478545d84aa6a17d6cdc33f) adds only the [candidate descriptor](https://github.com/DelureDev/AgentPort/blob/v1.0.0-rc.1/release/agentport-candidate.json). [Verify](https://github.com/DelureDev/AgentPort/actions/runs/53225018585) passed. Node.js and OpenSSL verified the project signature. The SHA-256 of `agentport-release.json` is `f06baeaece1f2c61e9e02ac1bd7db1a208d108cbbfce6fff4d1af0474335fb80`. |
+| Public installation | Passed | The [tagged workflow](https://github.com/DelureDev/AgentPort/actions/runs/53225713831) downloaded and verified all 16 assets anonymously on each target. All four wheels, four npm archives and four NuGet packages passed on their own platforms. Each job checked matching Core hashes, installed examples, consent, disconnection and the offline walkthrough. |
+| Local reproduction | Passed | A fresh Windows checkout repeated the public and saved-file checks and ran the catalog examples. Repackaging from the original runtimes produced identical wheels and npm member contents. The Windows repack stored the Core as `0644` in each npm archive. The originals use `0755`. NuGet packaging metadata and assembly bytes differed, with matching native files and managed method bodies. The signed manifest covers the original packages. |
+
+The checks used disposable profiles and synthetic inputs. Live account and model behavior, independent security assessment and third-party application reports remain open. The [project signature](SIGNING.md) is separate from platform signing and notarization.
+
+**Windows verifier issue.** The original installation and compatibility checks could leave entries for deleted .NET tool directories in the user's `PATH`. The development scripts now disable this first-use behavior. Repeating both checks with the published Windows packages left the user `PATH` unchanged. For the immutable RC1 tag, use the [terminal settings](RC-TESTING.md#verify-the-published-candidate) before running `--public`.
+
+### Development checks
+
+The local results below cover the source revisions indicated. The unsigned builds used `1.0.0-rc.1` (Python `1.0.0rc1`). Core tests and workloads used `bc1366c`. Fresh SDK builds and installation checks used the tree in `57a923a` with the same Core and the callback fixes. The additional cancellation checks in `0a1aa02` used those installed packages. Windows x64 used GNU, Linux x64 used Debian. Historical results below apply only to their own revisions.
 
 | Check | Result | Evidence and limits |
 | --- | --- | --- |
@@ -17,16 +35,13 @@ The local results below cover the source revisions indicated. See the [source PR
 | Upgrade and downgrade | Passed | Signed 0.8.1 fixtures ran in both SDK/Core directions, including a previously compiled C# consumer. Encrypted [storage rehearsal](COMPATIBILITY.md#reproduce-the-offline-matrix) with a synthetic vault went from 0.8.1 to candidate, back to 0.8.1 and through candidate reopen on both hosts. |
 | Dependencies and package contents | Passed | Cargo audit examined 328 locked dependencies. npm audits, Actionlint and 255 generated dependency notices with zero missing items passed. Review [the license supplements](THIRD_PARTY_NOTICES.md) before distribution. |
 | Linux ARM64 emulation | Passed | The `6c59013` packages ran under QEMU including installed examples, MCP, signed-out diagnostics, compatibility and Python staging. The four-phase storage test also passed with `bc1366c`, and the `0a1aa02` cancellation checks passed 100 cycles per SDK. The native ARM64 gate is separate. |
-| Hosted SDK and reference checks | Passed | [Verify](https://github.com/DelureDev/AgentPort/actions/runs/53216409756) at `6c59013`. The [public walkthrough](https://github.com/DelureDev/AgentPort/actions/runs/53216409790) verified the signed stable 0.8.1 packages on all four targets. |
-| Native source PR | Passed | [Native on `6c59013`](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) installed and tested all three SDKs on Windows x64, macOS ARM64 and Linux x64 and ARM64. Each runner passed the native vault, prior SDK/Core checks and four storage phases. Binaries stayed on the runners. See the [PR checks](https://github.com/DelureDev/AgentPort/pull/28/checks) for the later cancellation test. |
-| Signed candidate | Not run | A [Release](https://github.com/DelureDev/AgentPort/actions/workflows/release.yml) run requires owner approval for the exact merged source. Check the release run and [public candidate workflow](https://github.com/DelureDev/AgentPort/actions/workflows/candidate.yml) separately for signed installation evidence. |
 | Live model and account checks | Not run | No subscription inference, remote search or OAuth sign-in. Account eligibility, actual image support and provider-specific citation offsets need independent live confirmation. |
 | External security assessment and application pilots | Not run | The [internal threat model](AgentPort-threat-model.md), independent code reviews and synthetic hosts are available for the reviewers. Real application reports remain open. |
 | Registry and platform signing | Blocked | [Registry ownership and trusted publishing](PACKAGING.md) need external evidence. Authenticode, Developer ID and notarization require separate signing identities. |
 
 ### Hosted PR executable sizes
 
-The [four-platform build](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) recorded these byte counts for `6c59013`. Each host's local wheel, npm archive and NuGet package embedded identical Core bytes. The table covers the unsigned PR builds only.
+The [earlier PR measurements](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) at `6c59013` and the [Release jobs](https://github.com/DelureDev/AgentPort/actions/runs/53221415737/attempts/2) at `f6fe7a5` recorded the same byte counts. Each published archive includes its platform's full Core.
 
 | Target | Base | Full |
 | --- | ---: | ---: |
