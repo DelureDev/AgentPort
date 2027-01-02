@@ -1,0 +1,8 @@
+{
+  "channel": "rc",
+  "manifestSha256": "f06baeaece1f2c61e9e02ac1bd7db1a208d108cbbfce6fff4d1af0474335fb80",
+  "project": "AgentPort",
+  "schema": 1,
+  "source": "f6fe7a52c7002d1a903e673b3a54ce2bbab6a685",
+  "version": "1.0.0-rc.1"
+}
