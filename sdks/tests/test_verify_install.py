@@ -73,7 +73,8 @@ class SelectionTests(unittest.TestCase):
 class LocalOptionTests(unittest.TestCase):
     def test_dotnet_discovery_and_consumers_disable_first_use_writes(self):
         import tempfile
-        inherited = {'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': '1',
+        inherited = {'USESHAREDCOMPILATION': 'true',
+                     'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': '1',
                      'DOTNET_GENERATE_ASPNET_CERTIFICATE': 'true'}
         with tempfile.TemporaryDirectory() as directory, patch.dict(verify.os.environ, inherited):
             root = Path(directory)
@@ -92,6 +93,7 @@ class LocalOptionTests(unittest.TestCase):
             env = consumer.call_args.args[2]
             self.assertEqual(env.get('DOTNET_ADD_GLOBAL_TOOLS_TO_PATH'), '0')
             self.assertEqual(env.get('DOTNET_GENERATE_ASPNET_CERTIFICATE'), '0')
+            self.assertEqual([v for k, v in env.items() if k.upper() == 'USESHAREDCOMPILATION'], ['false'])
             self.assertEqual(Path(env['DOTNET_CLI_HOME']), consumer.call_args.args[1] / 'dotnet-home')
             self.assertEqual(discovery.call_args.kwargs['env'], env)
             self.assertFalse(Path(env['DOTNET_CLI_HOME']).exists())

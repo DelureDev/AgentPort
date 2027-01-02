@@ -89,7 +89,7 @@ The coordinator creates the annotated tag, checks its remote target, publishes t
 
 Use a trusted checkout of the exact annotated RC tag with its parent available. Confirm the [public key](SIGNING.md) independently. With all sixteen downloaded assets arranged under `out/packages` and `out/proofs`, the first command verifies the local files without installing them. The second runs the public end-to-end check with temporary downloads and installed consumers. For that check install the TypeScript compiler dependencies as described above. Run it only after publication.
 
-For `v1.0.0-rc.1`, set the [two temporary .NET environment variables](RC-TESTING.md#verify-the-published-candidate) before `--public`. The original tagged tools predate the fix that prevents a temporary tools directory from being added to the user's Windows `PATH`.
+For `v1.0.0-rc.1`, set the [temporary .NET environment variables](RC-TESTING.md#verify-the-published-candidate) before `--public`. The original tagged tools predate the fix that prevents a temporary tools directory from being added to the user's Windows `PATH`.
 
 ```sh
 python scripts/verify_candidate.py --out out

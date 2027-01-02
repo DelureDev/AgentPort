@@ -27,14 +27,15 @@ The first revision is the [reviewed commit](https://github.com/DelureDev/AgentPo
 
 **To run the checks in temporary directories**, open a fresh terminal at the root of the tagged checkout. The original RC1 verifier creates a temporary .NET CLI home. On Windows, .NET can add its tools directory to your user `PATH` even though the directory is later removed. Disable [first-use changes](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-environment-variables#dotnet_add_global_tools_to_path) in that terminal before running `--public`.
 
-In PowerShell, run these two commands.
+The last setting prevents a shared C# compiler from holding temporary files open. In PowerShell, run these commands.
 
 ```powershell
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = '0'
+$env:UseSharedCompilation = 'false'
 ```
 
-In Bash or Zsh, use `export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0 DOTNET_GENERATE_ASPNET_CERTIFICATE=0`.
+In Bash or Zsh, use `export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0 DOTNET_GENERATE_ASPNET_CERTIFICATE=0 UseSharedCompilation=false`.
 
 Then run the following in the same terminal.
 

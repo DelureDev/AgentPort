@@ -31,6 +31,14 @@ class CompatibilityTests(unittest.TestCase):
             for name, value in inherited.items():
                 self.assertEqual(compat.os.environ[name], value)
 
+    def test_dotnet_build_does_not_share_a_compiler_that_can_lock_temp_files(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'UseSharedCompilation': 'true'}):
+            root = Path(temporary)
+            env = compat.isolated_env(root)
+            self.assertTrue(Path(env['TEMP']).is_relative_to(root))
+            self.assertEqual(env.get('UseSharedCompilation'), 'false')
+            self.assertEqual(compat.os.environ['UseSharedCompilation'], 'true')
+
     def test_selected_archive_members_only_and_duplicate_rejection(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

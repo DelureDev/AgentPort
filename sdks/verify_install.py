@@ -87,6 +87,9 @@ def dotnet_environment(root):
         "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
         "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "1",
         "DOTNET_NOLOGO": "1",
+        # A compiler server can retain loaded analyzers under the temporary
+        # directory after dotnet exits, preventing Windows from removing it.
+        "UseSharedCompilation": "false",
     }
 
 
@@ -131,7 +134,7 @@ def main():
             parser.error("temporary directory must be outside the repository; set TMPDIR/TEMP")
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(("PIP_", "NPM_CONFIG_"))
-               and key.upper() not in {"PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS"}}
+               and key.upper() not in {"PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS", "USESHAREDCOMPILATION"}}
         env.update({"npm_config_cache": str(root / "npm-cache"),
                     "npm_config_userconfig": str(root / "npmrc"),
                     "npm_config_globalconfig": str(root / "npmrc-global"),
