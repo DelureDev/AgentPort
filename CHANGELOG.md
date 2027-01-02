@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Verification tools
+
+- Keep temporary .NET tools out of the user's Windows `PATH` and disable development certificate generation during installation and compatibility tests. For the original 1.0.0-rc.1 verification scripts, use the [tagged checkout instructions](docs/RC-TESTING.md#verify-the-published-candidate).
+
 ## [1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) · January 2, 2027 · Protocol 1 extensions
 
 [Verify and try the prerelease](docs/RC-TESTING.md#verify-the-published-candidate) · [Results on all four platforms](docs/VERIFICATION.md#published-release-candidate) · Stable downloads remain on 0.8.1.

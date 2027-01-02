@@ -75,6 +75,21 @@ def profile():
     return "sdk-verify-" + uuid.uuid4().hex
 
 
+def dotnet_environment(root):
+    # A fresh CLI home triggers .NET first-use setup. On Windows the SDK can
+    # append its temporary tools directory to the user's persistent PATH.
+    home = root / "dotnet-home"
+    home.mkdir(parents=True, exist_ok=True)
+    return {
+        "DOTNET_CLI_HOME": str(home),
+        "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "0",
+        "DOTNET_GENERATE_ASPNET_CERTIFICATE": "0",
+        "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+        "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "1",
+        "DOTNET_NOLOGO": "1",
+    }
+
+
 def check_node(parser, node, interop):
     minimum = 24 if interop else 22
     if int(subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[0]) < minimum:
@@ -110,11 +125,6 @@ def main():
     compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
     if not compiler.is_file():
         parser.error("run npm --prefix sdks/typescript ci --ignore-scripts first")
-    versions = subprocess.check_output([dotnet, "--list-sdks"], text=True)
-    sdks = re.findall(r"^(8\.0\.\d+) \[", versions, re.MULTILINE)
-    if not sdks:
-        parser.error(".NET SDK 8 is required; this verifier never downloads an SDK")
-    sdk = max(sdks, key=lambda version: tuple(map(int, version.split("."))))
     with tempfile.TemporaryDirectory(prefix="agentport-installed-") as temporary:
         root = Path(temporary).resolve()
         if root == REPO or REPO in root.parents:
@@ -128,11 +138,8 @@ def main():
                     "NUGET_PACKAGES": str(root / "nuget-packages"),
                     "NUGET_HTTP_CACHE_PATH": str(root / "nuget-http-cache"),
                     "NUGET_SCRATCH": str(root / "nuget-scratch"),
-                    "DOTNET_CLI_HOME": str(root / "dotnet-home"),
-                    "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
-                    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-                    "DOTNET_NOLOGO": "1", "PYTHONNOUSERSITE": "1",
-                    "PIP_CONFIG_FILE": os.devnull, "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "1"})
+                    "PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull})
+        env.update(dotnet_environment(root))
         # Prevent any SDK/core from resolving the user's real profile directories.
         for name, relative in {
             "HOME": "home", "USERPROFILE": "home", "APPDATA": "home/AppData/Roaming",
@@ -142,6 +149,11 @@ def main():
             directory = root / relative
             directory.mkdir(parents=True, exist_ok=True)
             env[name] = str(directory)
+        versions = subprocess.check_output([dotnet, "--list-sdks"], cwd=root, env=env, text=True)
+        sdks = re.findall(r"^(8\.0\.\d+) \[", versions, re.MULTILINE)
+        if not sdks:
+            parser.error(".NET SDK 8 is required; this verifier never downloads an SDK")
+        sdk = max(sdks, key=lambda version: tuple(map(int, version.split("."))))
         # venv uses the bundled ensurepip, then installs only our local wheel.
         run([sys.executable, "-m", "venv", root / "python"], root, env)
         python = root / "python" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")

@@ -25,7 +25,18 @@ git rev-parse HEAD~1
 
 The first revision is the [reviewed commit](https://github.com/DelureDev/AgentPort/commit/e0e4a828ea35da170478545d84aa6a17d6cdc33f) `e0e4a828ea35da170478545d84aa6a17d6cdc33f`. The second is the [package source](https://github.com/DelureDev/AgentPort/commit/f6fe7a52c7002d1a903e673b3a54ce2bbab6a685) `f6fe7a52c7002d1a903e673b3a54ce2bbab6a685`. The review adds only the manifest descriptor. Stop on any mismatch.
 
-**To run the checks in temporary directories**, use the following commands at the root of that checkout.
+**To run the checks in temporary directories**, open a fresh terminal at the root of the tagged checkout. The original RC1 verifier creates a temporary .NET CLI home. On Windows, .NET can add its tools directory to your user `PATH` even though the directory is later removed. Disable [first-use changes](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-environment-variables#dotnet_add_global_tools_to_path) in that terminal before running `--public`.
+
+In PowerShell, run these two commands.
+
+```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = '0'
+```
+
+In Bash or Zsh, use `export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0 DOTNET_GENERATE_ASPNET_CERTIFICATE=0`.
+
+Then run the following in the same terminal.
 
 ```sh
 npm --prefix sdks/typescript ci --ignore-scripts

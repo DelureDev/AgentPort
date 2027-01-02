@@ -19,7 +19,7 @@ import zipfile
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'sdks'))
 import package_release as packages
-from verify_install import host_rid
+from verify_install import dotnet_environment, host_rid
 
 HELPERS = REPO / 'scripts/compat'
 LEGACY = '0.8.1'
@@ -87,13 +87,12 @@ def isolated_env(root):
     env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     for key, leaf in {'HOME':'home','USERPROFILE':'home','APPDATA':'home/AppData/Roaming','LOCALAPPDATA':'home/AppData/Local',
                       'XDG_DATA_HOME':'data','XDG_CONFIG_HOME':'config','XDG_CACHE_HOME':'cache',
-                      'DOTNET_CLI_HOME':'dotnet-home','NUGET_PACKAGES':'nuget','NUGET_HTTP_CACHE_PATH':'nuget-http',
+                      'NUGET_PACKAGES':'nuget','NUGET_HTTP_CACHE_PATH':'nuget-http',
                       'NUGET_SCRATCH':'nuget-scratch','TMP':'temp','TEMP':'temp','TMPDIR':'temp'}.items():
         directory = root / leaf
         directory.mkdir(parents=True, exist_ok=True)
         env[key] = str(directory)
-    env.update(DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1',
-               DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='1')
+    env.update(dotnet_environment(root))
     return env
 
 

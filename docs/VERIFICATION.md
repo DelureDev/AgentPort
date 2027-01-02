@@ -18,6 +18,8 @@ January 2, 2027 · [Scope](../ROADMAP.md#path-to-10--personal-agents) · [Compat
 
 The checks used disposable profiles and synthetic inputs. Live account and model behavior, independent security assessment and third-party application reports remain open. The [project signature](SIGNING.md) is separate from platform signing and notarization.
 
+**Windows verifier issue.** The original installation and compatibility checks could leave entries for deleted .NET tool directories in the user's `PATH`. The development scripts now disable this first-use behavior. Repeating both checks with the published Windows packages left the user `PATH` unchanged. For the immutable RC1 tag, use the [terminal settings](RC-TESTING.md#verify-the-published-candidate) before running `--public`.
+
 ### Development checks
 
 The local results below cover the source revisions indicated. The unsigned builds used `1.0.0-rc.1` (Python `1.0.0rc1`). Core tests and workloads used `bc1366c`. Fresh SDK builds and installation checks used the tree in `57a923a` with the same Core and the callback fixes. The additional cancellation checks in `0a1aa02` used those installed packages. Windows x64 used GNU, Linux x64 used Debian. Historical results below apply only to their own revisions.

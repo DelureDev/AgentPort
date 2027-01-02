@@ -55,6 +55,8 @@ These commitments apply from a stable 1.0 release.
 
 ## Reproduce the offline matrix
 
+For these development tests use the current trusted scripts, which disable .NET first-use changes in temporary homes. The original `v1.0.0-rc.1` compatibility runner discards inherited .NET settings and can leave a temporary directory on the user's Windows `PATH`. To verify the signed release itself, follow the [tagged checkout procedure](RC-TESTING.md#verify-the-published-candidate).
+
 Run from a trusted source checkout after building all three local SDKs. Supply the original signed 0.8.1 fixture directory containing `proofs/` and `packages/`. The [storage rehearsal](CAPABILITIES.md#upgrade-rehearsal) also requires the 0.8.1 source revision in local Git history and cached dependencies for both lockfiles.
 
 ```sh

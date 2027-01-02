@@ -8,6 +8,15 @@
 
 Для проверки опубликованных пакетов возьмите чистую копию репозитория на теге `v1.0.0-rc.1` с родительским коммитом. Сверьте [обе ревизии](RC-TESTING.md#verify-the-published-candidate) и [отпечаток открытого ключа](SIGNING.md#verify-before-installing) с доверенным источником. Понадобятся Python 3.13, Node.js 24 с npm и .NET SDK 8. В корне этой копии выполните команды по порядку.
 
+В Windows при первом запуске .NET SDK может добавить путь к временному каталогу в пользовательский `PATH`. Для скриптов из тега `v1.0.0-rc.1` отключите добавление этого пути и создание сертификата разработки. Откройте отдельное окно PowerShell и задайте параметры только для него.
+
+```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = '0'
+```
+
+В Bash или Zsh используйте `export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0 DOTNET_GENERATE_ASPNET_CERTIFICATE=0`. В том же терминале запустите проверку.
+
 ```sh
 npm --prefix sdks/typescript ci --ignore-scripts
 python scripts/verify_candidate.py --public
