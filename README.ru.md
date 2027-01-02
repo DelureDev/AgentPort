@@ -217,7 +217,9 @@ python3 -m venv .tmp/first-chat-venv
 
 [Как встроить персонального агента](docs/GUIDE.ru.md) · [Примеры для Python, JavaScript и C#](examples/agent-sessions/README.md)
 
-В исходниках `1.0.0-rc.1` доступны анализ изображений, поиск в интернете с источниками и длительные диалоги с инструментами приложения. Для проверки [соберите ядро и SDK](docs/LOCAL-BUILD.md) и [запустите пример с каталогом](examples/agent-sessions/README.md) в отдельном профиле. Ссылки на подписанные стабильные пакеты по-прежнему ведут на 0.8.1. См. [ТЗ](docs/AGENTPORT-1.0-SPEC.ru.md), [дорожную карту](ROADMAP.md), [совместимость](docs/COMPATIBILITY.md) и [результаты проверок](docs/VERIFICATION.md).
+В [AgentPort 1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) доступны анализ изображений, поиск в интернете с источниками и длительные диалоги с инструментами приложения. [Проверьте подпись и пакеты](docs/GUIDE.ru.md#проверка-без-входа) или [соберите ядро и SDK](docs/LOCAL-BUILD.md). Для [примера с каталогом](examples/agent-sessions/README.md) и [проверки своего приложения](docs/RC-TESTING.md#exercise-an-application) используйте отдельный профиль.
+
+Стабильные пакеты по-прежнему имеют версию 0.8.1. См. [ТЗ](docs/AGENTPORT-1.0-SPEC.ru.md), [дорожную карту](ROADMAP.md), [совместимость](docs/COMPATIBILITY.md) и [результаты проверок](docs/VERIFICATION.md#published-release-candidate).
 
 ## Аккаунт и данные
 

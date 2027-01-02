@@ -7,12 +7,46 @@ Use a disposable app profile and synthetic inputs. Start without connecting an a
 ## Choose a build
 
 - **From source**, use the [local build instructions](LOCAL-BUILD.md) and build all SDKs from a single reviewed revision. Keep unsigned packages on the build host.
-- **For a published candidate**, follow [candidate verification](RELEASE.md#verify-an-already-published-candidate) from its exact annotated tag. Install the matching verified wheel, npm archive or NuGet package in a fresh environment. The version is `1.0.0-rc.1`, spelled `1.0.0rc1` in Python.
+- **For the [published prerelease](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1)**, use [the checks below](#verify-the-published-candidate). Its version is `1.0.0-rc.1`, spelled `1.0.0rc1` in Python.
 - The stable [one-step download](SIGNING.md#download-and-verify-in-one-step) still targets 0.8.1. Do not mix the SDK or bundled executable from another distribution into the application.
+
+## Verify the published candidate
+
+Use Git, Python 3.13 with pip and venv, Node.js 24 with npm and .NET SDK 8. The supported targets are Windows x64, macOS ARM64 and Linux x64 or ARM64 with glibc 2.35 or later. Use `py -3.13` or `python3` in place of `python` if needed.
+
+Get the annotated tag and its parent in a fresh directory. Compare the commit, package source and [public key fingerprint](SIGNING.md#verify-before-installing) with a trusted record before running any code.
+
+```sh
+git clone --branch v1.0.0-rc.1 --depth 2 https://github.com/DelureDev/AgentPort.git AgentPort-rc1
+cd AgentPort-rc1
+git rev-parse HEAD
+git rev-parse HEAD~1
+```
+
+The first revision is the [reviewed commit](https://github.com/DelureDev/AgentPort/commit/e0e4a828ea35da170478545d84aa6a17d6cdc33f) `e0e4a828ea35da170478545d84aa6a17d6cdc33f`. The second is the [package source](https://github.com/DelureDev/AgentPort/commit/f6fe7a52c7002d1a903e673b3a54ce2bbab6a685) `f6fe7a52c7002d1a903e673b3a54ce2bbab6a685`. The review adds only the manifest descriptor. Stop on any mismatch.
+
+**To run the checks in temporary directories**, use the following commands at the root of that checkout.
+
+```sh
+npm --prefix sdks/typescript ci --ignore-scripts
+python scripts/verify_candidate.py --public
+```
+
+The verifier downloads all 16 assets, checks the release, signature and embedded runtimes, then installs and tests the three SDKs for this host. Expect `PASS signed public prerelease and installed SDKs` followed by the reviewed commit. The tests use synthetic data without ChatGPT sign-in or model calls.
+
+**To keep the packages for an application**, download the [16 release assets](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) into a new `out` directory in the same tagged checkout. Put `agentport-release.json` and `agentport-release.sig` in `out/proofs/`. Put the twelve SDK archives, `SHA256SUMS` and `THIRD_PARTY_NOTICES.md` in `out/packages/`. Exclude GitHub's automatic source archives. Preserve filenames and bytes.
+
+```sh
+python scripts/verify_candidate.py --out out
+```
+
+This command verifies the saved files without installing them. Require `PASS signed candidate inventory, descriptor and embedded Core hashes` with the same commit before installing a verified archive for your platform in a fresh environment. You can also run `python scripts/check_live.py --offline --packages out/packages` to try the Python wheel in a temporary environment. See the [release checks and limits](VERIFICATION.md#published-release-candidate).
 
 ## Exercise an application
 
-Start with the [catalog walkthrough](../examples/agent-sessions/README.md), then exercise the same cases in the host's own workflow. Keep one result per application, SDK, platform and build. A wrapper around the sample does not count as an independent application.
+To try the [catalog walkthrough](../examples/agent-sessions/README.md) with the verified downloads, copy the three archives for [your platform](GUIDE.md#install-the-sdk) into a new `out/local/` in the tagged checkout. Leave the originals in `out/packages/`. Use the walkthrough's install commands without rebuilding. The default examples use a synthetic catalog of 17 pencils.
+
+Then exercise the same cases in the host's own workflow. Keep one result per application, SDK, platform and build. A wrapper around the sample does not count as an independent application.
 
 | Scenario | What to check |
 | --- | --- |

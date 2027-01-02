@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.0.0-rc.1 · Unreleased · Protocol 1 extensions
+## [1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) · January 2, 2027 · Protocol 1 extensions
+
+[Verify and try the prerelease](docs/RC-TESTING.md#verify-the-published-candidate) · [Results on all four platforms](docs/VERIFICATION.md#published-release-candidate) · Stable downloads remain on 0.8.1.
 
 - Add [bounded PNG and JPEG inspection](docs/VISION.md), optional [hosted web search](docs/WEB-SEARCH.md), [owner-bound sessions](docs/AGENT-SESSIONS.md) and SDK capability checks in Python, Node and .NET.
 - Keep an atomic, explicitly resumable journal per session. Scope host tools to the approved names and carry only selected text observations between operations.

@@ -60,8 +60,8 @@ Each stage needs regression tests, an independent review of substantive changes,
 | --- | --- | --- |
 | 0–6 | Implemented | [Protocol 1](docs/PROTOCOL.md), isolated image inspection and search, owner-bound sessions, journal recovery and synthetic combined scenarios across the three SDK families. |
 | 7 | Local engineering complete | [Verification results](docs/VERIFICATION.md#development-toward-10) cover diagnostics, real MCP test servers, interruption, cancellation, sustained workloads, resource samples, [upgrade checks](docs/COMPATIBILITY.md), [English](docs/GUIDE.md) and [Russian](docs/GUIDE.ru.md) guides and [host examples](examples/agent-sessions/README.md). See the external distribution prerequisites below. |
-| 8 | Candidate preparation | Source metadata `1.0.0-rc.1`, Python `1.0.0rc1`. Review the [proposed contract](docs/COMPATIBILITY.md#candidate-api-freeze) and [desktop threat model](docs/AgentPort-threat-model.md). The [first native matrix](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) passed. Require all applicable [source checks](docs/RELEASE.md#source-pull-request-checks) on the final revision of [PR #28](https://github.com/DelureDev/AgentPort/pull/28) and follow the two release decisions for signed bytes and publication. |
-| 9 | Pending | Obtain an independent security assessment, [application reports](docs/RC-TESTING.md) and verified installation evidence for every supported release package. Record open issues and retest fixes before a separate stable release. |
+| 8 | RC published, independent assessment open | [1.0.0-rc.1](https://github.com/DelureDev/AgentPort/releases/tag/v1.0.0-rc.1) shipped as a prerelease after [PR #28](https://github.com/DelureDev/AgentPort/pull/28). [All twelve SDK packages](docs/VERIFICATION.md#published-release-candidate) passed installation on their target platforms. Use the [proposed contract](docs/COMPATIBILITY.md#candidate-api-freeze) and [desktop threat model](docs/AgentPort-threat-model.md) for review. |
+| 9 | Pending | Review independent security findings and [application reports](docs/RC-TESTING.md#report-a-result). Resolve and retest defects, confirm the stable contract and repeat all release gates for the stable packages. |
 
 The public stable download pins stay on 0.8.1. The [registry plan](docs/PACKAGING.md) keeps the GitHub distribution name `agentport` for existing downloads and proposes `deluredev-agentport` for PyPI. The import and CLI stay `agentport`. Ownership and trusted publisher evidence remain open for all three registries. Windows Authenticode, Apple Developer ID and notarization require separate identities. No source check grants distribution rights or implies that those credentials exist.
 
@@ -79,7 +79,9 @@ The public stable download pins stay on 0.8.1. The [registry plan](docs/PACKAGIN
 
 ## 1.0.0-rc.1 · Public testing
 
-Freeze the proposed public APIs and protocol compatibility rules. Add a verified prerelease path that leaves the stable download pins in place. Distribute signed candidates, commission an independent security review and collect feedback from several independent applications. Retest fixes and record open issues.
+The [public candidate](docs/RC-TESTING.md#verify-the-published-candidate) is available for testing the proposed 1.x API and protocol guarantees. The [four-platform checks](https://github.com/DelureDev/AgentPort/actions/runs/53225713831) cover the signed packages. The stable download helper remains on 0.8.1.
+
+Commission an independent security review and collect feedback from several independent applications. Record open issues, fix confirmed defects and repeat the affected checks before considering 1.0 stable.
 
 ## 1.0.0 · Stable contract
 
