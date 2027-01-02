@@ -8,7 +8,7 @@
     <AssemblyName>AgentPort</AssemblyName>
     <CoreExecutable Condition="'$(CoreRid)' == 'win-x64'">agentport-core.exe</CoreExecutable>
     <CoreExecutable Condition="'$(CoreRid)' != 'win-x64'">agentport-core</CoreExecutable>
-    <Version>0.8.1</Version>
+    <Version>1.0.0-rc.1</Version>
     <AssemblyVersion>0.8.0.0</AssemblyVersion>
     <Description>Use a person's ChatGPT plan in a local .NET app with streaming and optional MCP tools.</Description>
     <RepositoryUrl>https://github.com/DelureDev/AgentPort</RepositoryUrl>

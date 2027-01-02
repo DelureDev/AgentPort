@@ -12,12 +12,15 @@ import tempfile
 import time
 import urllib.request
 
+import verify_candidate as rc
+
 from release_ci import (ROOT, OWNER, REPO, api, candidate, download, git, output, packages,
                         require, run_id, package_names)
 
 VERSION = packages.VER
 TAG = "v" + VERSION
-BRANCH = f"release/{VERSION}-downloads"
+IS_RC = packages.python_version(VERSION) != VERSION
+BRANCH = f"release/{VERSION}-" + ("candidate" if IS_RC else "downloads")
 OUT = ROOT / "out"
 MANIFEST = "agentport-release.json"
 PROOFS = {MANIFEST, "agentport-release.sig"}
@@ -108,6 +111,14 @@ def pins(write=False):
     return json.loads(proof)["source"]
 
 
+def review_files(write=False):
+    if not IS_RC:
+        return pins(write=write)
+    source = rc.bind(OUT, write=write)
+    run("node", "--test", "scripts/verify_release.test.mjs")
+    return source
+
+
 def verify_files(root, *, full=False):
     args = [] if full else ["--packages"]
     run("node", "scripts/verify_release.mjs", "--out", root, *args)
@@ -126,8 +137,8 @@ def inventory(root):
 
 def remote_assets(info, revision, draft, files):
     require(info["tag_name"] == TAG and info["target_commitish"] == revision
-            and info["draft"] is draft and not info["prerelease"]
-            and (not info["published_at"] if draft else info["published_at"] and info["immutable"]),
+            and type(draft) is bool and info["draft"] is draft and info["prerelease"] is IS_RC
+            and (not info["published_at"] if draft else info["published_at"] and info["immutable"] is True),
             "Unexpected draft or release state")
     assets = info["assets"]
     require(len(assets) == len(files) and {a["name"] for a in assets} == files.keys(),
@@ -186,6 +197,7 @@ def check_source(source):
 
 
 def draft(args):
+    packages.validate_source_versions()
     check_checkout()
     source = git("rev-parse", "HEAD")
     check_source(source)
@@ -208,21 +220,25 @@ def draft(args):
     run("pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/sign_release.ps1", "-SourceCommit", source)
     verify_files(OUT, full=True)
     git("switch", "-c", BRANCH)
-    require(pins(write=True) == source, "Manifest source mismatch")
-    git("add", "--", *PINS)
+    require(review_files(write=True) == source, "Manifest source mismatch")
+    changes = (rc.DESCRIPTOR,) if IS_RC else PINS
+    git("add", "--", *changes)
     git("diff", "--cached", "--check")
-    git("commit", "-m", f"Pin signed {TAG} downloads")
+    git("commit", "-m", f"Bind signed {TAG} candidate" if IS_RC else f"Pin signed {TAG} downloads")
     revision = git("rev-parse", "HEAD")
+    if IS_RC:
+        rc.check_revision(revision, source)
     git("push", "origin", f"HEAD:refs/heads/{BRANCH}")
     verify_run = dispatch("verify", BRANCH)
     (OUT / "draft.json").write_text(json.dumps({"revision": revision, "verify_run": verify_run}),
                                     encoding="utf-8")
     run("gh", "release", "create", TAG, "--repo", REPO, "--draft", "--target", revision,
         "--title", f"AgentPort {VERSION}", "--notes-file", args.notes,
+        *(("--prerelease", "--latest=false") if IS_RC else ()),
         *(path for path, _ in inventory(OUT).values()))
     download_release(revision, draft=True)
     wait_for(verify_run, "verify", BRANCH, revision)
-    print(f"Draft verified. Package run {number}. Pin verification {verify_run}. Revision {revision}.")
+    print(f"Draft verified. Package run {number}. Review verification {verify_run}. Revision {revision}.")
 
 
 def tag_exists(revision):
@@ -259,18 +275,22 @@ def finish_publication(revision, source, record):
         require(api("commits/main")["sha"] == source, "The reviewed main revision changed")
         push_tag(revision)
         run("gh", "release", "edit", TAG, "--repo", REPO,
-            "--draft=false", "--prerelease=false", "--latest")
+            "--draft=false", *(("--prerelease", "--latest=false") if IS_RC else ("--prerelease=false", "--latest")))
     else:
         require(tag_exists(revision), "Published tag missing")
     # Keep a dispatch receipt across interrupted public downloads and PR creation.
-    receipt = OUT / "quickstart.json"
+    workflow = "candidate" if IS_RC else "quickstart"
+    receipt = OUT / f"{workflow}.json"
     if receipt.exists():
         number = run_id(json.loads(receipt.read_bytes())["run"])
     else:
-        number = dispatch("quickstart", TAG)
+        number = dispatch(workflow, TAG)
         receipt.write_text(json.dumps({"run": number}), encoding="utf-8")
     download_release(revision, draft=False)
-    wait_for(number, "quickstart", TAG, revision)
+    wait_for(number, workflow, TAG, revision)
+    if IS_RC:
+        print(f"PASS prerelease {TAG}. Stable pins unchanged. Candidate installations {number}.")
+        return
     existing = api(f"pulls?state=all&base=main&head={OWNER}:{BRANCH}")
     if existing:
         require(any(pr["head"]["sha"] == revision and (pr["state"] == "open" or pr["merged_at"])
@@ -286,12 +306,16 @@ def publish(args):
     check_checkout()
     revision = git("rev-parse", "HEAD")
     require(git("branch", "--show-current") == BRANCH and revision == args.approve_publication,
-            "Review the exact download commit before publication")
+            "Review the exact release commit before publication")
     run("node", "scripts/verify_release.mjs")
-    source = pins()
-    require(git("rev-parse", "HEAD^") == source
-            and set(git("diff", "--name-only", source, revision).splitlines()) <= set(PINS)
-            and api(f"commits/{BRANCH}")["sha"] == revision, "Pin branch changed")
+    source = review_files()
+    if IS_RC:
+        rc.check_revision(revision, source)
+    else:
+        require(git("rev-parse", "HEAD^") == source
+                and set(git("diff", "--name-only", source, revision).splitlines()) <= set(PINS),
+                "Pin branch changed")
+    require(api(f"commits/{BRANCH}")["sha"] == revision, "Review branch changed")
     record = json.loads((OUT / "draft.json").read_bytes())
     require(record["revision"] == revision, "Draft revision mismatch")
     finish_publication(revision, source, record)
@@ -304,13 +328,13 @@ def main(argv=None):
     modes.add_parser("verify-local", help="Verify existing signed packages without GitHub or account access")
     build = modes.add_parser("draft", help="Build, sign, pin, upload and verify an unpublished draft")
     build.add_argument("--approve-artifacts", required=True, action="store_true",
-                       help="Authorize public build artifacts, the pins branch and draft")
+                       help="Authorize public build artifacts, the review branch and draft")
     build.add_argument("--notes", type=Path, required=True)
     reuse = build.add_mutually_exclusive_group()
     reuse.add_argument("--reuse-run", type=run_id, help="Reuse unchanged native inputs")
     reuse.add_argument("--run", type=run_id, help="Resume a completed Release for this main SHA")
     release = modes.add_parser("publish", help="Publish the verified draft and check public installations")
-    release.add_argument("--approve-publication", required=True, metavar="PIN_COMMIT")
+    release.add_argument("--approve-publication", required=True, metavar="REVIEW_COMMIT")
     args = parser.parse_args(argv)
     if args.action == "draft":
         args.notes = args.notes.resolve()
@@ -319,11 +343,18 @@ def main(argv=None):
         publish(args)
     elif args.action == "verify-local":
         verify_files(OUT, full=True)
-        print("PASS download pins for", pins())
+        source = review_files()
+        if IS_RC:
+            rc.check_revision(git("rev-parse", "HEAD"), source)
+        print("PASS candidate descriptor for" if IS_RC else "PASS download pins for", source)
     else:
         print(f"{TAG} at {git('rev-parse', 'HEAD')}. Plan only, no uploads or signing.")
         print("Release on main -> native + SDK checks -> package -> four installations")
-        print("Local Windows signature -> pins -> verified draft -> explicit publication -> public checks -> PR")
+        if IS_RC:
+            print("Local Windows signature -> candidate descriptor -> verified prerelease draft")
+            print("Explicit publication -> four public candidate installations. No latest promotion or stable pin PR.")
+        else:
+            print("Local Windows signature -> pins -> verified draft -> explicit publication -> public checks -> PR")
 
 
 if __name__ == "__main__":

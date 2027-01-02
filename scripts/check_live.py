@@ -3,15 +3,108 @@ import argparse
 import asyncio
 import hashlib
 import os
+import re
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 import uuid
+from urllib.parse import urlparse
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "AgentPort release check"
 PROFILE = "release-check"
+
+
+def synthetic_image():
+    """A 32 x 32 solid red RGB PNG, generated without personal files."""
+    def chunk(kind, data):
+        return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
+    pixels = (b'\0' + b'\xff\0\0' * 32) * 32
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 32, 32, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b''))
+
+
+async def check_vision(client, model):
+    result = await client.inspect_image(synthetic_image(),
+        "Name the dominant color of this synthetic image in one English word.", model=model)
+    if not re.search(r'\bred\b', result.get('text', ''), re.IGNORECASE):
+        raise RuntimeError('vision_behavior')
+    print('PASS synthetic red-image analysis; response omitted.')
+    return result
+
+
+def verify_search(result):
+    if (result.get('searchPerformed') is not True or not result.get('citations')
+            or not any(c.get('status') == 'completed' and c.get('action') == 'search'
+                       for c in result.get('searchCalls', []))):
+        raise RuntimeError('web_search_behavior')
+    if not any(urlparse(c.get('url', '')).scheme == 'https'
+               and urlparse(c.get('url', '')).hostname in {'python.org', 'www.python.org'}
+               for c in result['citations']):
+        raise RuntimeError('web_search_behavior')
+
+
+async def check_web_search(client, model):
+    result = await client.search_web(
+        'Search for the official Python programming language website and cite its HTTPS homepage.',
+        model=model, web_search='required')
+    verify_search(result)
+    print('PASS completed hosted search with citations; response and URLs omitted.')
+
+
+async def check_agent_session(client, model, *, multimodal=False):
+    observations = []
+    if multimodal:
+        observations = [(await check_vision(client, model))['text']]
+    calls = []
+    def lookup(_):
+        calls.append(True)
+        return {'value': 173}
+    client.register_tool('lookup_sample', 'Read the synthetic value', {
+        'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False
+    }, lookup)
+    session = await client.create_agent_session('Synthetic voluntary owner check', model=model,
+        persist=True, allowed_tools=['local.lookup_sample'])
+    session_id = session['sessionId']
+    try:
+        prompt = ('Remember the number 37. Call local.lookup_sample exactly once and report its value. '
+                  'Use no other local tools. Keep the remembered number for the next turn.')
+        if multimodal:
+            prompt += (' Also search for the official Python programming language website and cite its '
+                       'HTTPS homepage. Mention the image color described in the supplied observation.')
+        first = await client.send_agent_turn(session_id, 'check-' + uuid.uuid4().hex,
+            session['revision'], prompt, observations=observations,
+            web_search='required' if multimodal else 'off', tool_identity='agentport-owner-check-v1',
+            max_tool_rounds=1, max_tool_calls=1)
+        if (first.get('status') != 'completed' or calls != [True]
+                or '173' not in first.get('text', '')):
+            raise RuntimeError('agent_session_behavior')
+        if multimodal:
+            verify_search(first)
+            if not re.search(r'\bred\b', first.get('text', ''), re.IGNORECASE):
+                raise RuntimeError('multimodal_session_behavior')
+        await client.close_agent_session(session_id)
+        reopened = await client.open_agent_session(session_id)
+        if reopened.get('sessionId') != session_id or reopened.get('revision') != first['revision']:
+            raise RuntimeError('agent_session_reopen')
+        second = await client.send_agent_turn(session_id, 'check-' + uuid.uuid4().hex,
+            reopened['revision'], 'Add 5 to the number I asked you to remember. Return only the result. '
+            'Do not call tools or search.', web_search='off', tool_identity='agentport-owner-check-v1',
+            max_tool_rounds=1, max_tool_calls=1)
+        if (second.get('status') != 'completed' or '42' not in second.get('text', '')
+                or calls != [True]):
+            raise RuntimeError('agent_session_memory')
+        print('PASS ' + ('multimodal session' if multimodal else 'agent session')
+              + ' tool, history and close/open lifecycle; responses omitted.')
+    finally:
+        try:
+            await client.close_agent_session(session_id)
+            await client.delete_agent_session(session_id)
+        except Exception:
+            raise RuntimeError('agent_session_cleanup') from None
 
 
 def consent(description):
@@ -50,7 +143,8 @@ async def check_ultra(client, models, calls):
     print("PASS ultra tool round and synthesis.")
 
 
-async def exercise(offline=True, ultra=False, *, connect=False, inference=False, disconnect=False):
+async def exercise(offline=True, ultra=False, *, connect=False, inference=False, disconnect=False,
+                   vision=False, web_search=False, agent_session=False, multimodal_session=False):
     from agentport import AgentPort, AgentPortError
     profile = "manual-" + uuid.uuid4().hex if offline else PROFILE
     client = AgentPort(APP, profile=profile)
@@ -146,6 +240,26 @@ async def exercise(offline=True, ultra=False, *, connect=False, inference=False,
         if not inference:
             print("PASS account check without generation.")
             return
+        if vision or web_search or agent_session or multimodal_session:
+            if not models:
+                raise RuntimeError('effort_catalog')
+            count = int(vision) + int(web_search) + 4 * int(agent_session) + 5 * int(multimodal_session)
+            if not consent(f'Send only the selected synthetic 1.0 checks to OpenAI: up to {count} model requests.\n'
+                           'These requests can consume your ChatGPT plan allowance and extra credits if enabled.\n'
+                           'Uses a generated red image, public Python website query and a local read-only value.\n'
+                           'Session checks create and delete their own synthetic persistent session. No real files are read.'):
+                print('SKIP generation.')
+                return
+            chosen = models[0]['slug']
+            if vision:
+                await check_vision(client, chosen)
+            if web_search:
+                await check_web_search(client, chosen)
+            if agent_session:
+                await check_agent_session(client, chosen)
+            if multimodal_session:
+                await check_agent_session(client, chosen, multimodal=True)
+            return
         # Keep the basic consent bound even if a future catalog lists Ultra first.
         for candidate in models:
             levels = [v for v in candidate.get("reasoningEfforts", []) if v != "ultra"]
@@ -214,18 +328,25 @@ def main():
     parser.add_argument("--connect", action="store_true", help="Allow interactive browser sign-in if account access is unavailable")
     parser.add_argument("--inference", action="store_true", help="Offer interactive consent for synthetic checks that consume plan allowance/credits")
     parser.add_argument("--disconnect", action="store_true", help="Sign out the dedicated test profile")
+    for option in ('vision', 'web-search', 'agent-session', 'multimodal-session'):
+        parser.add_argument('--' + option, action='store_true', help='Select this 1.0 check with --inference and interactive consent')
     args = parser.parse_args()
     live = args.account_check or args.connect or args.inference or args.disconnect
     if args.offline and live:
         parser.error("--offline cannot be combined with account options")
     if args.ultra and not args.inference:
         parser.error("--ultra requires --inference")
+    features = {key: getattr(args, key) for key in ('vision', 'web_search', 'agent_session', 'multimodal_session')}
+    if any(features.values()) and (not args.inference or args.ultra):
+        parser.error('1.0 checks require --inference and cannot be combined with --ultra')
     if args.disconnect and (args.connect or args.inference or args.account_check):
         parser.error("--disconnect must be used alone")
     if args.installed:
         from agentport import AgentPortError
         try:
-            asyncio.run(exercise(not live, args.ultra, connect=args.connect, inference=args.inference, disconnect=args.disconnect))
+            selected = {key: value for key, value in features.items() if value}
+            asyncio.run(exercise(not live, args.ultra, connect=args.connect, inference=args.inference,
+                                 disconnect=args.disconnect, **selected))
         except AgentPortError as error:
             print("STOP", error.code, "See docs/FAQ.md.")
             return 1
@@ -233,6 +354,9 @@ def main():
             if str(error) in {"plan_required", "fresh_profile", "unexpected_access", "session_reopen",
                               "protected_session_required", "ultra_behavior", "ultra_unavailable", "effort_catalog",
                               "effort_rounds", "stream", "conversation", "tool_behavior", "sign_out",
+                              "vision_behavior", "web_search_behavior", "agent_session_behavior",
+                              "agent_session_reopen", "agent_session_memory", "agent_session_cleanup",
+                              "multimodal_session_behavior",
                               "mcp_discovery", "mcp_result", "unexpected_note", "mcp_cleanup"}:
                 print("CHECK", str(error))
             else:
@@ -246,9 +370,9 @@ def main():
         return 0
     sys.path.insert(0, str(ROOT / "sdks"))
     from verify_install import host_target
-    from package_release import VER
+    from package_release import PY_VER
     try:
-        wheel = args.packages.resolve() / f"agentport-{VER}-py3-none-{host_target()}.whl"
+        wheel = args.packages.resolve() / f"agentport-{PY_VER}-py3-none-{host_target()}.whl"
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
         lines = (wheel.parent / "SHA256SUMS").read_text(encoding="ascii").splitlines()
         if [line for line in lines if line.endswith("  " + wheel.name)] != [f"{digest}  {wheel.name}"]:
@@ -266,7 +390,8 @@ def main():
         python = root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         subprocess.run([python, "-I", "-m", "pip", "--isolated", "install", "--no-index",
                         "--no-deps", "--disable-pip-version-check", wheel], cwd=root, check=True)
-        flags = [flag for flag in ("offline", "account_check", "connect", "inference", "disconnect", "ultra")
+        flags = [flag for flag in ("offline", "account_check", "connect", "inference", "disconnect", "ultra",
+                                  "vision", "web_search", "agent_session", "multimodal_session")
                  if getattr(args, flag)]
         flags = ["--" + flag.replace("_", "-") for flag in flags]
         return subprocess.call([python, "-I", Path(__file__).resolve(), "--installed", *flags], cwd=root)

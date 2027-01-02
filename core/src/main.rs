@@ -4,6 +4,7 @@ mod engine;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod protocol;
+mod search;
 mod stream;
 
 use serde_json::{Value, json};

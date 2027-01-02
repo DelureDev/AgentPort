@@ -13,9 +13,12 @@ const MAX_MS: u64 = 86_400_000;
 const fn default_stagnation() -> u32 {
     3
 }
+mod isolated;
 mod journal;
 mod modes;
+mod sessions;
 mod teams;
+mod vision;
 pub(super) use teams::Plan;
 mod usage;
 pub(super) use usage::{Counts, validate_usage_options};
@@ -228,6 +231,16 @@ impl Run {
         })?;
         boundary(peer, end)?;
         let window = self.selection.resolve(&catalog)?;
+        if let Some(session) = &self.session {
+            let model = catalog
+                .as_array()
+                .and_then(|list| {
+                    list.iter()
+                        .find(|m| m["slug"].as_str() == self.selection.model.as_deref())
+                })
+                .ok_or(Error::new("model_unavailable"))?;
+            session.check_model(model)?;
+        }
         if let Some(team) = &mut self.team {
             team.resolve(&catalog, &self.selection)?;
         }
@@ -284,6 +297,9 @@ impl Selection {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Run {
+    // The session envelope owns all previous turns. Never recursively encode it.
+    #[serde(skip)]
+    session: Option<Box<sessions::Session>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<teams::Team>,
     id: String,
@@ -329,6 +345,7 @@ impl Run {
     ) -> Self {
         let started = timestamp();
         Self {
+            session: None,
             team: None,
             chat: false,
             id: uuid::Uuid::new_v4().to_string(),
@@ -356,6 +373,27 @@ impl Run {
             reason: None,
             answer: None,
         }
+    }
+    fn resolve_unknown(&mut self, params: &Value) -> Result<()> {
+        let index = self
+            .calls
+            .iter()
+            .position(|c| c.state == State::Unknown && params["callId"] == c.call_id)
+            .ok_or(Error::new("no_unknown_call"))?;
+        let result = params
+            .get("result")
+            .filter(|v| !v.is_null())
+            .ok_or_else(invalid)?;
+        self.record(index, result)?;
+        self.calls[index].resolved = true;
+        if !self.unresolved() && self.status != "cancelled" {
+            if self.calls.iter().any(|e| e.state == State::Failed) {
+                self.stop("tool_failed")
+            } else {
+                self.stop("paused")
+            }
+        }
+        Ok(())
     }
     fn unresolved(&self) -> bool {
         self.calls
@@ -401,11 +439,18 @@ impl Run {
         }
     }
     fn details(&self) -> Value {
-        json!({"runId":self.id,"reason":self.reason,"resumable":self.resumable(),"recovery":self.recovery()})
+        let mut details = json!({"runId":self.id,"reason":self.reason,"resumable":self.resumable(),"recovery":self.recovery()});
+        if let Some(s) = &self.session {
+            s.scope(&mut details)
+        }
+        details
     }
     fn view(&self, full: bool) -> Value {
         let l = self.limits;
         let mut v = self.selection.annotate(self.details());
+        if let Some(s) = &self.session {
+            s.scope(&mut v)
+        }
         v["usage"] = self.report(full);
         v["status"] = json!(self.status);
         v["round"] = json!(self.round);
@@ -578,9 +623,21 @@ impl Run {
             ));
         }
         self.configure_request(&mut body, tools);
+        if let Some(s) = &self.session {
+            s.prepare(&mut body)
+        }
         self.project(&mut body, &referenced)?;
         Ok(body)
     }
+}
+
+fn check_result_size(result: &Value) -> Result<()> {
+    // Includes room for the JSON-RPC envelope, largest allowed request ID,
+    // timestamp width and trailing LF on clients with bounded line readers.
+    if serde_json::to_vec(result).map_err(|_| invalid())?.len() + 128 > LIMIT {
+        return Err(Error::new("message_too_large"));
+    }
+    Ok(())
 }
 
 fn failure(mut err: Error, r: &Run) -> Error {
@@ -643,7 +700,10 @@ impl Engine {
         r.recover();
         Ok(r)
     }
-    fn save_disk(&self, r: &Run) -> Result<()> {
+    fn save_checkpoint(&self, r: &Run) -> Result<()> {
+        if let Some(s) = &r.session {
+            return self.store_session(s, Some(r));
+        }
         let data = r.encode()?;
         if data.len() > 31 * 1024 * 1024 {
             return Err(Error::new("run_storage"));
@@ -651,8 +711,8 @@ impl Engine {
         self.disk()?.save(&r.id, &data)
     }
     fn save(&mut self, r: &Run) -> Result<()> {
-        if r.persist {
-            self.save_disk(r)
+        if r.persist || r.session.is_some() {
+            self.save_checkpoint(r)
         } else {
             if r.status != "running" {
                 self.memory_runs.insert(r.id.clone(), r.clone());
@@ -737,26 +797,7 @@ impl Engine {
                 r.stop("cancelled")
             }
             "pauseRun" if r.status == "paused" => return Ok(r.view(true)),
-            "resolveRun" => {
-                let index = r
-                    .calls
-                    .iter()
-                    .position(|c| c.state == State::Unknown && params["callId"] == c.call_id)
-                    .ok_or(Error::new("no_unknown_call"))?;
-                let result = params
-                    .get("result")
-                    .filter(|v| !v.is_null())
-                    .ok_or_else(invalid)?;
-                r.record(index, result)?;
-                r.calls[index].resolved = true;
-                if !r.unresolved() && r.status != "cancelled" {
-                    if r.calls.iter().any(|e| e.state == State::Failed) {
-                        r.stop("tool_failed")
-                    } else {
-                        r.stop("paused")
-                    }
-                }
-            }
+            "resolveRun" => r.resolve_unknown(&params)?,
             _ => return Err(failure(Error::new("run_not_active"), &r)),
         }
         r.updated = timestamp();
@@ -772,11 +813,20 @@ impl Engine {
         self.last_usage = Value::Null;
         validate_usage_options(&params)?;
         let p: Resume = serde_json::from_value(params).map_err(|_| invalid())?;
-        let mut r = self.load(&p.run_id)?;
+        let r = self.load(&p.run_id)?;
         if r.expired() {
             self.remove_run(&r)?;
             return Err(Error::new("run_expired"));
         }
+        self.resume_journal(r, p, provider, peer).await
+    }
+    async fn resume_journal(
+        &mut self,
+        mut r: Run,
+        p: Resume,
+        provider: &mut impl Provider,
+        peer: &Peer<'_>,
+    ) -> Result<Value> {
         if !r.resumable() {
             return Err(failure(
                 Error::new(if r.unresolved() {
@@ -816,8 +866,11 @@ impl Engine {
         r.updated = timestamp();
         r.seq = peer.progress.borrow().seq;
         peer.progress.borrow_mut().view = r.view(true);
-        if r.persist {
-            self.save_disk(r)?
+        if let Some(s) = &r.session {
+            peer.progress.borrow_mut().session = s.active_view(r);
+        }
+        if r.persist || r.session.is_some() {
+            self.save_checkpoint(r)?
         }
         Ok(())
     }
@@ -831,6 +884,9 @@ impl Engine {
         mode: Mode,
     ) -> Result<Value> {
         r.chat = mode == Mode::Chat;
+        if let Some(s) = &r.session {
+            self.reserve_segment(s)?;
+        }
         let end = Instant::now() + Duration::from_millis(r.limits.millis);
         if let Some(s) = &identity {
             if s.trim().is_empty() || s.len() > 256 {
@@ -839,10 +895,17 @@ impl Engine {
             inspect(s)?;
         }
         if mode != Mode::Chat {
-            if r.persist && !tools.is_empty() && identity.is_none() {
+            let registered = !tools.is_empty();
+            self.registry.include(&mut tools)?;
+            let local = if let Some(session) = &r.session {
+                tools.retain(|t| session.allowed(&self.registry.full_name(&t.name)));
+                tools.iter().any(|t| !self.registry.remote(&t.name))
+            } else {
+                registered
+            };
+            if r.persist && local && identity.is_none() {
                 return Err(Error::new("tool_identity_required"));
             }
-            self.registry.include(&mut tools)?;
         }
         if tools.len() > 64 {
             return Err(Error::new("budget"));
@@ -902,7 +965,9 @@ impl Engine {
             r.status = "running".into();
             r.reason = None;
         } else if mode == Mode::Start {
-            self.reserve(r.persist)?;
+            if r.session.is_none() {
+                self.reserve(r.persist)?;
+            }
             r.identity = binding;
         }
         if mode != Mode::Chat {
@@ -942,6 +1007,9 @@ impl Engine {
                     .await?;
             }
             let mut seen: HashSet<_> = r.calls.iter().map(|c| c.call_id.clone()).collect();
+            if let Some(s) = &r.session {
+                s.reserve_ids(&mut seen)
+            }
             if let Some(team) = &r.team {
                 team.reserve_ids(&mut seen);
             }
@@ -971,15 +1039,36 @@ impl Engine {
                 let deadline = r.model_end(end);
                 let response = provider.respond(body, peer, deadline).await;
                 r.record_model(None, &response);
-                r.emit_usage(peer)?;
-                let output = response.map_err(|e| modes::model_error(e, deadline, end))?;
+                // For sessions defer terminal notifications until the single
+                // session snapshot is durable, even if the SDK then disconnects.
+                if r.session.is_none() || response.is_err() {
+                    r.emit_usage(peer)?;
+                }
+                let mut output = response.map_err(|e| modes::model_error(e, deadline, end))?;
                 peer.check()?;
+                if let Some(s) = &mut r.session {
+                    s.observe(&mut output.items)?
+                }
                 let calls = batch(&output.items, &schemas, &mut seen)?;
                 let text = answer(&output.items);
                 if calls.is_empty() {
                     let reply = if text.is_empty() { output.text } else { text };
                     if reply.is_empty() {
                         return Err(Error::new("incomplete"));
+                    }
+                    if let Some(s) = &r.session {
+                        s.confirm()?;
+                        inspect(&reply)?;
+                        let previous = r.input.len();
+                        r.input.extend(output.items.into_iter().filter(replayable));
+                        if !r.input.last().is_some_and(|v| v["role"] == "assistant") {
+                            r.input.push(json!({"role":"assistant","content":reply}));
+                        }
+                        if let Err(error) = s.validate_reply(&r, &reply) {
+                            r.input.truncate(previous);
+                            return Err(error);
+                        }
+                        return Ok(reply);
                     }
                     if mode == Mode::Chat {
                         r.input.drain(..r.usage.trimmed);
@@ -995,8 +1084,21 @@ impl Engine {
                     peer.event("round.completed", json!({}))?;
                     return Ok(reply);
                 }
+                if r.session.is_some() {
+                    r.emit_usage(peer)?;
+                }
                 let first = r.calls.len();
+                let previous = r.input.len();
                 r.plan_batch(&self.registry, None, output.items, &calls)?;
+                if let Some(s) = &r.session
+                    && let Err(error) = s.reserve_receipts(&r, 1)
+                {
+                    // The new batch never reached the host. Keep all earlier
+                    // receipts and a small failed turn for duplicate recovery.
+                    r.calls.truncate(first);
+                    r.input.truncate(previous);
+                    return Err(error);
+                }
                 self.checkpoint(&mut r, peer)?;
                 for e in &r.calls[first..] {
                     peer.event("tool.requested", e.fields())?
@@ -1043,7 +1145,8 @@ impl Engine {
         };
         // Include the terminal event in the saved sequence before exposing it.
         r.updated = timestamp();
-        r.seq = peer.progress.borrow().seq + u64::from(peer.events);
+        r.seq = peer.progress.borrow().seq
+            + u64::from(peer.events) * (1 + 2 * u64::from(r.session.is_some() && result.is_ok()));
         peer.progress.borrow_mut().view = r.view(true);
         if let Err(mut err) = self.save(&r) {
             let details = json!({"runId":r.id,"reason":"run_storage","resumable":false,"recovery":"inspect_checkpoint"});
@@ -1051,6 +1154,14 @@ impl Engine {
             peer.progress.borrow_mut().view["status"] = json!("failed");
             let _ = peer.event("run.failed", json!({"error":details}));
             return Err(err);
+        }
+        if let Some(s) = &r.session {
+            if result.is_ok() {
+                r.emit_usage(peer)?;
+                peer.event("round.completed", json!({}))?
+            }
+            peer.event(kind, fields)?;
+            return result.map(|_| s.result(&r));
         }
         peer.event(kind, fields)?;
         result
@@ -1142,6 +1253,9 @@ impl Engine {
             });
             let count = if paired { 2 } else { 1 };
             let group = &queue[..count];
+            if let Some(s) = &r.session {
+                s.reserve_receipts(r, count)?;
+            }
             for (idx, call) in group {
                 let e = &mut r.calls[*idx];
                 if e.ask {
@@ -1234,7 +1348,8 @@ impl Engine {
         let settled = result.and_then(|v| r.record(i, &v));
         if let Err(err) = &settled {
             let entry = &mut r.calls[i];
-            entry.state = if !r.team.as_ref().is_some_and(teams::Team::has_grants)
+            entry.state = if r.session.is_none()
+                && !r.team.as_ref().is_some_and(teams::Team::has_grants)
                 && matches!(err.code, "mcp_tool_error" | "tool_failed")
             {
                 State::Failed

@@ -6,6 +6,10 @@
 
 If an AI helped you build the app, check what it runs and sends before connecting your account.
 
+## Why does a new method report unsupported?
+
+The development SDK needs the corresponding [Core capability](CAPABILITIES.md). An old Core cannot perform these requests. A supported local method may still be denied by the account or unavailable on the selected model. Keep the requested constraints intact and present the error. Never retry by silently changing providers, model or search restrictions.
+
 ## Does AgentPort run in the background?
 
 The SDK starts a local native child process when used. It is not a system service and does not install a startup task. Closing the SDK client ends its process, but closing a window may leave the host app running. A saved sign-in can remain for next time. Background model use requires your express consent under [OpenAI's terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).

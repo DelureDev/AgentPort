@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "sdks"))
@@ -29,8 +28,7 @@ def manifest(source):
     release.require(not git("diff", "--name-only", source, "HEAD", "--", "core", "sdks", "examples",
                             ".github/workflows", "scripts", ".cargo", "rust-toolchain*", "LICENSE"),
                     "Checkout differs from package inputs")
-    with (ROOT / "core/Cargo.toml").open("rb") as f:
-        release.require(tomllib.load(f)["package"]["version"] == release.VER, "Core version mismatch")
+    release.validate_source_versions()
     packages, cores = ROOT / "out/packages", ROOT / "out/cores"
     release.validate_cores(cores)
     files = {f.name: digest(f) for f in packages.iterdir()}

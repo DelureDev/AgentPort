@@ -51,10 +51,8 @@ def host_rid(system=None, machine=None):
 
 def select_artifacts(packages, system=None, machine=None):
     rid = host_rid(system, machine)
-    target = host_target(system, machine)
-    return (single(packages, f"agentport-0.8.1-py3-none-{target}.whl"),
-            single(packages, f"agentport-connector-0.8.1-{rid}.tgz"),
-            single(packages, f"AgentPort.{rid}.0.8.1.nupkg"))
+    from package_release import wheel, npm_archive, nuget_archive
+    return tuple(single(packages, name(rid)) for name in (wheel, npm_archive, nuget_archive))
 
 
 def single(directory, pattern):
@@ -77,6 +75,12 @@ def profile():
     return "sdk-verify-" + uuid.uuid4().hex
 
 
+def check_node(parser, node, interop):
+    minimum = 24 if interop else 22
+    if int(subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[0]) < minimum:
+        parser.error(f"Node {minimum}+ is required" + (" for --mcp-interop" if interop else ""))
+
+
 def main():
     if sys.version_info < (3, 11):
         raise SystemExit("Python 3.11+ is required")
@@ -84,11 +88,14 @@ def main():
     parser.add_argument("packages", type=Path)
     parser.add_argument("--local", action="store_true", help="verify a complete three-SDK build for this host")
     parser.add_argument("--agent", action="store_true", help="also verify agent protocol, events and lifecycle with no model requests")
+    parser.add_argument("--mcp-interop", action="store_true",
+                        help="Node 24+ only. Install pinned QA servers from npm and exercise stdio and loopback HTTP")
+    parser.add_argument("--runtime-stress", action="store_true", help="100 late approvals per SDK plus four-Core image and resource checks (1000 inputs)")
     args = parser.parse_args()
     packages = args.packages.resolve(strict=True)
     from package_release import verify, verify_local
-    from mcp_smoke import run_smoke
-    from example_smoke import run_examples
+    from mcp_smoke import run_smoke, run_reconnect
+    from example_smoke import run_examples, run_catalog
     if args.local:
         verify_local(packages, host_rid())
     else:
@@ -99,8 +106,7 @@ def main():
     node, dotnet = shutil.which("node"), shutil.which("dotnet")
     if not all((npm, node, dotnet)):
         parser.error("npm, Node 22+ and .NET SDK 8 must be installed")
-    if int(subprocess.check_output([node, "--version"], text=True).strip().lstrip("v").split(".")[0]) < 22:
-        parser.error("Node 22+ is required")
+    check_node(parser, node, args.mcp_interop)
     compiler = REPO / "sdks/typescript/node_modules/typescript/bin/tsc"
     if not compiler.is_file():
         parser.error("run npm --prefix sdks/typescript ci --ignore-scripts first")
@@ -140,6 +146,11 @@ def main():
         run([sys.executable, "-m", "venv", root / "python"], root, env)
         python = root / "python" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         run([python, "-m", "pip", "install", "--no-index", "--no-deps", "--disable-pip-version-check", wheel], root, env)
+        # Exercise the actual SDK encoders and real Core decoders without a
+        # model request. The signed-out profile must reject *after* validation.
+        import base64
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAMSURBVBhXY2CgHAAAAEQAAX05j8EAAAAASUVORK5CYII="
+        jpg = base64.b64encode((REPO / "core/src/engine/tests/synthetic.jpg").read_bytes()).decode()
         write(root / "python-check.py", f'''
 import asyncio
 from agentport import AgentPort, AgentPortError
@@ -154,6 +165,21 @@ async def main():
             raise AssertionError("models should require authentication")
         await client.clear()
         if {args.agent!r}:
+            import base64
+            for operation, expected in [
+                (lambda: client.inspect_image(base64.b64decode("{png}"), "test"), "reauth_required"),
+                (lambda: client.inspect_image(base64.b64decode("{jpg}"), "test"), "reauth_required"),
+                (lambda: client.inspect_image(bytes([255,216,255]), "test"), "invalid_image"),
+                (lambda: client.search_web("test"), "reauth_required"),
+                (lambda: client.create_agent_session("test"), "reauth_required"),
+            ]:
+                try:
+                    await operation()
+                except AgentPortError as error:
+                    assert error.code == expected, error.code
+                else:
+                    raise AssertionError("signed-out extension accepted")
+            assert (await client.get_session())["state"] == "signed-out"
             try:
                 await client.chat("test", model="offline", reasoning_effort="auto")
             except AgentPortError as error:
@@ -213,6 +239,17 @@ print("PASS installed Python SDK")
         write(js / "package.json", json.dumps({"private": True, "type": "module"}))
         run([npm, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", "--no-package-lock", tgz], js, env)
         node_agent = '''
+    for (const encoded of ["__PNG__", "__JPEG__"]) {
+      const image = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+      try { await client.inspectImage({image, text:"test"}); throw Error("unauthorized inspection"); }
+      catch (e) { if (!(e instanceof AgentPortError) || e.code !== "reauth_required") throw e; }
+    }
+    try { await client.inspectImage({image:new Uint8Array([255,216,255]),text:"test"}); throw Error("bad image accepted"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "invalid_image") throw e; }
+    try { await client.searchWeb("test"); throw Error("unauthorized search"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "reauth_required") throw e; }
+    try { await client.createAgentSession("test"); throw Error("unsigned session"); }
+    catch (e) { if (!(e instanceof AgentPortError) || e.code !== "reauth_required") throw e; }
     try { await client.chat("test", { model: "offline", reasoningEffort: "auto" }); throw Error("reserved effort accepted"); }
     catch (e) { if (!(e instanceof AgentPortError) || e.code !== "unsupported_reasoning_effort") throw e; }
     try { await client.run("test", {team: {stages: []}}); throw Error("empty team accepted"); }
@@ -240,6 +277,7 @@ print("PASS installed Python SDK")
     await client.deleteRun(rid);
     if ((await client.listRuns()).length !== 0) throw Error("agent lifecycle");
 ''' if args.agent else ''
+        node_agent = node_agent.replace("__PNG__", png).replace("__JPEG__", jpg)
         def js_check(selected_profile):
             return f'''
 import {{ AgentPort, AgentPortError }} from '@agentport/connector';
@@ -270,11 +308,22 @@ console.log('PASS installed JavaScript/TypeScript SDK');
         source.mkdir()
         shutil.copy2(nupkg, source / nupkg.name)
         write(cs / "NuGet.Config", f'''<configuration><packageSources><clear/><add key="local" value="{escape(str(source), {'"': '&quot;'})}" /></packageSources></configuration>''')
-        write(cs / "Consumer.csproj", '''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
+        from package_release import VER
+        write(cs / "Consumer.csproj", f'''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
 <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
-</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.RID" Version="0.8.1" /></ItemGroup></Project>'''.replace("AgentPort.RID", "AgentPort." + rid))
+</PropertyGroup><ItemGroup><PackageReference Include="AgentPort.{rid}" Version="[{VER}]" /></ItemGroup></Project>''')
         cs_agent = '''
+    foreach (var encoded in new[] {"__PNG__", "__JPEG__"}) {
+        try { await client.InspectImageAsync(Convert.FromBase64String(encoded), "test"); throw new Exception("unauthorized inspection"); }
+        catch (AgentPortException e) when (e.Code == "reauth_required") {}
+    }
+    try { await client.InspectImageAsync(new byte[]{255,216,255}, "test"); throw new Exception("bad image accepted"); }
+    catch (AgentPortException e) when (e.Code == "invalid_image") {}
+    try { await client.SearchWebAsync("test"); throw new Exception("unauthorized search"); }
+    catch (AgentPortException e) when (e.Code == "reauth_required") {}
+    try { await client.CreateAgentSessionAsync("test"); throw new Exception("unsigned session"); }
+    catch (AgentPortException e) when (e.Code == "reauth_required") {}
     try { await client.ChatAsync("test", model: "offline", reasoningEffort: "auto"); throw new Exception("reserved effort accepted"); }
     catch (AgentPortException e) when (e.Code == "unsupported_reasoning_effort") { }
     try { await client.RunAsync("test", team: new AgentTeam(Array.Empty<TeamAgent[]>())); throw new Exception("empty team accepted"); }
@@ -301,6 +350,7 @@ console.log('PASS installed JavaScript/TypeScript SDK');
     await client.DeleteRunAsync(rid);
     if ((await client.ListRunsAsync())?.AsArray().Count != 0) throw new Exception("agent lifecycle");
 ''' if args.agent else ''
+        cs_agent = cs_agent.replace("__PNG__", png).replace("__JPEG__", jpg)
         write(cs / "Program.cs", f'''
 using AgentPort;
 await using var client = new AgentPortClient("SDK installed verification", {json.dumps(profile())});
@@ -317,10 +367,33 @@ Console.WriteLine("PASS installed C# SDK");
 ''')
         run([dotnet, "restore", cs / "Consumer.csproj", "--configfile", cs / "NuGet.Config", "--packages", root / "nuget-packages"], cs, env)
         run([dotnet, "run", "--no-restore", "--project", cs / "Consumer.csproj"], cs, env)
-        run_smoke(root, env, python, node, dotnet, js, cs)
+        if args.mcp_interop:
+            qa = root / "mcp-interop"
+            qa.mkdir()
+            for filename in ("package.json", "package-lock.json", "probe.py", "http.mjs"):
+                shutil.copyfile(REPO / "scripts/mcp-interop" / filename, qa / filename)
+            clean = {k: v for k, v in env.items() if k.upper() in {
+                "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
+                "TMP", "TEMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+                "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+                "NPM_CONFIG_CACHE", "NPM_CONFIG_USERCONFIG", "NPM_CONFIG_GLOBALCONFIG",
+            }}
+            run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], qa, clean)
+            run([python, "-I", qa / "probe.py", node], qa, clean)
+        run_smoke(root, env, python, node, dotnet, js, cs, stress=args.runtime_stress)
         run_examples(root, env, python, node, dotnet, js, cs)
         if args.agent:
+            run_reconnect(root, env, python)
+            run_catalog(root, env, python, node, dotnet, js, cs)
             run([python, "-I", "-m", "unittest", "discover", "-s", REPO / "examples/tests", "-v"], root, env)
+        if args.runtime_stress:
+            shutil.copyfile(REPO / "sdks/runtime_stress.py", root / "runtime_stress.py")
+            clean = {key: value for key, value in env.items() if key.upper() in {
+                "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE",
+                "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME", "XDG_CACHE_HOME", "TMP", "TEMP", "TMPDIR",
+            }}
+            run([python, "-I", root / "runtime_stress.py"], root, clean, timeout=165)
     print("PASS all installed release SDKs; no sign-in performed")
 
 

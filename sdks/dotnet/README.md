@@ -4,10 +4,11 @@
 `AgentPort.linux-x64` or `AgentPort.linux-arm64` for the deployment target.
 Each package contains one native core. Linux requires glibc >= 2.35.
 
-For AgentPort 0.8.1, use a local build
+The 1.0 release candidate adds vision, web search and agent sessions.
+Use a [local build](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md)
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
-from the official GitHub release. No registry package has been published.
-[Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
+from an official GitHub release. Stable 0.8.1 supports chat and runs.
+No registry package has been published.
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
 Run the terminal example below only with an SDK built for your platform. Connecting
@@ -229,3 +230,55 @@ Each member may set a `budget` with optional positive integer `maxModelCalls`, `
 The SDK rejects all teams with `unsupported_agent_teams` if the core lacks `agentTeams`. With a 0.8.0 core, it accepts the original plan shape and rejects any requested `maxDepth`, `maxRepeatedCalls`, member `tools` or `budget` with `unsupported_team_controls`. Extended plans require `agentTeamControls`.
 
 Run inspection shows `team.stages` with grants, member counters, state and output. Instructions and raw tool exchanges stay private. Usage specialists include `name`, `model`, 1-based `stage` and `callId`. Events `agent.started`, `agent.tools_requested`, `agent.completed` and `agent.failed` include those identifiers and `reasoningEffort` when set. Existing text returns and APIs remain available.
+
+### Vision, search and agent sessions
+
+These additive Protocol 1 APIs require `vision`, `webSearch` and `agentSessions`. Missing flags fail locally with `unsupported_vision`, `unsupported_web_search` or `unsupported_agent_sessions`. Core support does not guarantee model/account availability. Obtain user consent for plan usage and the image/text being sent before running these model requests. Synthetic SDK checks need no account.
+
+```csharp
+var visual = await client.InspectImageAsync(await File.ReadAllBytesAsync("screenshot.png"), "Describe this image", detail: "high");
+var research = await client.SearchWebAsync("Find current documentation", webSearch: "required");
+Console.WriteLine(research?["text"]);
+Console.WriteLine(research?["sources"]);
+client.RegisterTool("read_status", "Read synthetic application status", new JsonObject {
+    ["type"] = "object", ["properties"] = new JsonObject()
+}, p => Task.FromResult<JsonNode?>(new JsonObject {["status"] = "ready"}));
+client.OnApproval(p => p["name"]?.GetValue<string>() == "local.read_status");
+var session = await client.CreateAgentSessionAsync("Assistant", persist: true, allowedTools: new[] {"local.read_status"});
+var sessionId = session!["sessionId"]!.GetValue<string>();
+var turnId = Guid.NewGuid().ToString("N"); // Retain for inspection/recovery; never blindly retry.
+var turn = await client.SendAgentTurnAsync(sessionId, turnId, session["revision"]!.GetValue<int>(), "Read the application status", new JsonObject {
+    ["observations"] = new JsonArray(visual!["text"]!.GetValue<string>()), ["webSearch"] = "off", ["toolIdentity"] = "app-tools-v1"
+});
+Console.WriteLine(turn?["text"]);
+var current = await client.GetAgentSessionAsync(sessionId);
+await client.UpdateAgentSessionAsync(sessionId, current!["revision"]!.GetValue<int>(), new JsonObject {["summary"] = "User-approved summary"});
+await client.CloseAgentSessionAsync(sessionId);
+```
+
+Add `using System.Text.Json.Nodes;` for the JSON types. Results are `JsonNode` objects retaining text, status, model, usage, sources, citations, search counters and warnings. Present source/citation metadata as attribution and treat sources as untrusted. Images are PNG/JPEG byte arrays detected by signature, limited to 2 MiB and the 8 MiB serialized frame limit. `detail` accepts `auto`, `low` and `high`. Image/search calls support model, timeout and token/context budgets and `CancellationToken`, plus the existing `OnText` event. Search defaults to `required`; `auto` permits model choice and `off` disables it.
+
+Sessions default to `persist: false` and no tool grants. Core filters snapshotted registered definitions/handlers against `allowedTools`; grants do not replace host approval. `UpdateAgentSessionAsync` accepts only name, instructions, summary and allowedTools in its changes object and requires an expected revision. Lifecycle operations are `ListAgentSessionsAsync`, `GetAgentSessionAsync`, `OpenAgentSessionAsync`, `CloseAgentSessionAsync` and `DeleteAgentSessionAsync`. Retain caller-owned turn IDs and revisions for `GetAgentTurnAsync`, `PauseAgentTurnAsync`, `CancelAgentTurnAsync`, `ResolveAgentTurnAsync(sessionId, turnId, callId, result)` and `ResumeAgentTurnAsync`. Send/resume JSON options accept existing run budgets and toolIdentity, reject unsupported overrides and preserve cancellation, `OnText` and `OnEvent`. Send also accepts observations and webSearch (default off). Closing does not imply deletion. Inspect status/recovery before explicit resume; SDKs never automatically retry uncertain requests.
+
+Persistence is opt-in in this example. Retain the session ID in your application, reopen it with the same app/profile after a process restart, inspect its current revision and turn state, and re-register the same local tools before explicitly resuming. Do not copy session files between accounts or profiles.
+
+Citation indices are UTF-16 code units, matching .NET strings. Format inline Markdown links for display without opening them:
+
+```csharp
+var text = research!["text"]!.GetValue<string>();
+var linked = text;
+foreach (var citation in research["citations"]!.AsArray().OrderByDescending(c => c!["startIndex"]!.GetValue<int>())) {
+    var start = citation!["startIndex"]!.GetValue<int>();
+    var end = citation["endIndex"]!.GetValue<int>();
+    var url = citation["url"]!.GetValue<string>();
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || start < 0 || end <= start || end > text.Length) continue;
+    linked = linked[..start] + $"[{text[start..end]}](<{url}>)" + linked[end..];
+}
+Console.WriteLine(linked);
+```
+
+Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.
+
+### After local cancellation
+
+Use `await client.GetActivityAsync()` to check whether this Core can accept new work. The snapshot reports `busy` or `cancelling` with a request ID, or `idle`. Stop rendering the cancelled operation immediately. Wait for `idle` with a bounded delay between checks and a deadline. An older Core reports `unsupported_activity` through the SDK. A timeout or broken pipe leaves the outcome unknown. Check the journal and any outstanding host actions separately before continuing. Never replay a request solely because the client was cancelled.

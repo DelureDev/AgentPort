@@ -245,3 +245,66 @@ test('team plans forward unchanged only on run and fail locally on legacy cores'
     await assert.rejects(client.resume('r1', {team}), {code: 'invalid_params'});
   } finally { await client.close(); await legacy.close(); }
 });
+
+
+test('vision, search and session requests preserve structured data, streaming and tool handlers', async () => {
+  const client = new AgentPort('Test'); const legacy = new AgentPort('Test', {profile: 'legacy'});
+  const image = Buffer.from([137,80,78,71,13,10,26,10]); const seen = [], events = [];
+  try {
+    const result = await client.inspectImage({image, text:'describe', detail:'high', onText:d => seen.push(d), maxTokens:50});
+    assert.equal(result.image, image.toString('base64')); assert.equal(result.mimeType, 'image/png');
+    assert.equal((await client.searchWeb('research')).webSearch, 'required');
+    assert.equal((await client.searchWeb('research')).sources[0].url, 'https://example.com');
+    const session = await client.createAgentSession('test'); assert.equal(session.persist, false); assert.deepEqual(session.allowedTools, []);
+    assert.deepEqual(await client.listAgentSessions(), []);
+    for (const method of ['getAgentSession', 'openAgentSession', 'closeAgentSession', 'deleteAgentSession']) assert.equal((await client[method]('s1')).sessionId, 's1');
+    assert.equal((await client.updateAgentSession('s1', 4, {summary:'safe'})).expectedRevision, 4);
+    client.onEvent(e => events.push(e)); client.registerTool('echo', 'Echo', {type:'object'}, p => p.value);
+    const turn = await client.sendAgentTurn('s1', 't1', 4, 'test', {observations:['note']});
+    assert.equal(turn.webSearch, 'off'); assert.equal(turn.tools[0].name, 'echo');
+    assert.equal(JSON.parse(await client.sendAgentTurn('s1','t2',4,'tool-test')), 'ok');
+    assert.equal((await client.resumeAgentTurn('s1','t1',{maxTokens:50})).maxTokens,50);
+    for (const method of ['cancelAgentTurn','pauseAgentTurn','getAgentTurn']) assert.equal((await client[method]('s1','t1')).turnId,'t1');
+    assert.deepEqual((await client.resolveAgentTurn('s1','t1','c1',{ok:true})).result,{ok:true});
+    assert.ok(seen.includes('new-text')); assert.ok(events.length);
+    assert.throws(() => client.resumeAgentTurn('s1','t1',{model:'changed'}), {code:'invalid_params'});
+    assert.throws(() => client.updateAgentSession('s1',4,{model:'changed'}), {code:'invalid_params'});
+    await assert.rejects(client.inspectImage({image:Buffer.from('GIF89a'),text:'x'}), {code:'invalid_params'});
+    await assert.rejects(client.inspectImage({image:Buffer.alloc(2*1024*1024+1),text:'x'}), {code:'invalid_params'});
+    await assert.rejects(client.inspectImage({image,text:'x'.repeat(8*1024*1024)}), {code:'message_too_large'});
+    await assert.rejects(legacy.inspectImage({image,text:'x'}), {code:'unsupported_vision'});
+    await assert.rejects(legacy.searchWeb('x'), {code:'unsupported_web_search'});
+    await assert.rejects(legacy.createAgentSession('x'), {code:'unsupported_agent_sessions'});
+    const controller = new AbortController(); const waiting = client.searchWeb('wait',{signal:controller.signal}); setTimeout(()=>controller.abort(),30);
+    await assert.rejects(waiting, {name:'AbortError'}); assert.equal((await client.searchWeb('next')).text,'next');
+  } finally {await client.close(); await legacy.close();}
+});
+
+test('session search and exact boolean capability guards fail closed', async () => {
+  const noSearch = new AgentPort('Test', {profile:'no-search'}), truthy = new AgentPort('Test', {profile:'truthy'});
+  try {
+    assert.equal((await noSearch.sendAgentTurn('s1','t1',0,'safe')).webSearch,'off');
+    await assert.rejects(noSearch.sendAgentTurn('s1','t1',0,'safe',{webSearch:'required'}),{code:'unsupported_web_search'});
+    await assert.rejects(truthy.inspectImage({image:Buffer.from([255,216,255]),text:'safe'}),{code:'unsupported_vision'});
+    const session = await noSearch.createAgentSession('persist',{persist:true,allowedTools:['local.read_status']});
+    assert.equal(session.persist,true); assert.deepEqual(session.allowedTools,['local.read_status']);
+  } finally {await noSearch.close(); await truthy.close();}
+});
+
+test('terminal frames drop stale work while accepted events drain; cancellation drops queued events; isolated events need no tools', async()=>{
+ for(const mode of ['terminal','cancel','drain-cancel']) {
+  const client=new AgentPort('Test'), events=[],texts=[],tools=[],approvals=[];
+  let enter,release;const entered=new Promise(r=>enter=r),gate=new Promise(r=>release=r),controller=new AbortController();
+  client.onEvent(async e=>{events.push(e.seq);if(e.seq===1){enter();await gate;}});
+  client.onApproval(p=>{approvals.push(p);return true;});client.registerTool('echo','Echo',{},p=>{tools.push(p);return null;});
+  try {
+   const task=client.run('callback-'+(mode==='drain-cancel'?'terminal':mode),{signal:controller.signal,onText:d=>texts.push(d)});
+   await entered;await client.getSession();
+   if(mode!=='terminal'){controller.abort();await assert.rejects(task,{name:'AbortError'});}
+   release();if(mode==='terminal')assert.equal(await task,'done');
+   await client.getSession();assert.deepEqual(events,mode==='terminal'?[1,2]:[1]);assert.deepEqual([texts,tools,approvals],[[],[],[]]);
+  }finally{release();await client.close();}
+ }
+ const isolated=new AgentPort('Test');const seen=[];isolated.onEvent(e=>seen.push(e.seq));
+ try{await isolated.searchWeb('callback-terminal');assert.deepEqual(seen,[1,2]);}finally{await isolated.close();}
+});

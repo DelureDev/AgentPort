@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-VER = "0.8.1"
+VER = json.loads((ROOT / "sdks/typescript/package.json").read_bytes())["version"]
 TARGETS = {
     "win-x64": "win_amd64",
     "osx-arm64": "macosx_11_0_arm64",
@@ -29,12 +30,49 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def python_version(version):
+    """Only stable releases and numbered candidates are valid signing inputs."""
+    component = r"(?:0|[1-9][0-9]*)"
+    pattern = rf"({component}\.{component}\.{component})(?:-rc\.([1-9][0-9]*))?"
+    match = re.fullmatch(pattern, version) if isinstance(version, str) else None
+    require(match is not None, "Expected X.Y.Z or X.Y.Z-rc.N with a positive RC number")
+    return match[1] + ("rc" + match[2] if match[2] else "")
+
+
+PY_VER = python_version(VER)
+
+
+def validate_source_versions(root=ROOT):
+    """Check all build inputs while leaving public download pins independent."""
+    import tomllib
+    def read(path):
+        return (root / path).read_text(encoding="utf-8")
+
+    require(tomllib.loads(read("core/Cargo.toml"))["package"]["version"] == VER, "Core version mismatch")
+    locked = tomllib.loads(read("core/Cargo.lock"))["package"]
+    require([p["version"] for p in locked if p["name"] == "agentport-core"] == [VER],
+            "Core lock version mismatch")
+    npm = json.loads(read("sdks/typescript/package.json"))
+    lock = json.loads(read("sdks/typescript/package-lock.json"))
+    require(npm["version"] == lock["version"] == lock["packages"][""]["version"] == VER,
+            "Node version mismatch")
+    project = ET.fromstring(read("sdks/dotnet/AgentPort/AgentPort.csproj"))
+    require([v.text for v in project.findall("./PropertyGroup/Version")] == [VER],
+            ".NET version mismatch")
+    host = ET.fromstring(read("examples/agent-sessions/Catalog.csproj"))
+    require([v.get("Version") for v in host.findall("./ItemGroup/PackageReference")
+             if v.get("Include") == "AgentPort.$(NETCoreSdkRuntimeIdentifier)"] == [f"[{VER}]"],
+            "Local example version mismatch")
+    package = read("sdks/python/agentport/__init__.py")
+    require(re.findall(r"^__version__ = '([^']+)'$", package, re.M) == [PY_VER], "Python version mismatch")
+
+
 def executable(rid):
     return "agentport-core.exe" if rid == "win-x64" else "agentport-core"
 
 
 def wheel(rid):
-    return f"agentport-{VER}-py3-none-{TARGETS[rid]}.whl"
+    return f"agentport-{PY_VER}-py3-none-{TARGETS[rid]}.whl"
 
 
 def npm_archive(rid):
@@ -72,6 +110,7 @@ def run(*args):
 
 
 def build(cores, output):
+    validate_source_versions()
     require(not output.exists() or not list(output.iterdir()), "Choose an empty output directory")
     validate_cores(cores)
     output.mkdir(parents=True, exist_ok=True)
@@ -98,7 +137,7 @@ def verify_quickstarts(output):
                for sdk in ("python", "typescript", "dotnet")}
     for rid in TARGETS:
         with zipfile.ZipFile(output / wheel(rid)) as whl:
-            metadata = whl.read(f"agentport-{VER}.dist-info/METADATA")
+            metadata = whl.read(f"agentport-{PY_VER}.dist-info/METADATA")
             require(metadata.partition(b"\n\n")[2] == readmes["python"].replace(b"\r\n", b"\n"),
                     f"{rid}: Python quickstart mismatch")
         with zipfile.ZipFile(output / nuget_archive(rid)) as package:
@@ -116,7 +155,11 @@ def checksums(output):
                    if p.name != "SHA256SUMS")
 
 
-def verify(output, cores=None):
+def verify(output, cores=None, *, expected_cores=None):
+    if expected_cores is not None:
+        require(set(expected_cores) == set(TARGETS) and all(
+            isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
+            for digest in expected_cores.values()), "Unexpected signed Core inventory")
     files = {name for rid in TARGETS for name in (wheel(rid), npm_archive(rid), nuget_archive(rid))} | {NOTICES}
     if cores is None:
         files.add("SHA256SUMS")
@@ -128,7 +171,8 @@ def verify(output, cores=None):
     notices = (output / NOTICES).read_bytes()
     require(b"No uncovered license/notice sources detected" in notices, "Missing license sources")
     for rid in TARGETS:
-        verify_rid(output, rid, notices, cores)
+        verify_rid(output, rid, notices, cores,
+                   expected_cores[rid] if expected_cores is not None else None)
 
 
 def verify_local(output, rid):
@@ -144,7 +188,7 @@ def verify_local(output, rid):
     verify_rid(output, rid, notices)
 
 
-def verify_rid(output, rid, notices, cores=None):
+def verify_rid(output, rid, notices, cores=None, expected_digest=None):
     """Shared strict archive, metadata, legal-file and native-core checks."""
     name = executable(rid)
     with tarfile.open(output / npm_archive(rid), "r:gz") as tgz, zipfile.ZipFile(output / nuget_archive(rid)) as nuget, zipfile.ZipFile(output / wheel(rid)) as whl:
@@ -174,19 +218,22 @@ def verify_rid(output, rid, notices, cores=None):
             return next((e.text for e in metadata.iter() if e.tag.split('}')[-1] == key), None)
         require(field('id') == f"AgentPort.{rid}" and field('version') == VER, "Unexpected NuGet metadata")
         require({p for p in nuget.namelist() if p.startswith("runtimes/")} == {native}, "Unexpected NuGet runtimes")
-        info = f"agentport-{VER}.dist-info"
+        info = f"agentport-{PY_VER}.dist-info"
         binary = f"agentport/bin/{name}"
-        expected_wheel = {"agentport/__init__.py", binary, *[f"{info}/{p}" for p in [
+        expected_wheel = {"agentport/__init__.py", "agentport/__main__.py", "agentport/_doctor.py", f"{info}/entry_points.txt", binary, *[f"{info}/{p}" for p in [
             "METADATA", "WHEEL", "RECORD", "licenses/LICENSE", f"licenses/{NOTICES}"]]}
         require(sorted(whl.namelist()) == sorted(expected_wheel), "Unexpected wheel entries")
+        require(whl.read(info + "/entry_points.txt") == b"[console_scripts]\nagentport = agentport._doctor:main\n", "Incorrect doctor entry point")
         require(whl.read(info + "/licenses/" + NOTICES) == notices, "Incorrect wheel notices")
         require(whl.read(info + "/licenses/LICENSE") == npm_file("LICENSE"), "Incorrect wheel license")
-        require(f"Version: {VER}\n".encode() in whl.read(info + "/METADATA"), "Incorrect wheel version")
+        require(f"Version: {PY_VER}\n".encode() in whl.read(info + "/METADATA"), "Incorrect wheel version")
         require(f"Tag: py3-none-{TARGETS[rid]}\n".encode() in whl.read(info + "/WHEEL"), "Incorrect wheel target")
         require(whl.getinfo(binary).external_attr >> 16 & 0o100, "Wheel core missing execute permission")
         data = whl.read(binary)
         check_machine(rid, data)
         require(data == nuget.read(native) == npm_file(f"native/{rid}/{name}"), f"Core mismatch for {rid}")
+        if expected_digest is not None:
+            require(sha256(data).hexdigest() == expected_digest, f"Signed Core mismatch for {rid}")
         if cores is not None:
             require(data == (cores / rid / name).read_bytes(), f"Source mismatch for {rid}")
         print(f"PASS {rid} identical in three SDKs, SHA256 {sha256(data).hexdigest()}")
@@ -199,6 +246,7 @@ if __name__ == "__main__":
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     if args.verify_only:
+        validate_source_versions()
         verify(args.output.resolve())
     else:
         build(args.cores.resolve(strict=True), args.output.resolve())

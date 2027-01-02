@@ -54,7 +54,7 @@ def verify_local(output, rid, sdks, binary):
                 release.require(read("LICENSE") == license and read(release.NOTICES) == notices, "Incorrect legal files")
         else:
             with zipfile.ZipFile(output / name) as archive:
-                prefix = f"agentport-{release.VER}.dist-info/licenses/" if sdk == "python" else ""
+                prefix = f"agentport-{release.PY_VER}.dist-info/licenses/" if sdk == "python" else ""
                 release.require(archive.read(prefix + "LICENSE") == license and archive.read(prefix + release.NOTICES) == notices, "Incorrect legal files")
                 path = f"agentport/bin/{release.executable(rid)}" if sdk == "python" else f"runtimes/{rid}/native/{release.executable(rid)}"
                 actual = archive.read(path)
@@ -64,6 +64,7 @@ def verify_local(output, rid, sdks, binary):
 
 def build(sdk):
     release.require(sys.version_info >= (3, 11), "Python 3.11+ required")
+    release.validate_source_versions()
     rid = host_rid()
     selected = ["python", "node", "dotnet"] if sdk == "all" else [sdk]
     release.require(shutil.which("cargo") and shutil.which("rustc"), "Install Rust and Cargo first")
@@ -92,14 +93,18 @@ def build(sdk):
         release.check_machine(rid, data)
         cores = work / "cores"
         (cores / rid).mkdir(parents=True)
-        shutil.copy2(binary, cores / rid / binary.name)
+        # Cargo can replace the executable when another feature build starts.
+        # All packagers must consume the exact bytes that passed check_machine.
+        snapshot = cores / rid / binary.name
+        snapshot.write_bytes(data)
+        snapshot.chmod(0o755)
         staging = work / "packages"
         staging.mkdir()
         notices = staging / release.NOTICES
         run(sys.executable, "sdks/notices.py", "--manifest", "core/Cargo.toml", "--output", notices, env=env)
         shutil.copy2(ROOT / "LICENSE", staging / "LICENSE")
         if "python" in selected:
-            run(sys.executable, "sdks/python/build_wheel.py", "--binary", binary, "--notices", notices, "--target", release.TARGETS[rid], "--output", staging)
+            run(sys.executable, "sdks/python/build_wheel.py", "--binary", snapshot, "--notices", notices, "--target", release.TARGETS[rid], "--output", staging)
         if "node" in selected:
             run(npm, "--prefix", "sdks/typescript", "ci", "--ignore-scripts")
             run(npm, "--prefix", "sdks/typescript", "run", "pack:native", "--", "--binaries", cores, "--notices", notices, "--rid", rid, "--output", staging)

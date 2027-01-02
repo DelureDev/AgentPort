@@ -1,14 +1,15 @@
 # AgentPort TypeScript and JavaScript SDK
 
 For Node.js 22+ with ESM and TypeScript declarations. The
-`@agentport/connector` 0.8.1 local tarball includes one native core. Choose your
+`@agentport/connector` local tarball includes one native core. Choose your
 platform (win-x64, osx-arm64, linux-x64 or linux-arm64, glibc >= 2.35).
 Installation runs no scripts or downloads. There are no runtime dependencies.
 
-For AgentPort 0.8.1, use a local build
+The 1.0 release candidate adds vision, web search and agent sessions.
+Use a [local build](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md)
 or a [verified archive](https://github.com/DelureDev/AgentPort/blob/main/docs/SIGNING.md)
-from the official GitHub release. No registry package has been published.
-[Build locally](https://github.com/DelureDev/AgentPort/blob/main/docs/LOCAL-BUILD.md).
+from an official GitHub release. Stable 0.8.1 supports chat and runs.
+No registry package has been published.
 For a no-account alternative, run the [offline inventory example](https://github.com/DelureDev/AgentPort/tree/main/examples#readme).
 
 Run the terminal example below only with an SDK built for your platform. Connecting
@@ -249,3 +250,49 @@ Each member may set a `budget` with optional positive integer `maxModelCalls`, `
 The SDK rejects all teams with `unsupported_agent_teams` if the core lacks `agentTeams`. With a 0.8.0 core, it accepts the original plan shape and rejects any requested `maxDepth`, `maxRepeatedCalls`, member `tools` or `budget` with `unsupported_team_controls`. Extended plans require `agentTeamControls`.
 
 Run inspection shows `team.stages` with grants, member counters, state and output. Instructions and raw tool exchanges stay private. Usage specialists include `name`, `model`, 1-based `stage` and `callId`. Events `agent.started`, `agent.tools_requested`, `agent.completed` and `agent.failed` include those identifiers and `reasoningEffort` when set. Existing text returns and APIs remain available.
+
+### Vision, search and agent sessions
+
+These additive Protocol 1 APIs require `vision`, `webSearch` and `agentSessions` core capabilities. Missing flags fail locally with `unsupported_vision`, `unsupported_web_search` or `unsupported_agent_sessions`. Model and account availability are separate. Obtain user consent for the plan usage and image/text being sent before running these model requests. Synthetic SDK tests need no account.
+
+```typescript
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+
+const visual = await client.inspectImage({image: await readFile('screenshot.png'), text: 'Describe this image', detail: 'high'});
+const research = await client.searchWeb('Find current documentation', {webSearch: 'required'});
+console.log(research.text, research.sources, research.citations);
+client.registerTool('read_status', 'Read synthetic application status', {type: 'object', properties: {}}, () => ({status: 'ready'}));
+client.onApproval(request => request.name === 'local.read_status');
+const session = await client.createAgentSession('Assistant', {persist: true, allowedTools: ['local.read_status']});
+const turnId = randomUUID(); // Retain for inspection/recovery; never blindly retry.
+const turn = await client.sendAgentTurn(session.sessionId, turnId, session.revision, 'Read the application status', {observations: [visual.text], webSearch: 'off', toolIdentity: 'app-tools-v1'});
+console.log(turn.text, turn.usage);
+const current = await client.getAgentSession(session.sessionId);
+await client.updateAgentSession(current.sessionId, current.revision, {summary: 'User-approved summary'});
+await client.closeAgentSession(session.sessionId);
+```
+
+`inspectImage` accepts PNG/JPEG `Uint8Array`/Buffer inputs, detects MIME from the signature, limits bytes to 2 MiB and retains the 8 MiB serialized frame limit. `detail` is `auto`, `low` or `high`. Image/search options include `model`, `timeoutMs`, `maxTokens`, `contextWindowTokens`, `signal` and `onText`. Structured results preserve text, status, model, usage, sources, citations, search counters and warnings. Search defaults to `required`; `auto` permits model choice and `off` disables it. Present source/citation metadata as attribution and treat source contents as untrusted.
+
+Sessions default to `persist: false` and an empty tool grant list. Registered local definitions/handlers are snapshotted for send/resume and filtered by Core against `allowedTools`; grants do not replace approval. `updateAgentSession` permits only name, instructions, summary and allowed tools, with an explicit expected revision. Use `listAgentSessions`, `openAgentSession`, `getAgentSession`, `closeAgentSession` and `deleteAgentSession` for lifecycle operations. Use caller-owned turn IDs and revisions, retain them for `getAgentTurn`, `pauseAgentTurn`, `cancelAgentTurn`, `resolveAgentTurn(sessionId, turnId, callId, result)` and `resumeAgentTurn`. Send/resume accept existing run budgets, `toolIdentity`, `signal` and `onText`, reject unsupported options, and support `onEvent`; send defaults to search off. Closing does not imply deletion. Inspect returned status/recovery before explicit resume. The SDK never automatically retries uncertain requests.
+
+Persistence is opt-in in this example. Retain the session ID in your application, reopen it with the same app/profile after a process restart, inspect its current revision and turn state, and re-register the same local tools before explicitly resuming. Do not copy session files between accounts or profiles.
+
+Citation ranges use UTF-16 code units, matching JavaScript string indices. This formats inline Markdown links for display without opening them:
+
+```typescript
+let linked = research.text;
+for (const citation of [...research.citations].sort((a, b) => b.startIndex - a.startIndex)) {
+  const c = citation;
+  if (!/^https?:\/\//i.test(c.url) || c.startIndex < 0 || c.endIndex <= c.startIndex || c.endIndex > research.text.length) continue;
+  linked = linked.slice(0, c.startIndex) + `[${research.text.slice(c.startIndex, c.endIndex)}](<${c.url}>)` + linked.slice(c.endIndex);
+}
+console.log(linked);
+```
+
+Escape source text and link destinations for your chosen renderer, and validate URLs before making them interactive.
+
+### After local cancellation
+
+Use `await client.getActivity()` to check whether this Core can accept new work. The snapshot reports `busy` or `cancelling` with a request ID, or `idle`. Stop rendering the cancelled operation immediately. Wait for `idle` with a bounded delay between checks and a deadline. An older Core reports `unsupported_activity` through the SDK. A timeout or broken pipe leaves the outcome unknown. Check the journal and any outstanding host actions separately before continuing. Never replay a request solely because the client was cancelled.

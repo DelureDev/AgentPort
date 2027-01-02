@@ -2,6 +2,10 @@
 
 [Overview](../README.md) · [FAQ](FAQ.md) · [Host checklist](INTEGRATION.md) · [Security](../SECURITY.md)
 
+## Test the development APIs
+
+Use a [local build](LOCAL-BUILD.md) in a separate environment. Check the [feature flags](CAPABILITIES.md), then pick [one-shot inspection](VISION.md), [isolated research](WEB-SEARCH.md) or an [agent conversation](AGENT-SESSIONS.md). The published 0.8.1 packages lack these optional methods. After installing the development wheel, run `python -m agentport doctor` for a signed-out check. It uses a fresh profile and does not infer account eligibility.
+
 ## Install the SDK
 
 **New here?** Follow the [quickstart](QUICKSTART.md) or one [complete language example](../examples/first-chat.md). For an existing app, install the SDK in that app as described below. Ask your coding assistant to integrate it there and follow the [host checklist](INTEGRATION.md).
@@ -177,6 +181,10 @@ Install the [signed 0.8.1 SDK](SIGNING.md) to use the [agent APIs](AGENT-RUNS.md
 Existing `run` calls still return text, start a separate task, default to 3 tool rounds and 16 calls, and do not write checkpoints unless requested. `on_text`, current approval policies and `resumeAfterLimit` remain supported. Old callers that check `budget` can additionally inspect `reason`. A long run from the experimental Python patch can keep its three keyword arguments. Discard the patch when building this source. Existing chat and note records need no conversion. A prior uncheckpointed task cannot be recovered.
 
 Add a progress callback and capture `runId` before enabling persistence. Make retention visible to the user. Recreate the same approved configuration before resuming. Assign `toolIdentity` for persistent local handlers. Use `getRun` after interruption and avoid wrapping model or tool calls in a general retry loop. See [SDK method names and wire fields](PROTOCOL.md#agent-runs).
+
+## Testing an upgrade from 0.8.1
+
+Build the SDK and Core together in a fresh directory. Use a disposable profile for development. The source candidate uses `1.0.0-rc.1` (Python `1.0.0rc1`). Review the [migration checklist](COMPATIBILITY.md), check [capability flags](CAPABILITIES.md) and keep package caches separate. After cancelling, [check for idle](PROTOCOL.md#check-whether-the-core-is-free) before starting more work. The [catalog examples](../examples/agent-sessions/README.md) include consent checks, bounded image reads, explicit grants, citations and reopening a turn. See [what was exercised during upgrade](CAPABILITIES.md#upgrade-rehearsal) before opening existing data. The [Russian guide](GUIDE.ru.md) covers the same workflow.
 
 ## Upgrade from 0.2
 

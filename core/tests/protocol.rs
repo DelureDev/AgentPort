@@ -1,3 +1,7 @@
+#[cfg(feature = "mcp")]
+#[path = "protocol/mcp_http.rs"]
+mod mcp_http;
+
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -57,6 +61,29 @@ fn handshake_and_frame_errors_are_sanitized() {
     );
 }
 #[test]
+fn activity_is_negotiated_and_does_not_require_authentication() {
+    let mut pipe = Pipe::open();
+    assert_eq!(
+        pipe.call("getActivity", json!({}))["error"]["data"]["code"],
+        "not_initialized"
+    );
+    let init = pipe.call("initialize",json!({"appName":"AgentPort activity","profile":uuid::Uuid::new_v4().to_string(),"protocol":1}));
+    assert_eq!(init["result"]["capabilities"]["activity"], true);
+    assert_eq!(
+        pipe.call("getActivity", json!({"requestId":1}))["error"]["data"]["code"],
+        "invalid_params"
+    );
+    assert_eq!(
+        pipe.call("getActivity", json!({}))["result"],
+        json!({"status":"idle"})
+    );
+    assert_eq!(
+        pipe.call("getSession", json!({}))["result"]["state"],
+        "signed-out"
+    );
+}
+
+#[test]
 fn real_process_isolation_and_lock_release() {
     let args = json!({"appName":"AgentPort isolated test","profile":uuid::Uuid::new_v4().to_string(),"protocol":1});
     let mut p = Pipe::open();
@@ -64,6 +91,27 @@ fn real_process_isolation_and_lock_release() {
     assert_eq!(init["result"]["protocol"], 1);
     assert_eq!(init["result"]["capabilities"]["agentTeams"], true);
     assert_eq!(init["result"]["capabilities"]["agentTeamControls"], true);
+    assert_eq!(init["result"]["capabilities"]["vision"], true);
+    assert_eq!(
+        p.call(
+            "inspectImage",
+            json!({"image":"bad","mimeType":"image/png","text":"test"})
+        )["error"]["data"]["code"],
+        "invalid_image"
+    );
+    assert_eq!(init["result"]["capabilities"]["webSearch"], true);
+    assert_eq!(
+        p.call(
+            "searchWeb",
+            json!({"webSearch":"required","text":"test","filters":{}})
+        )["error"]["data"]["code"],
+        "invalid_params"
+    );
+    assert_eq!(init["result"]["capabilities"]["agentSessions"], true);
+    assert_eq!(
+        p.call("createAgentSession", json!({"name":"test"}))["error"]["data"]["code"],
+        "reauth_required"
+    );
     let agent = json!({"name":"tester","instructions":"Test","tools":["local.unregistered"]});
     assert_eq!(
         p.call("run", json!({"text":"test","team":{"stages":[[agent]]}}))["error"]["data"]["code"],

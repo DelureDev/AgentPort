@@ -4,7 +4,7 @@
 
 AgentPort helps developers add ChatGPT to local applications with Python, JavaScript or TypeScript, and .NET. Each user connects their own eligible plan. The path to 1.0 prioritizes control over the work an app initiates, reliable recovery and a stable integration contract.
 
-This is the working plan as of December 29, 2026. A release target describes intended scope. Check the [published packages](https://github.com/DelureDev/AgentPort/releases) for availability and the verification report for the limits of testing.
+This is the working plan as of January 2, 2027. A release target describes intended scope. Check the [published packages](https://github.com/DelureDev/AgentPort/releases) for availability and the verification report for the limits of testing.
 
 ## Through 0.7.0
 
@@ -35,6 +35,36 @@ See [team examples and limits](docs/TEAMS.md) and the [wire contract](docs/PROTO
 
 See the [inventory team with explicit grants](examples/team-tools.json), [SDK contract](docs/PROTOCOL.md#agent-teams) and [verification report](docs/VERIFICATION.md).
 
+## Path to 1.0 · Personal agents
+
+The [approved requirements in Russian](docs/AGENTPORT-1.0-SPEC.ru.md) extend 0.8.1. Vision, Web Search and Agent Sessions are required for 1.0. The sequence below describes development dependencies. The 0.9 milestones organize work incorporated into the first 1.0 candidate. The existing installation, compatibility and release milestones below remain mandatory.
+
+| Stage | Acceptance gate | Depends on |
+| --- | --- | --- |
+| 0 | Reconcile 0.8.1 with the specification and [record protocol and storage decisions](docs/CAPABILITIES.md) | — |
+| 1 | Protocol 1 feature discovery, unknown model metadata, actionable errors and old-core rejection in all SDKs | 0 |
+| 2 | One-shot PNG/JPEG inspection with streaming, cancellation, bounded decoding, privacy and image-aware usage | 1 |
+| 3 | Opt-in hosted search, verifiable completed calls, Unicode citations, sources and safe errors | 1 |
+| 4 | Multi-turn agents use existing execution, tool permissions and budgets with isolated histories | 1 |
+| 5 | Atomic owner-bound snapshots, explicit recovery, turn deduplication and whole-turn context limits | 4 |
+| 6 | Exercise an observation, local tools, cited research, comparison and restart together in a synthetic application | 2–5 |
+| 7 | Complete both 0.9 milestones below, SDK and upgrade matrices, stress and fault measurements, guides and examples | 6 |
+| 8 | Independent review, signed RC and installed-package checks on every target under the existing release procedure | 7 |
+| 9 | Meet *all* stable gates below, document verification limits and obtain the release decisions | 8 |
+
+Each stage needs regression tests, an independent review of substantive changes, fixes and fresh verification. Keep account checks voluntary and separate. No stage authorizes distribution or publication. See [release controls](docs/RELEASE.md).
+
+### Development status · January 2, 2027
+
+| Stage | State | Evidence or remaining work |
+| --- | --- | --- |
+| 0–6 | Implemented | [Protocol 1](docs/PROTOCOL.md), isolated image inspection and search, owner-bound sessions, journal recovery and synthetic combined scenarios across the three SDK families. |
+| 7 | Local engineering complete | [Verification results](docs/VERIFICATION.md#development-toward-10) cover diagnostics, real MCP test servers, interruption, cancellation, sustained workloads, resource samples, [upgrade checks](docs/COMPATIBILITY.md), [English](docs/GUIDE.md) and [Russian](docs/GUIDE.ru.md) guides and [host examples](examples/agent-sessions/README.md). See the external distribution prerequisites below. |
+| 8 | Candidate preparation | Source metadata `1.0.0-rc.1`, Python `1.0.0rc1`. Review the [proposed contract](docs/COMPATIBILITY.md#candidate-api-freeze) and [desktop threat model](docs/AgentPort-threat-model.md). The [first native matrix](https://github.com/DelureDev/AgentPort/actions/runs/53216409813) passed. Require all applicable [source checks](docs/RELEASE.md#source-pull-request-checks) on the final revision of [PR #28](https://github.com/DelureDev/AgentPort/pull/28) and follow the two release decisions for signed bytes and publication. |
+| 9 | Pending | Obtain an independent security assessment, [application reports](docs/RC-TESTING.md) and verified installation evidence for every supported release package. Record open issues and retest fixes before a separate stable release. |
+
+The public stable download pins stay on 0.8.1. The [registry plan](docs/PACKAGING.md) keeps the GitHub distribution name `agentport` for existing downloads and proposes `deluredev-agentport` for PyPI. The import and CLI stay `agentport`. Ownership and trusted publisher evidence remain open for all three registries. Windows Authenticode, Apple Developer ID and notarization require separate identities. No source check grants distribution rights or implies that those credentials exist.
+
 ## 0.9.0 · Installation and reliability
 
 - Verify ownership and trusted publishing for PyPI, npm and NuGet. Resolve the existing PyPI name collision and document migration before publishing. Until then use [verified GitHub packages](docs/PACKAGING.md).
@@ -62,4 +92,4 @@ Release when the following conditions are met.
 
 ## Beyond 1.0
 
-Persistent reasoning remains deferred pending provider support. Additional providers, mobile SDKs, a standalone graphical client, voice and direct image or file inputs are outside the 1.0 scope. Local checkpoints remain available independently of reasoning mode.
+Persistent reasoning remains deferred pending provider support. Additional providers, mobile SDKs, a standalone graphical client, voice, arbitrary document uploads and automatic screen capture are outside the 1.0 scope. Local checkpoints remain available independently of reasoning mode.

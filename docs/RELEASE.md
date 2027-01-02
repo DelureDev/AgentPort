@@ -8,7 +8,20 @@ Release checks run without a ChatGPT account, browser or inference. The two owne
 py -3.13 scripts/release.py plan
 ```
 
-To verify existing signed files under `out/cores`, `out/packages` and `out/proofs`, run `py -3.13 scripts/release.py verify-local` with the tools below. It checks signatures, installed SDKs, download pins and the offline walkthrough. It does not sign, dispatch a workflow or publish anything.
+To verify existing signed files under `out/cores`, `out/packages` and `out/proofs`, run `py -3.13 scripts/release.py verify-local` with the tools below. It checks signatures, installed SDKs, the stable pins or candidate descriptor and the offline walkthrough. It does not sign, dispatch a workflow or publish anything.
+
+## Choose the release channel
+
+The reviewed source determines the channel. The only accepted versions are a canonical `X.Y.Z` release or `X.Y.Z-rc.N` with a positive, unpadded candidate number. There is no CLI switch to promote one channel to another. Example RC metadata is `1.0.0-rc.1` for Core, npm, NuGet, the tag suffix and signed manifest, and [`1.0.0rc1` for Python](https://packaging.python.org/en/latest/specifications/version-specifiers/#pre-releases), including the wheel and its metadata. Source and lock versions must agree. Keep the four public download pins unchanged in the source PR.
+
+| Step | Stable | Release candidate |
+| --- | --- | --- |
+| Review branch after signing | `release/VERSION-downloads` updates the four installation pins | `release/VERSION-candidate` adds only `release/agentport-candidate.json` |
+| Reviewed commit | The installation pins bind the stable manifest | The sole parent is the approved source. The descriptor binds the project, RC version, source SHA and exact signed manifest SHA-256. |
+| Draft and publication | Stable, marked latest on publication | [Prerelease](https://cli.github.com/manual/gh_release_create) with `--latest=false` at both steps |
+| Public installation evidence | First conversation workflow followed by the pins PR | [Public release candidate workflow](../.github/workflows/candidate.yml) on the exact annotated tag. No pins PR, PR check reuse or stable promotion. |
+
+A candidate and a later stable release each require their own source review, artifact approval, signed bytes, exact publication approval and installation evidence. A candidate number in the repository or a successful rehearsal confers no distribution authority.
 
 ## Before publishing binaries
 
@@ -16,6 +29,10 @@ To verify existing signed files under `out/cores`, `out/packages` and `out/proof
 2. Review [host obligations](INTEGRATION.md), [security](../SECURITY.md), [license supplements](THIRD_PARTY_NOTICES.md) including the objc2 declaration, and [platform signing](SIGNING.md). Keep the detached project signature distinct from Windows Authenticode, Apple Developer ID and notarization. Authenticate the public key fingerprint independently.
 3. Check source history, remote refs, authors, dependencies and CI logs. Confirm private vulnerability reporting, secret scanning, push protection, external contributor workflow approval and protection against force updates and deletion of main and version tags. Keep required PR checks for `sdk`, both reference jobs and `native-check`. Review audit warnings and all findings before distribution.
 4. Use a fresh, **dedicated** Windows checkout of the exact approved main commit with no `out` directory. Keep notes outside it. Use the owner's GitHub CLI login and existing Windows signing identity. Required tools include PowerShell 7.4+, Python 3.13, Node.js 24, .NET 8, Rust 1.100.1, Git, GitHub CLI with dispatch URLs, Cargo Audit, Gitleaks and OpenSSL. Install the TypeScript dev dependencies with `npm --prefix sdks/typescript ci --ignore-scripts` for standalone local verification. Draft preparation installs them automatically.
+
+## Source pull request checks
+
+For applicable pull requests, [Native](../.github/workflows/native.yml) builds and installs all three SDKs on each target before `native-check` can pass. These jobs run the signed-out examples, resource samples, MCP interoperability, Python staging, [signed 0.8.1 compatibility and storage rehearsal](COMPATIBILITY.md#reproduce-the-offline-matrix). They discard local packages with the runner. [First conversation](../.github/workflows/quickstart.yml) separately exercises the stable public pins. Review all applicable results, including the job summaries. A successful PR cannot replace the signed package checks or authorize artifact distribution.
 
 ## Control access to build artifacts
 
@@ -25,7 +42,7 @@ The coordinator passes the approved 40-character main commit to the [Release wor
 
 ## Build the native runtimes
 
-Run this once from the dedicated checkout after approval. The command uploads downloadable CI artifacts, signs locally, pushes the pins branch and creates a GitHub **draft**.
+Run this once from the dedicated checkout after approval. The command uploads downloadable CI artifacts, signs locally, pushes the channel-specific review branch and creates a GitHub **draft**.
 
 ```powershell
 py -3.13 scripts/release.py draft --approve-artifacts --notes ..\release-notes.md
@@ -34,14 +51,14 @@ py -3.13 scripts/release.py draft --approve-artifacts --notes ..\release-notes.m
 - Native and SDK/reference verification run in parallel. The four targets are Windows x64, macOS ARM64, Linux x64 and Linux ARM64. Native checks cover base and full builds, locked tests, protocol, stdio and native vault reopen. Review the size summaries in Actions.
 - A single packaging job produces four wheels, four npm archives and four NuGet packages from those cores. The `candidate` artifact contains the four executables, fourteen package files and `build.json` with source and run identifiers. Four fresh runners install the exact package bytes, run the examples, rehearse npm staging and exercise offline MCP. An uploaded artifact alone cannot qualify for signing.
 - The coordinator waits for the entire Release run, checks repository, workflow, branch, owner, event, SHA and result, and validates the artifact ID, SHA-256, expiry and exact archive layout. It scans the checkout, checks Cargo advisories and scans logs and downloaded files with redaction.
-- After signing, the coordinator creates `release/VERSION-downloads`, updates and tests the installation pins, pushes that branch, dispatches Verify and verifies the draft downloads while Verify runs. It records the verification run and pin commit in `out/draft.json`. Keep this checkout and its evidence through publication. Review the draft, logs, notes, all sixteen file digests and the difference between the package commit and pin commit.
+- After signing, the coordinator creates the review branch above, binds the verified manifest, pushes that branch, dispatches Verify and verifies the draft downloads while Verify runs. It records the verification run and review commit in `out/draft.json`. Keep this checkout and its evidence through publication. Review the draft, logs, notes, all sixteen file digests and the difference between the package commit and review commit.
 
 ### Reuse and recovery
 
 - For an SDK-only change, append `--reuse-run RUN_ID` to the draft command. The donor must be a successful, unexpired owner-dispatched Release on main. The runner compares the ancestor's core, Cargo configuration, Rust toolchain files, native and release workflows and provenance helper with the current tree. Any change requires a fresh native build. Packages and all four installation tests run again. Older standalone Native and Packages run IDs are ineligible.
 - If the exact source already has a successful Release run, append `--run RUN_ID` in a clean checkout to consume its verified candidate directly. This also works after rerunning only a failed job in Actions. Keep failed attempts for inspection. Never combine unrelated artifacts or replace an existing tag.
 - If the signing, branch push or draft upload was interrupted, first inspect the printed Actions URL, local output, remote branch, draft and tag. Do not start a second publication or overwrite a partial draft. A verified draft and its local receipts can continue at publication. The coordinator stops on a conflicting source, existing version tag during preparation or mismatched assets.
-- If publication stops after the tag push, rerun the same publication command with the approved pin commit. The coordinator only reuses an annotated tag pointing at that exact revision. An already published immutable release is rechecked without editing it. The public workflow receipt and existing PR are reused. Inspect any failed job before rerunning it.
+- If publication stops after the tag push, rerun the same publication command with the approved review commit. The coordinator only reuses an annotated tag pointing at that exact revision. An already published immutable release is rechecked without editing it. The public workflow receipt and any existing stable pins PR are reused. Inspect any failed job before rerunning it.
 
 ## Sign the approved build
 
@@ -60,13 +77,24 @@ Compare native digests and package contents. NuGet metadata, debug paths and arc
 
 A complete draft contains exactly 16 assets. These are twelve SDK archives, `THIRD_PARTY_NOTICES.md`, `SHA256SUMS`, `agentport-release.json` and `agentport-release.sig`. No workflow logs, raw cores, profiles or local receipts are attached. The coordinator downloads the draft into a new temporary directory and compares every name, size and digest. It verifies the signature and installed consumers again.
 
-After explicit approval to publish, run the following in the same checkout with the full reviewed pin commit printed by the draft step.
+After explicit approval to publish, run the following in the same checkout with the full reviewed release commit printed by the draft step.
 
 ```powershell
-py -3.13 scripts/release.py publish --approve-publication FULL_PIN_COMMIT
+py -3.13 scripts/release.py publish --approve-publication FULL_REVIEW_COMMIT
 ```
 
-This creates the annotated tag, checks its remote target, publishes a stable release, dispatches the public installation matrix and checks all 16 downloads anonymously. The coordinator opens a pins PR after those checks pass. Merge it under the normal branch protections. The PR can reuse the public installation result only when the successful tagged run and immutable release point at the same head and the PR merge tree is identical. Otherwise it runs all platforms again. No package registry uploads are performed.
+The coordinator creates the annotated tag, checks its remote target, publishes to the source version's channel, dispatches that channel's public installation matrix and checks all 16 downloads anonymously. For a stable release it opens a pins PR after those checks pass. Merge it under the normal branch protections. The PR can reuse the public installation result only when the successful tagged run and immutable release point at the same head and the PR merge tree is identical. Otherwise it runs all platforms again. No package registry uploads are performed.
+
+### Verify an already published candidate
+
+Use a trusted checkout of the exact annotated RC tag with its parent available. Confirm the [public key](SIGNING.md) independently. With all sixteen downloaded assets arranged under `out/packages` and `out/proofs`, the first command verifies the local files without installing them. The second runs the public end-to-end check with temporary downloads and installed consumers. For that check install the TypeScript compiler dependencies as described above. Run it only after publication.
+
+```sh
+python scripts/verify_candidate.py --out out
+python scripts/verify_candidate.py --public
+```
+
+The [verifier](../scripts/verify_candidate.py) checks the tag and descriptor-only commit, release metadata for public downloads, manifest signature, inventory and Core digests inside all twelve archives. Only then can it exercise the installed clients and offline consent checks. Each of the four runners performs this verification independently. The receipt is `out/candidate.json` in the coordinator checkout. Keep it separate from `out/quickstart.json` and the tracked descriptor. A draft cannot satisfy the public check. Resolve failed installations before recommending the candidate.
 
 ## Owner-operated check
 

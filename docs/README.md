@@ -14,8 +14,14 @@
 | Test a real tool without a ChatGPT account | [Use the interactive example](QUICKSTART.md#install-and-run-offline) · [Run the automated check](../examples/README.md#automated-check) |
 | Install an SDK | [Verify the release](SIGNING.md) and [install for my platform](GUIDE.md#install-the-sdk), or [build locally](LOCAL-BUILD.md) |
 | Remove the example | [Disconnect and clean up](QUICKSTART.md#remove-the-example) |
-| Review account access | [What leaves the computer](FAQ.md#what-leaves-my-computer), [security model](../SECURITY.md) and [host responsibilities](INTEGRATION.md) |
+| Review account access | [What leaves the computer](FAQ.md#what-leaves-my-computer), [security model](../SECURITY.md), [desktop data flows](AgentPort-threat-model.md) and [host responsibilities](INTEGRATION.md) |
 | Connect an MCP server or keep private notes | [Tool permissions, configuration and memory](MCP.md) |
+
+## Testing AgentPort 1.0
+
+The `1.0.0-rc.1` source tree adds three features to 0.8.1. Read the [migration and compatibility guide](COMPATIBILITY.md) and [build locally](LOCAL-BUILD.md) before trying the [catalog examples](../examples/agent-sessions/README.md).
+
+[Application test plan](RC-TESTING.md) · [Руководство на русском](GUIDE.ru.md) · [Capabilities and compatibility](CAPABILITIES.md) · [One-shot Vision](VISION.md) · [Search and citations](WEB-SEARCH.md) · [Agent Sessions](AGENT-SESSIONS.md) · [Requirements in Russian](AGENTPORT-1.0-SPEC.ru.md)
 
 ## Usage and conversations
 

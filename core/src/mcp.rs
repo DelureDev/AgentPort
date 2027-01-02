@@ -189,6 +189,47 @@ impl Client {
         .await?;
         Ok(this)
     }
+    // A replacement may reuse an identifier even at another path on the
+    // same origin. Prefer leaving it to expire over closing an active grant.
+    pub(crate) fn session_key(&self) -> Option<(String, String)> {
+        if let Transport::Http {
+            url,
+            session: Some(id),
+            ..
+        } = &self.transport
+            && self.ready
+            && !self.failed
+        {
+            return Some((
+                url::Url::parse(url).ok()?.origin().ascii_serialization(),
+                id.clone(),
+            ));
+        }
+        None
+    }
+
+    pub(crate) async fn close(self) {
+        if let Transport::Http {
+            client,
+            url,
+            token,
+            session: Some(id),
+        } = self.transport
+            && self.ready
+            && !self.failed
+        {
+            let mut request = client
+                .delete(url)
+                .header("MCP-Session-Id", id)
+                .header("MCP-Protocol-Version", VERSION);
+            if let Some(token) = token {
+                request = request.header(reqwest::header::AUTHORIZATION, token);
+            }
+            // No retries, redirects or response bodies. A 405 is permitted.
+            let _ = request.send().await;
+        }
+    }
+
     pub async fn list(&mut self) -> Result<Vec<Value>> {
         let mut tools = Vec::new();
         let mut total_bytes = 0;
@@ -316,7 +357,11 @@ impl Client {
                 if !res.status().is_success() {
                     return Err(Error::new("mcp_http_error"));
                 }
-                if let Some(s) = res.headers().get("MCP-Session-Id") {
+                let mut ids = res.headers().get_all("MCP-Session-Id").iter();
+                if let Some(s) = ids.next() {
+                    if ids.next().is_some() {
+                        return Err(err());
+                    }
                     let s = s.to_str().map_err(|_| err())?;
                     if s.is_empty()
                         || s.len() > 1024

@@ -29,6 +29,7 @@ pub struct Engine {
     pub files: Option<crate::auth::RunFiles>,
     pub selected_keys: Value,
     memory_runs: BTreeMap<String, runs::Run>,
+    sessions: std::cell::RefCell<BTreeMap<String, Vec<u8>>>,
     owner: Option<String>,
     last_usage: Value,
     model_usage: BTreeMap<String, runs::Counts>,
@@ -290,6 +291,7 @@ impl Engine {
         if self.owner != owner {
             self.clear();
             self.memory_runs.clear();
+            self.sessions.get_mut().clear();
             self.model_usage.clear();
             self.last_usage = Value::Null;
             self.owner = owner;

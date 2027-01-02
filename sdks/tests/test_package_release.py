@@ -58,9 +58,9 @@ class ReleaseTests(unittest.TestCase):
                                f'AgentPort.{rid}.nuspec':f'<package><metadata><id>AgentPort.{rid}</id><version>{release.VER}</version></metadata></package>'.encode()}.items():
                 archive.writestr(path, data)
             if extra_nuget: archive.writestr('runtimes/other/native/agentport-core', binary)
-        info = f'agentport-{release.VER}.dist-info'
+        info = f'agentport-{release.PY_VER}.dist-info'
         with zipfile.ZipFile(self.output / release.wheel(rid), 'w') as archive:
-            entries = {'agentport/__init__.py':b'', f'agentport/bin/{name}':binary, f'{info}/METADATA':f'Version: {release.VER}\n'.encode(),
+            entries = {'agentport/__init__.py':b'', 'agentport/__main__.py':b'', 'agentport/_doctor.py':b'', f'{info}/entry_points.txt':b'[console_scripts]\nagentport = agentport._doctor:main\n', f'agentport/bin/{name}':binary, f'{info}/METADATA':f'Version: {release.PY_VER}\n'.encode(),
                        f'{info}/WHEEL':f'Tag: py3-none-{release.TARGETS[rid]}\n'.encode(), f'{info}/RECORD':b'',
                        f'{info}/licenses/LICENSE':self.license, f'{info}/licenses/{release.NOTICES}':self.notices}
             if extra_wheel: entries['agentport/bin/extra-core'] = binary
@@ -101,6 +101,18 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Checksum'): release.verify(self.output)
         (self.output / 'extra').write_bytes(b'')
         with self.assertRaisesRegex(ValueError, 'file set'): release.verify(self.output)
+
+    def test_embedded_cores_match_every_signed_digest_before_installation(self):
+        import hashlib
+        signed = {rid: hashlib.sha256(machine(rid)).hexdigest() for rid in release.TARGETS}
+        release.verify(self.output, expected_cores=signed)
+        with self.assertRaisesRegex(ValueError, "signed Core inventory"):
+            release.verify(self.output, expected_cores={})
+        with self.assertRaisesRegex(ValueError, "signed Core inventory"):
+            release.verify(self.output, expected_cores={**signed, "win-x64": None})
+        for rid in signed:
+            with self.subTest(rid=rid), self.assertRaisesRegex(ValueError, "Signed Core mismatch"):
+                release.verify(self.output, expected_cores={**signed, rid: "a" * 64})
 
     def test_source_binary_must_match(self):
         core = self.cores / 'win-x64/agentport-core.exe'; core.write_bytes(core.read_bytes() + b'changed')
@@ -157,7 +169,7 @@ class LocalReleaseTests(unittest.TestCase):
         rid = 'win-x64'
         wheel = self.output / release.wheel(rid)
         for entry, replacement, expected in [
-            (f'agentport-{release.VER}.dist-info/METADATA', b'Version: 0.0.0\n', 'wheel version'),
+            (f'agentport-{release.PY_VER}.dist-info/METADATA', b'Version: 0.0.0\n', 'wheel version'),
             ('agentport/bin/agentport-core.exe', machine(rid) + b'changed', 'Core mismatch'),
         ]:
             with self.subTest(entry=entry):

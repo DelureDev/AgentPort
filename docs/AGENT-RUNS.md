@@ -110,3 +110,7 @@ The coordinator receives the original input, member reports and its own tool his
 Persistence is off by default. `persist=True` requires a protected signed-in profile. The core writes authenticated encrypted snapshots below the profile's `runs` directory using a fresh nonce and atomic replacement. A save failure blocks further dispatch. Do not copy, edit or restore older snapshots over a live profile. A local attacker with account privileges or a rollback of the whole data directory is outside this guarantee.
 
 Each store holds at most 32 tasks. Expiry is seven days after the last update, enforced on access, inventory and capacity checks. Unresolved actions are exempt so that evidence survives. At capacity, memory may evict the oldest settled terminal task. Durable storage requires explicit cleanup. `clear` only clears chat. Sign-out clears memory runs and notes, leaving encrypted durable tasks for that account. Reconnecting cannot recover removed notes. Delete tasks before signing out if retention is unwanted. Deletion does not erase backups, recipient copies or external changes.
+
+## Sessions in development builds
+
+[Agent Sessions](AGENT-SESSIONS.md) embed the executor journal in a separate versioned record. A turn is outside the standalone run inventory. Use both session and turn IDs to pause, cancel, inspect, resolve or explicitly resume. Verify external effects using the same receipt procedure as for runs.

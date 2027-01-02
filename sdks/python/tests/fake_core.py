@@ -2,7 +2,44 @@ import json, sys
 for line in sys.stdin:
     f = json.loads(line)
     method = f.get('method')
-    if method == 'initialize': result = {'protocol': 1, 'version': '0.8.0' if f['params'].get('profile') == 'v080' else '0.8.1', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'agentTeams': True, **({} if f['params'].get('profile') == 'v080' else {'agentTeamControls': True}), 'tokenUsage': True, 'chatStorage': True, 'longRuns': f['params'].get('profile') != 'effort-only', 'ultra': f['params'].get('profile') != 'effort-only', 'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
+    if method is None: continue
+    if method == 'cancel':
+        for kind, params in [('event',{'seq':3,'type':'late'}),('text',{'delta':'late'}),('tool',{'name':'echo','arguments':{}}),('approve',{'server':'local','name':'echo','provider':'chatgpt','arguments':{}})]:
+            print(json.dumps({'jsonrpc':'2.0','id':'cancel-'+kind,'method':kind,'params':{'requestId':f['params']['id'],**params}}), flush=True)
+        continue
+    if method == 'chat' and f['params'].get('text') == 'callback-text':
+        for delta in ('a','b'):
+            print(json.dumps({'jsonrpc':'2.0','method':'text','params':{'requestId':f['id'],'delta':delta}}), flush=True)
+        print(json.dumps({'jsonrpc':'2.0','id':f['id'],'result':'done'}), flush=True)
+        continue
+    if method in ('run', 'searchWeb') and f['params'].get('text', '').startswith('callback-'):
+        for seq in (1, 2):
+            print(json.dumps({'jsonrpc':'2.0','method':'event','params':{'requestId':f['id'],'seq':seq,'type':'test'}}), flush=True)
+        if f['params']['text'] == 'callback-terminal':
+            print(json.dumps({'jsonrpc':'2.0','id':f['id'],'result':'done'}), flush=True)
+        else: continue
+        for method, params in [('event',{'seq':3,'type':'late'}),('text',{'delta':'late'}),('tool',{'name':'echo','arguments':{}}),('approve',{'server':'local','name':'echo','provider':'chatgpt','arguments':{}})]:
+            print(json.dumps({'jsonrpc':'2.0','id':'late-'+method,'method':method,'params':{'requestId':f['id'],**params}}), flush=True)
+        continue
+    if method == 'initialize': result = {'protocol': 1, 'version': '0.8.0' if f['params'].get('profile') == 'v080' else '0.8.1', **({} if f['params'].get('profile') == 'legacy' else {'capabilities': {'vision': 1 if f['params'].get('profile') == 'truthy' else True, 'webSearch': f['params'].get('profile') != 'no-search', 'agentSessions': True, 'agentTeams': True, **({} if f['params'].get('profile') == 'v080' else {'agentTeamControls': True}), 'tokenUsage': True, 'chatStorage': True, 'longRuns': f['params'].get('profile') != 'effort-only', 'ultra': f['params'].get('profile') != 'effort-only', 'reasoningEffort': f['params'].get('profile') != 'disabled'}})}
+    elif method == 'inspectImage' or method == 'searchWeb' or method.endswith(('AgentSession', 'AgentSessions', 'AgentTurn')):
+        result = f['params']
+        if method == 'listAgentSessions': result = []
+        if method in ('inspectImage', 'searchWeb', 'sendAgentTurn', 'resumeAgentTurn'):
+            if result.get('text') == 'wait': continue
+            print(json.dumps({'jsonrpc':'2.0','method':'text','params':{'requestId':f['id'],'delta':'new-text'}}), flush=True)
+            if method == 'searchWeb':
+                for seq, stage in enumerate(('started', 'failed' if result['text'] == 'error' else 'completed'), 1):
+                    print(json.dumps({'jsonrpc':'2.0','method':'event','params':{'requestId':f['id'],'searchId':'ws','seq':seq,'type':'web_search.'+stage}}), flush=True)
+                if result['text'] == 'error':
+                    print(json.dumps({'jsonrpc':'2.0','id':f['id'],'error':{'code':-32000,'data':{'code':'search_unconfirmed'}}}), flush=True)
+                    continue
+            if method in ('sendAgentTurn', 'resumeAgentTurn'):
+                print(json.dumps({'jsonrpc':'2.0','method':'event','params':{'requestId':f['id'],'sessionId':'s1','turnId':'t1','seq':1,'type':'turn.started'}}), flush=True)
+                if result.get('text') == 'tool-test':
+                    print(json.dumps({'jsonrpc':'2.0','id':'tool-new','method':'tool','params':{'requestId':f['id'],'name':'echo','arguments':{'value':'ok'}}}), flush=True)
+                    result['toolResult'] = json.loads(sys.stdin.readline()).get('result')
+            result.update({'sources': [{'url':'https://example.com'}], 'searchPerformed': method == 'searchWeb'})
     elif method in ('chat', 'run') and f['params']['text'] == 'effort-echo': result = json.dumps(f['params'])
     elif method in ('getSession', 'signOut', 'signIn'): result = {'state': 'signed-out'}
     elif method == 'listModels': result = [{'slug': 'fake', 'display_name': 'Fake', 'reasoningEfforts': ['low', 'high'], 'defaultReasoningEffort': 'low'}, {'slug': 'plain', 'display_name': 'Plain'}]

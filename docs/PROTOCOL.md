@@ -8,8 +8,19 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"appName":"Example","profile":"default"}}
-{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"0.8.1","capabilities":{"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"version":"1.0.0-rc.1","capabilities":{"activity":true,"vision":true,"webSearch":true,"agentSessions":true,"agentRuns":true,"agentTeams":true,"agentTeamControls":true,"reasoningEffort":true,"longRuns":true,"ultra":true,"tokenUsage":true,"chatStorage":true,"mcp":true,"memory":true}}}
 ```
+
+## Negotiated extensions
+
+Negotiate optional features by flag. The example uses a full source build. See [capability decisions](CAPABILITIES.md) and the [SDK and Core matrix](COMPATIBILITY.md). The optional `listModels[].capabilities` keys `text`, `vision`, `tools` and `webSearch` are booleans only when the catalog supplies corresponding metadata. Absence means unknown. A catalog entry does not override account policy. Explicit provider denials can return `vision_unavailable` or `web_search_unavailable`. Existing authentication, permission and rate-limit errors take precedence.
+
+- [inspectImage](VISION.md) uses `vision`. [searchWeb](WEB-SEARCH.md) uses `webSearch`. Both accept isolated inputs only and produce structured results. Neither changes the ordinary chat history. Cancel with the active request ID. The final result or error acknowledges termination.
+- Unsupported search options fail with `invalid_params`. Missing completion evidence in required mode yields `search_unconfirmed`. Image validation uses `invalid_image`, `image_too_large` or `image_estimate_unknown`. Provider payloads are never copied into error messages.
+
+### Agent Sessions
+
+`agentSessions` enables [the session lifecycle and turn contract](AGENT-SESSIONS.md#contract). `sendAgentTurn` additionally requires `webSearch` for modes other than off. Session control uses the pair `sessionId` and `turnId`. Standalone run controls cannot target it. Open and inspect never resume execution. Host-generated approvals remain bound to the active request. See [retention and context limits](AGENT-SESSIONS.md#what-survives).
 
 ## SDK map
 
@@ -19,6 +30,21 @@ The host sends a positive, unique JavaScript-safe integer ID. The core replies w
 | `signIn` | `sign_in` | `SignInAsync` | Session after browser consent |
 | `signOut` | `sign_out` | `SignOutAsync` | Local sign-out and optional warning |
 | `listModels` | `list_models` | `ListModelsAsync` | Ordered list of models and [reasoning levels](#reasoning-effort) |
+| `createAgentSession` | `create_agent_session` | `CreateAgentSessionAsync` | New agent conversation |
+| `listAgentSessions` | `list_agent_sessions` | `ListAgentSessionsAsync` | Owner-scoped inventory |
+| `getAgentSession` | `get_agent_session` | `GetAgentSessionAsync` | Session state |
+| `openAgentSession` | `open_agent_session` | `OpenAgentSessionAsync` | Reopened session |
+| `updateAgentSession` | `update_agent_session` | `UpdateAgentSessionAsync` | Revised settings |
+| `closeAgentSession` | `close_agent_session` | `CloseAgentSessionAsync` | Closed session |
+| `deleteAgentSession` | `delete_agent_session` | `DeleteAgentSessionAsync` | Null |
+| `sendAgentTurn` | `send_agent_turn` | `SendAgentTurnAsync` | Turn result |
+| `getAgentTurn` | `get_agent_turn` | `GetAgentTurnAsync` | Known turn |
+| `pauseAgentTurn` | `pause_agent_turn` | `PauseAgentTurnAsync` | Control acknowledgment |
+| `resumeAgentTurn` | `resume_agent_turn` | `ResumeAgentTurnAsync` | Explicit continuation |
+| `cancelAgentTurn` | `cancel_agent_turn` | `CancelAgentTurnAsync` | Control acknowledgment |
+| `resolveAgentTurn` | `resolve_agent_turn` | `ResolveAgentTurnAsync` | Reconciled turn |
+| `inspectImage` | `inspect_image` | `InspectImageAsync` | [One-shot observation](VISION.md) |
+| `searchWeb` | `search_web` | `SearchWebAsync` | [Search results](WEB-SEARCH.md) |
 | `chat` | `chat` | `ChatAsync` | Full answer, retaining completed turns |
 | `run` | `run` | `RunAsync` | Standalone answer, with optional tools |
 | `clear` | `clear` | `ClearAsync` | Null, clears chat history |
@@ -86,6 +112,10 @@ The model decides whether to delegate. Each specialist costs one additional gene
 
 The core checks the current profile catalog before inference and again on resume. It returns stable errors in `error.data.code` and never retries a refused generation at a different effort. A failure to fetch the catalog is reported as a provider or connection error. `model.started`, `getRun` and `listRuns` include `reasoningEffort` only for explicit choices. They expose no private reasoning. An older checkpoint has no selected effort. If access changes while paused, restore access before resuming or start a new task. Resume rejects overrides of both fields and cannot execute pending tools after a failed access check.
 
+## Bounds for structured results
+
+For `inspectImage`, `searchWeb` and session answers, reserve 128 bytes of the frame limit for the RPC envelope and final metadata changes. A larger result returns `message_too_large`. Accepted session turns retain a queryable failure and usage instead of committing an answer the client cannot retrieve. A full record or insufficient room to journal a pending group returns `session_limit`. Resolve earlier uncertain actions before starting more work.
+
 ## Agent teams
 
 Protocol 1 adds `capabilities.agentTeams` in 0.8.0. When a host requests `team` without this capability, the SDK rejects the request locally with `unsupported_agent_teams`. The [schema, examples and validation rules](TEAMS.md) apply to all SDKs. Send the object on `run` only. Explicit null, unknown fields, a team on `chat` or `resumeRun`, and an Ultra coordinator with a team are invalid.
@@ -119,6 +149,23 @@ A dispatched member action with no trustworthy receipt is `unknown`. Inspect the
 Stream deltas are provisional. Treat the final result as authoritative. Do not append the final answer to the same buffer a second time. Discard partial answers on failure. Python's `on_text`, Node's `onText` and .NET's `OnText` deliver text in order. Keep handlers responsive.
 
 Send `{"jsonrpc":"2.0","method":"cancel","params":{"id":2}}` to cancel an active request. The notification has no response ID. An SDK can return local cancellation before the core settles. Token rotation is allowed to finish safely. Cancellation cannot undo a running handler or a submitted request. On shutdown close stdin, drain the pipes and wait for the process. Sign out separately when the user wants to revoke access.
+
+### Check whether the Core is free
+
+An initialized Core advertising `capabilities.activity` accepts `getActivity` with no parameters even while another request is waiting for approval, running or cancelling. The method reads only the state of this pipe. It never refreshes credentials, sends a provider request, lists tools or changes a journal.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"getActivity","params":{}}
+{"jsonrpc":"2.0","id":3,"result":{"status":"cancelling","requestId":2}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"cancelled","data":{"code":"cancelled"}}}
+{"jsonrpc":"2.0","id":4,"method":"getActivity","params":{}}
+{"jsonrpc":"2.0","id":4,"result":{"status":"idle"}}
+```
+
+- `busy` identifies the active request. `cancelling` means its cancellation token is set. Both carry `requestId`. If the operation finishes promptly, the next observation can already be `idle`.
+- `idle` means the Core has emitted its previous terminal reply and has no current operation. This snapshot does not reserve the client. Serialize submissions in the host and handle a competing `busy` response. Do not send further work during sign-out.
+- An SDK can return early on local cancellation. Stop rendering, invalidate that view's callbacks, and check `get_activity()` in Python, `getActivity()` in Node or `GetActivityAsync()` in .NET using a fresh timeout. Poll with a short delay and a deadline. The SDK reports `unsupported_activity` on an older Core. Avoid an automatic retry or a sign-out to test readiness.
+- An already running host handler can outlive the Core request. Inspect a saved turn or run, reconcile external receipts and wait for application-owned callbacks as needed. An idle snapshot cannot confirm that a provider cancelled its work, undo a write or establish final usage. A transport failure leaves the outcome unknown.
 
 ## Host tool requests
 

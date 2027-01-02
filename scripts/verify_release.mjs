@@ -9,8 +9,14 @@ const version = JSON.parse(readFileSync(join(root, 'sdks/typescript/package.json
 const hosts = { 'win-x64': 'win_amd64', 'osx-arm64': 'macosx_11_0_arm64',
   'linux-x64': 'manylinux_2_35_x86_64', 'linux-arm64': 'manylinux_2_35_aarch64' };
 const rids = Object.keys(hosts);
+export function wheelVersion(version) {
+  requireValid(typeof version === 'string' &&
+    /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?$/.test(version),
+    'Unexpected release version');
+  return version.replace('-rc.', 'rc');
+}
 const expectedFiles = version => ['SHA256SUMS', 'THIRD_PARTY_NOTICES.md', ...rids.flatMap(rid => [
-  `agentport-${version}-py3-none-${hosts[rid]}.whl`, `agentport-connector-${version}-${rid}.tgz`,
+  `agentport-${wheelVersion(version)}-py3-none-${hosts[rid]}.whl`, `agentport-connector-${version}-${rid}.tgz`,
   `AgentPort.${rid}.${version}.nupkg`,
 ])];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -27,7 +33,7 @@ export function authenticate(bytes, signature, publicKey, expectedVersion = vers
     verify('sha256', bytes, key, signature), 'Invalid release signature');
   const data = JSON.parse(bytes.toString('utf8'));
   requireValid(data.schema === 1 && data.project === 'AgentPort' && data.version === expectedVersion &&
-    /^[a-f0-9]{40}$/.test(data.source), 'Unexpected project, schema, version or source commit');
+    typeof data.source === 'string' && /^[a-f0-9]{40}$/.test(data.source), 'Unexpected project, schema, version or source commit');
   for (const [map, names] of [[data.files, expectedFiles(expectedVersion)], [data.cores, rids]]) {
     requireValid(map && sameNames(Object.keys(map), names) &&
       Object.values(map).every(s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)),

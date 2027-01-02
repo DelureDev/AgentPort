@@ -1,6 +1,6 @@
 [package]
 name = "agentport-core"
-version = "0.8.1"
+version = "1.0.0-rc.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -30,6 +30,8 @@ tokio-util = { version = "0.7", features = ["rt"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 webbrowser = "1"
+png = { version = "0.18.1", default-features = false }
+jpeg-decoder = { version = "0.3.2", default-features = false }
 
 [[test]]
 name = "mcp_stdio"
